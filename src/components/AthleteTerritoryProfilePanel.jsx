@@ -439,27 +439,23 @@ export default function AthleteTerritoryProfilePanel({
               </div>
             )}
 
-            {SHOW_FLAGS_AND_MEDALS && (
+            {SHOW_FLAGS_AND_MEDALS && !error && profile.medals?.length > 0 && (
               <>
                 <p className="game-menu-section-title">
                   <IconTrophy /> Medals
                 </p>
-                {!profile.medals || profile.medals.length === 0 ? (
-                  <p className="game-menu-empty">No medals yet.</p>
-                ) : (
-                  <ul className="game-menu-list">
-                    {profile.medals.map((medal) => (
-                      <li key={medal.id}>
-                        <span className="game-menu-list-area">
-                          Season {medal.seasonNumber} · #{medal.rankPosition}
-                        </span>
-                        <span className="game-menu-list-meta">
-                          {medal.medalType === 'CLUB' ? 'Club' : 'Individual'}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <ul className="game-menu-list">
+                  {profile.medals.map((medal) => (
+                    <li key={medal.id}>
+                      <span className="game-menu-list-area">
+                        Season {medal.seasonNumber} · #{medal.rankPosition}
+                      </span>
+                      <span className="game-menu-list-meta">
+                        {medal.medalType === 'CLUB' ? 'Club' : 'Individual'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </>
             )}
           </>

@@ -88,6 +88,12 @@ export default function MedalGrid({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog, ownedItems])
 
+  // No medals (or not loaded yet / failed): render nothing at all - no title,
+  // empty text, loading text or gap. Appears only once at least one medal is
+  // owned or a season medal exists.
+  const hasSeasonMedals = Array.isArray(seasonMedals) && seasonMedals.length > 0
+  if (loading || (!hasSeasonMedals && ownedMedalIds.size === 0)) return null
+
   return (
     <section className="game-me-section">
       <p className="game-menu-section-title">Medals</p>
@@ -105,11 +111,7 @@ export default function MedalGrid({
         </ul>
       )}
 
-      {loading ? (
-        <p className="game-menu-empty">Loading medals…</p>
-      ) : medalItems.length === 0 ? (
-        <p className="game-menu-empty">No medals to show yet.</p>
-      ) : (
+      {medalItems.length > 0 && (
         <div className="medal-grid">
           {medalItems.map((item) => {
             const owned = ownedMedalIds.has(item.id)
