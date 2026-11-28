@@ -63,11 +63,17 @@ export function SkeletonStat() {
 
 // Shared "couldn't load" state: used when a request fails OR a skeleton has
 // been showing past its timeout. Always offers Retry.
-export function LoadFailed({ message, onRetry, testId = 'load-failed' }) {
+export function LoadFailed({
+  message,
+  onRetry,
+  testId = 'load-failed',
+  // Default keeps every existing caller unchanged; pass null for none.
+  hint = 'Check your connection and try again.',
+}) {
   return (
     <div className="sk-failed" role="alert" data-testid={testId}>
       <p className="sk-failed-title">{message}</p>
-      <p className="sk-failed-hint">Check your connection and try again.</p>
+      {hint && <p className="sk-failed-hint">{hint}</p>}
       {onRetry && (
         <GameButton variant="success" onClick={onRetry}>
           Retry

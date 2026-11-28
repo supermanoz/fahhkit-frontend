@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconClose, IconFlag, IconTrophy } from './GameIcons'
 import { motion } from 'framer-motion'
 import HeroSprite from './HeroSprite'
@@ -11,12 +11,17 @@ import ClubBadge from './ClubBadge'
 import { playerName } from '../utils/playerName'
 import { getTerritoryProfileByUserId } from '../api/territory'
 import { resolveFileUrl } from '../api/client'
+import { describeLoadError, logLoadFailure } from '../utils/loadError'
+import { normalizeProfile } from '../utils/normalizeProfile'
 import { PARCELS_PER_FLAG, formatArea } from '../utils/territoryGame'
 import { DEFAULT_HERO_NAME, isPlaceholderHero } from '../utils/hero'
 import { resolveAthleteProfileHero } from '../utils/athleteProfileHero'
 import defaultAvatarImage from '../assets/avatars/blaze.png'
 import './AthleteTerritoryProfilePanel.css'
 import GameButton from './ui/GameButton'
+import TerritoryHistory from './TerritoryHistory'
+import { LoadFailed } from './ScreenSkeletons'
+import { canInviteToMyClub } from '../utils/clubPermissions'
 
 // Club action tones (from ClubPanel's memberActions) -> shared button variants.
 const TONE_VARIANT = { green: 'primary', red: 'danger', wood: 'neutral' }
@@ -46,6 +51,13 @@ export default function AthleteTerritoryProfilePanel({
   // the name to a clubId - this panel never sees one).
   onViewClub,
   canInvite = false,
+  // The viewed player's role in MY club when the profile was opened from the
+  // club roster (they are a clubmate), else null.
+  memberClubRole = null,
+  // Facts the opening list already had (roster level, leaderboard area), shown
+  // when the profile request itself fails.
+  knownLevel = null,
+  knownAreaSqMeters = null,
   onInvite,
   // Club management buttons for a clubmate ({ id, label, tone, confirm?,
   // run }) - built by ClubPanel's memberActions. Ones with `confirm` need a
@@ -67,9 +79,16 @@ export default function AthleteTerritoryProfilePanel({
   // on why this profile fetch's equippedCosmetics alone can't reliably
   // pair an equipped emote to the right hero.
   storeCatalog = [],
+  // Own profile only: opens the player's own run image (never for others).
+  onOpenRun,
+  // (row) => void: a history row's "Show on map" (GamePage closes this
+  // panel, flies the map there and shows a back banner).
+  onShowOnMap,
+  mapBlocked = false,
 }) {
   const [profile, setProfile] = useState(null)
   const [error, setError] = useState(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const [inviteState, setInviteState] = useState(null)
   const [actionBusy, setActionBusy] = useState(null)
   const [actionConfirm, setActionConfirm] = useState(null)
@@ -113,13 +132,29 @@ export default function AthleteTerritoryProfilePanel({
       .then((data) => {
         if (!cancelled) setProfile(data)
       })
-      .catch(() => {
-        if (!cancelled) setError("Couldn't load this profile.")
+      .catch((err) => {
+        if (cancelled) return
+        logLoadFailure('GET', `/v1/territory/profile/${userId}`, err)
+        // The player is still a player: render them fully with the defaults
+        // (level 1, 0 XP, no club, Comet) and offer a retry, instead of a
+        // bare avatar + error line.
+        setProfile(
+          normalizeProfile({
+            userId,
+            fullName,
+            nickname,
+            level: knownLevel,
+            totalAreaSqMeters: knownAreaSqMeters,
+          })
+        )
+        setError(describeLoadError(err))
       })
     return () => {
       cancelled = true
     }
-  }, [userId])
+    // fullName/nickname only seed the fallback; refetch on userId / Retry
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, reloadKey])
 
   // Their equipped cosmetics, resolved the same way GamePage does for the
   // player's own: the placeholder "Default Hero" counts as none, and no
@@ -149,11 +184,31 @@ export default function AthleteTerritoryProfilePanel({
       cosmetics,
       storeCatalog,
     })
+  // Invite: only a leader/officer viewing a NON-member, and only once we know
+  // for sure they have no club (a failed read tells us nothing). Kick (from
+  // `actions`) exists only for my own clubmates, so the two never both show.
+  const isClubmate = Boolean(memberClubRole) || actions.length > 0
+  const showInvite =
+    canInvite &&
+    Boolean(onInvite) &&
+    canInviteToMyClub({
+      viewerRole: 'LEADER', // `canInvite` already means leader/officer
+      isSelf,
+      targetClubKnown: !error,
+      targetInAnyClub: isClubmate || Boolean(profile?.clubName),
+    })
   const parcelCount = profile?.parcelCount ?? 0
   const flagCount = Math.min(Math.ceil(parcelCount / PARCELS_PER_FLAG), 8)
 
+  // Always open at the very top (never a restored/inherited scroll offset).
+  const overlayRef = useRef(null)
+  useLayoutEffect(() => {
+    if (overlayRef.current) overlayRef.current.scrollTop = 0
+  }, [])
+
   return (
     <motion.div
+      ref={overlayRef}
       className="athlete-profile-overlay"
       onClick={onClose}
       initial={{ opacity: 0 }}
@@ -236,19 +291,27 @@ export default function AthleteTerritoryProfilePanel({
           src={resolveFileUrl(profilePictureUrl || profile?.profilePictureUrl)}
           name={playerName(nickname, fullName === 'You' ? '' : fullName)}
           level={profile?.level}
-          loading={!profile && !error}
+          loading={!profile}
         />
 
         <p className="game-menu-player-name">
           {fullName === 'You' ? 'You' : playerName(nickname, fullName)}
         </p>
 
-        {error ? (
-          <p className="game-menu-empty">{error}</p>
-        ) : !profile ? (
+        {!profile ? (
           <p className="game-menu-empty">Loading…</p>
         ) : (
           <>
+            {error && (
+              <LoadFailed
+                testId="profile-load-error"
+                message={error.message}
+                hint={null}
+                onRetry={
+                  error.retryable ? () => setReloadKey((k) => k + 1) : undefined
+                }
+              />
+            )}
             {phrase && (
               <p className="game-menu-phrase">“{phrase.storeItem.name}”</p>
             )}
@@ -308,7 +371,7 @@ export default function AthleteTerritoryProfilePanel({
             {/* Leaders/co-leaders only, and only for players not already in
                 a club - the backend enforces both, this just hides a button
                 that could never work. */}
-            {canInvite && onInvite && !profile.clubName && (
+            {showInvite && (
               <div className="athlete-profile-invite">
                 <GameButton
                   onClick={handleInvite}
@@ -329,6 +392,20 @@ export default function AthleteTerritoryProfilePanel({
                   </p>
                 )}
               </div>
+            )}
+
+            {/* Own: your runs. Another player: derived from their parcels (the
+                same profile response) - hidden if that response failed, the
+                error card above already says so. */}
+            {(isSelf || !error) && (
+              <TerritoryHistory
+                userId={userId}
+                isOwn={isSelf}
+                onOpenRun={isSelf ? onOpenRun : undefined}
+                previewCount={2}
+                onShowOnMap={onShowOnMap}
+                mapBlocked={mapBlocked}
+              />
             )}
 
             {actions.length > 0 && (
