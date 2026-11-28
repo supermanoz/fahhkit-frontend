@@ -6653,7 +6653,7 @@ function GamePageInner() {
                             className="game-menu-subtab-scope-icon"
                           />
                           <span className="game-menu-subtab-scope-label">
-                            Global
+                            World
                           </span>
                         </button>
                         <button
@@ -6667,7 +6667,7 @@ function GamePageInner() {
                           <span className="game-menu-subtab-scope-label">
                             {(individualScope === 'city' &&
                               leaderboardScopeLabel?.cityName) ||
-                              'District'}
+                              'City'}
                           </span>
                         </button>
                       </div>
@@ -6690,7 +6690,7 @@ function GamePageInner() {
                             className="game-menu-subtab-scope-icon"
                           />
                           <span className="game-menu-subtab-scope-label">
-                            Global
+                            World
                           </span>
                         </button>
                         <button
@@ -6714,7 +6714,7 @@ function GamePageInner() {
                       individualScope === 'city' && (
                         <p className="game-leaderboard-notice">
                           Showing conquered area in{' '}
-                          {leaderboardScopeLabel?.cityName || 'your district'}{' '}
+                          {leaderboardScopeLabel?.cityName || 'your city'}{' '}
                           only.
                         </p>
                       )}
@@ -6743,7 +6743,7 @@ function GamePageInner() {
                       <p className="game-menu-empty">
                         {leaderboardMode === 'individual'
                           ? individualScope === 'city'
-                            ? 'Nothing here yet — district rankings only refresh about once an hour, so a run from the last little while (or from a different district than you expect) may not show up here yet.'
+                            ? 'Nothing here yet — city rankings only refresh about once an hour, so a run from the last little while (or from a different city than you expect) may not show up here yet.'
                             : 'No territory claimed yet — be the first.'
                           : clubScope === 'national'
                             ? 'No club has claimed territory in your country yet.'
