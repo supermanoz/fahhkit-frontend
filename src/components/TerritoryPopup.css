@@ -21,8 +21,36 @@
     0 9px 0 7px var(--tp-ink),
     0 20px 28px rgba(0, 0, 0, 0.4);
   overflow: visible;
-  max-height: none;
+  /* Never taller than the screen: header + actions stay, the middle scrolls.
+     (layer padding + the 9px chunky bottom edge + 14px margin accounted for) */
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: calc(
+    100vh - max(16px, var(--safe-top)) -
+      max(26px, calc(env(safe-area-inset-bottom) + 18px)) - 30px
+  );
+  max-height: calc(
+    100dvh - max(16px, var(--safe-top)) -
+      max(26px, calc(env(safe-area-inset-bottom) + 18px)) - 30px
+  );
   margin-bottom: 14px; /* room for the chunky bottom edge */
+}
+.tp-header {
+  flex: none;
+}
+.tp-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  /* tiles' 3px drop edge must not be clipped by the scroller */
+  padding: 0 2px 4px;
+  margin: 0 -2px;
+}
+.game-territory-popup.tp-card > .tp-actions {
+  flex: none;
 }
 /* Dark readable text: no outline strokes anywhere on the light panel. */
 .game-territory-popup.tp-card,
@@ -79,7 +107,7 @@
 .game-territory-popup.tp-card .tp-caption {
   margin: 0 0 2px;
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -284,4 +312,19 @@
 .game-territory-popup.tp-card .tp-tile {
   width: auto;
   min-width: 0;
+}
+
+/* Shield badge row + the disabled "can't be captured" state that replaces Run. */
+.tp-shield-row {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0 0;
+}
+.tp-run-shielded {
+  white-space: normal;
+  height: auto;
+  min-height: 52px;
+  padding-block: 8px;
+  line-height: 1.2;
+  text-align: center;
 }

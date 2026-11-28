@@ -1,6 +1,12 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
+import AreaText from './AreaText'
+import ScoreText from './ScoreText'
 import { motion, useReducedMotion } from 'framer-motion'
+import { normalizeProgress } from '../utils/normalizeProfile'
 import Avatar from '../game/ui/Avatar'
+import ShieldBadge from './ShieldBadge'
+import { useShieldRemaining } from '../hooks/useShieldClock'
+import { formatShieldRemaining } from '../utils/shield'
 import GameButton from './ui/GameButton'
 import {
   IconArea,
@@ -8,6 +14,7 @@ import {
   IconClose,
   IconCrosshairs,
   IconRunning,
+  IconShield,
   IconTrophy,
 } from './GameIcons'
 import './TerritoryPopup.css'
@@ -41,8 +48,8 @@ export default function TerritoryPopup({
   color,
   level, // only passed when known (own territory)
   clubTag, // only passed when known
-  areaText,
-  scoreText,
+  areaSqMeters,
+  runScore,
   startDistanceText, // "267 m", or null when unknown (no GPS)
   startDistanceMeters,
   hasLocation,
@@ -56,8 +63,16 @@ export default function TerritoryPopup({
   onCancelWarning,
   onProfile,
   onRetry,
+  historySlot = null, // <TerritoryHistory/> for this owner (GamePage builds it)
+  shieldedUntilMs = null, // epoch ms the shield ends (null = not shielded)
+  onApplyShield, // own territory only: opens the Apply Shield picker
+  applyShieldBlockedReason = null, // string -> Apply Shield disabled, with this reason
 }) {
   const reduced = useReducedMotion()
+  // Counts down every minute (no requests) and goes to 0 at expiry, which
+  // clears the badge and re-enables Run on someone else's territory.
+  const shieldLeft = useShieldRemaining(shieldedUntilMs)
+  const shielded = shieldLeft > 0
   const title = isMine ? 'Your Territory' : 'Territory owner'
   const near =
     startDistanceMeters != null && startDistanceMeters <= NEAR_START_METERS
@@ -92,9 +107,12 @@ export default function TerritoryPopup({
             holdUntilLoaded
           />
         )}
-        {level != null && status === 'ready' && (
-          <span className="tp-level" aria-label={`Level ${level}`}>
-            {level}
+        {status === 'ready' && (
+          <span
+            className="tp-level"
+            aria-label={`Level ${normalizeProgress({ level }).level}`}
+          >
+            {normalizeProgress({ level }).level}
           </span>
         )}
         <div className="game-highlight-toast-owner tp-owner">
@@ -130,86 +148,114 @@ export default function TerritoryPopup({
         </div>
       ) : (
         <>
-          <div className="game-territory-stats tp-tiles">
-            {status === 'loading' ? (
+          <div className="tp-scroll" data-testid="tp-scroll">
+            <div className="game-territory-stats tp-tiles">
+              {status === 'loading' ? (
+                <>
+                  <span className="tp-skel tp-skel-tile" aria-hidden="true" />
+                  <span className="tp-skel tp-skel-tile" aria-hidden="true" />
+                </>
+              ) : (
+                <>
+                  <Tile
+                    testId="tp-area"
+                    icon={<IconArea />}
+                    label="Area held"
+                    value={<AreaText value={areaSqMeters} />}
+                  />
+                  <Tile
+                    testId="tp-score"
+                    icon={<IconTrophy />}
+                    label="Run score"
+                    value={<ScoreText value={runScore} />}
+                  />
+                </>
+              )}
+            </div>
+
+            {status === 'ready' && shielded && (
+              <div className="tp-shield-row">
+                <ShieldBadge remainingMs={shieldLeft} />
+              </div>
+            )}
+
+            {status === 'ready' && !hasVisibleParcels && (
+              <p className="tp-hint">
+                Nothing of theirs is in view right now — try exploring the map.
+              </p>
+            )}
+
+            {status === 'ready' && warning && (
               <>
-                <span className="tp-skel tp-skel-tile" aria-hidden="true" />
-                <span className="tp-skel tp-skel-tile" aria-hidden="true" />
+                <p className="tp-hint is-warn" role="alert">
+                  {warning}
+                </p>
+                <div className="tp-actions is-row">
+                  <GameButton variant="neutral" sound onClick={onCancelWarning}>
+                    Cancel
+                  </GameButton>
+                  <GameButton sound onClick={onForceRun}>
+                    Continue anyway
+                  </GameButton>
+                </div>
               </>
-            ) : (
+            )}
+
+            {status === 'ready' && !warning && historySlot}
+
+            {status === 'ready' && !warning && canRun && (
               <>
-                <Tile
-                  testId="tp-area"
-                  icon={<IconArea />}
-                  label="Area held"
-                  value={areaText}
-                />
-                <Tile
-                  testId="tp-score"
-                  icon={<IconTrophy />}
-                  label="Run score"
-                  value={scoreText}
-                />
+                {canRun && (
+                  <p
+                    className={`game-territory-distance tp-distance${near ? ' is-near' : ''}`}
+                    data-testid="tp-distance"
+                  >
+                    <span className="tp-distance-icon" aria-hidden="true">
+                      {near ? <IconCheck /> : <IconCrosshairs />}
+                    </span>
+                    <span className="tp-distance-text">
+                      {!hasLocation || startDistanceText == null ? (
+                        <>
+                          <strong>Distance unknown</strong>
+                          <span>Turn on location to find the start point.</span>
+                        </>
+                      ) : near ? (
+                        <>
+                          <strong>You’re at the start point</strong>
+                          <span>Ready when you are.</span>
+                        </>
+                      ) : (
+                        <>
+                          <strong>{startDistanceText} away</strong>
+                          <span>
+                            Your guide will steer you to the start point first
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  </p>
+                )}
               </>
             )}
           </div>
 
-          {status === 'ready' && !hasVisibleParcels && (
-            <p className="tp-hint">
-              Nothing of theirs is in view right now — try exploring the map.
-            </p>
-          )}
-
-          {status === 'ready' && warning && (
-            <>
-              <p className="tp-hint is-warn" role="alert">
-                {warning}
-              </p>
-              <div className="tp-actions is-row">
-                <GameButton variant="neutral" sound onClick={onCancelWarning}>
-                  Cancel
-                </GameButton>
-                <GameButton sound onClick={onForceRun}>
-                  Continue anyway
-                </GameButton>
-              </div>
-            </>
-          )}
-
           {status === 'ready' && !warning && (
             <>
-              {canRun && (
-                <p
-                  className={`game-territory-distance tp-distance${near ? ' is-near' : ''}`}
-                  data-testid="tp-distance"
-                >
-                  <span className="tp-distance-icon" aria-hidden="true">
-                    {near ? <IconCheck /> : <IconCrosshairs />}
-                  </span>
-                  <span className="tp-distance-text">
-                    {!hasLocation || startDistanceText == null ? (
-                      <>
-                        <strong>Distance unknown</strong>
-                        <span>Turn on location to find the start point.</span>
-                      </>
-                    ) : near ? (
-                      <>
-                        <strong>You’re at the start point</strong>
-                        <span>Ready when you are.</span>
-                      </>
-                    ) : (
-                      <>
-                        <strong>{startDistanceText} away</strong>
-                        <span>
-                          Your guide will steer you to the start point first
-                        </span>
-                      </>
-                    )}
-                  </span>
-                </p>
-              )}
               <div className="tp-actions">
-                {canRun && (
+                {canRun && !isMine && shielded && (
+                  <GameButton
+                    size="lg"
+                    fullWidth
+                    icon={<IconShield />}
+                    disabled
+                    className="tp-run tp-run-shielded"
+                    data-testid="tp-run-shielded"
+                  >
+                    Shielded: can’t be captured for{' '}
+                    {formatShieldRemaining(shieldLeft)}
+                  </GameButton>
+                )}
+                {canRun && !(shielded && !isMine) && (
                   <>
                     <GameButton
                       size="lg"
@@ -227,6 +273,24 @@ export default function TerritoryPopup({
                       <p className="tp-reason" data-testid="tp-reason">
                         {runBlockedReason}
                       </p>
+                    )}
+                  </>
+                )}
+                {isMine && onApplyShield && (
+                  <>
+                    <GameButton
+                      variant="gold"
+                      fullWidth
+                      sound
+                      icon={<IconShield />}
+                      disabled={Boolean(applyShieldBlockedReason)}
+                      data-testid="tp-apply-shield"
+                      onClick={onApplyShield}
+                    >
+                      Apply Shield
+                    </GameButton>
+                    {applyShieldBlockedReason && (
+                      <p className="tp-reason">{applyShieldBlockedReason}</p>
                     )}
                   </>
                 )}

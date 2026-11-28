@@ -628,7 +628,7 @@
   flex-shrink: 0;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   background: rgba(0, 0, 0, 0.25);
   border: 1px solid rgba(255, 255, 255, 0.3);
@@ -745,7 +745,7 @@
   gap: 8px;
   /* Same height as the level badge (.game-hud-level-badge) so the
      counters centre on the XP bar's line rather than riding higher. */
-  height: 50px;
+  height: var(--hud-row-h);
   align-items: center;
 }
 
@@ -1699,7 +1699,7 @@
 
 .game-highlight-toast-owner-label {
   margin: 0;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1789,7 +1789,7 @@
 }
 
 .game-territory-stat-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1819,7 +1819,7 @@
 
 .game-territory-distance-caption {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-muted);
 }
@@ -2381,14 +2381,6 @@
   right: -6px;
 }
 
-/* Conquer button once captureLocked (GamePage.jsx) - dimmed so it reads as
-   "not quite available" rather than a normal active option, though it's
-   still tappable (opens the same locked-capture notice the lock badge
-   does). */
-.game-radial-btn.is-locked {
-  filter: grayscale(0.4) brightness(0.75);
-}
-
 .game-radial-lock-badge {
   min-width: 20px;
   height: 20px;
@@ -2724,7 +2716,7 @@
   border: 2.5px solid var(--game-ink);
   background: var(--game-green);
   color: var(--game-ink);
-  font-size: 11px;
+  font-size: 12px;
   box-shadow: inset 0 -3px 0 var(--game-green-dark);
 }
 
@@ -2774,14 +2766,14 @@
   background: var(--game-red);
   border: 2px solid var(--game-ink);
   color: #fff;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1;
 }
 
 /* Hero perk line under a HERO item in the shop list. */
 .game-store-item-perk {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--game-green-light);
 }
@@ -2888,7 +2880,8 @@
   padding: 6px 10px;
   font-size: 14px;
   border-width: 2px;
-  min-height: 40px;
+  min-height: 44px;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3133,7 +3126,7 @@
 }
 
 .game-menu-parcel-flags-more {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-muted);
   margin-left: 2px;
@@ -3175,7 +3168,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
     0 2px 0 var(--game-ink);
   color: var(--text-title);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   cursor: pointer;
   transition: transform 0.1s ease;
@@ -3335,8 +3328,48 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 20px 10px 6px;
-  gap: 8px;
+  padding: calc(var(--space-fluid-lg) + 4px) 10px 6px;
+  gap: var(--shop-gap);
+  /* Fills what is left of the sheet under the header (see the :has() rule
+     below), so on a tall phone the extra height is shared between the hero
+     stage and the gaps instead of piling up empty under the pager dots. */
+  flex: 1 0 auto;
+  /* --- Shop spacing / sizing tokens (also used by the hero detail) ---
+     --shop-gap: the gap between sections (balance row, tabs, stage, dots).
+       8px up to 640px tall (the 360x640 reference), +4px per 100px of
+       height, 20px at 940px+.
+     --shop-wallet-gap: balance row -> category buttons: 24px at 640px,
+       +2px per 100px, 30px max.
+     --shop-stage-min: hero stage floor (the classic 340px, 380px on wide).
+     --shop-stage-max: its ceiling: 560px on normal phones, growing to 62dvh
+       on tall ones (max 680px) - the stage takes the extra height that the
+       gaps (capped at 20px) can't, and the sprite scales with it. */
+  --shop-gap: clamp(8px, calc(8px + (100dvh - 640px) * 0.04), 20px);
+  --shop-wallet-gap: clamp(24px, calc(24px + (100dvh - 640px) * 0.02), 30px);
+  --shop-stage-min: 340px;
+  --shop-stage-max: clamp(560px, 62dvh, 680px);
+}
+@media (min-width: 521px) {
+  .game-menu-shop {
+    --shop-stage-min: 380px;
+  }
+}
+/* Shop tab: the sheet is a flex column so the panel can fill the height left
+   under the header (close X is absolutely positioned; the tab row / picker
+   keep their own height). */
+.game-menu-sheet:has(> .game-menu-shop) {
+  display: flex;
+  flex-direction: column;
+}
+.game-menu-sheet:has(> .game-menu-shop) > * {
+  flex-shrink: 0;
+}
+.game-menu-sheet:has(> .game-menu-shop) > .game-menu-shop {
+  flex: 1 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+  /* The 6px the old layout left under the panel: keeps 360x640 pixel-identical. */
+  margin-bottom: 6px;
 }
 
 /* The shop centres its contents, which would shrink each card to its
@@ -3537,7 +3570,7 @@
   }
 
   .game-menu-tab {
-    font-size: 11px;
+    font-size: 12px;
     padding: 8px 4px;
     gap: 4px;
   }
@@ -3704,7 +3737,7 @@
 .game-settings-credits {
   margin: 16px 0 4px;
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-muted-dark);
 }
@@ -3950,13 +3983,13 @@
   }
 
   .shade-tile-chip {
-    font-size: 11px;
+    font-size: 12px;
     bottom: 4px;
     right: 4px;
   }
 
   .shade-tile-hint {
-    font-size: 9px;
+    font-size: 12px;
     padding: 1px 5px;
   }
 
@@ -4002,7 +4035,7 @@
   border: 2px solid var(--game-ink);
   background: linear-gradient(180deg, var(--game-gold-light), var(--game-gold));
   color: var(--game-text);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -4061,7 +4094,7 @@
   border: 2px solid var(--game-ink);
   background: var(--game-red);
   color: #fff;
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 900;
   text-transform: uppercase;
   animation: medal-new-pop 0.5s ease;
@@ -4124,7 +4157,7 @@
 }
 
 .medal-tile-how {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.3;
   color: var(--text-muted);
   text-align: center;
@@ -4160,6 +4193,8 @@
   align-items: center;
   gap: 10px;
   padding: 2px 4px;
+  /* The column gap (--space-fluid) already applies; top it up to the wallet gap. */
+  margin-bottom: max(0px, calc(var(--shop-wallet-gap) - var(--shop-gap)));
 }
 
 .game-shop-wallet .game-hud-icon {
@@ -4218,7 +4253,7 @@
 .game-shop-tabs {
   align-self: stretch;
   justify-content: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 /* Icon-only now (no Heroes/Territory/Trail/Map text) - a chunky, glossy
@@ -4233,8 +4268,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 54px;
-  height: 54px;
+  /* Five tabs now: shrink (square) instead of overflowing small phones. */
+  flex: 0 1 54px;
+  min-width: 0;
+  width: auto;
+  height: auto;
+  aspect-ratio: 1;
   padding: 0;
   border-width: 3px;
   border-radius: 18px;
@@ -4320,8 +4359,13 @@
    via its fixed 54x54 box; width now grows to fit the label instead of
    staying fixed. */
 .game-leaderboard-mode .game-menu-subtab {
-  width: auto;
+  width: 100%;
   height: 44px;
+  min-height: 44px;
+  /* The shared icon-only squircle sets aspect-ratio:1, which collapsed
+     these to 44px-wide boxes inside the grid and clipped the labels. */
+  aspect-ratio: auto;
+  overflow: hidden;
   /* Room to breathe: +6px each side vs the old 16px, and a 10px icon/label
      gap (tighter steps for narrow phones in the media query below). */
   padding: 0 22px;
@@ -4332,10 +4376,9 @@
 /* Two equal columns sized by the wider tab, row centred, same gap as before. */
 .game-leaderboard-mode {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  width: max-content;
-  max-width: 100%;
-  margin-inline: auto;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
 }
 .game-leaderboard-mode .game-menu-subtab {
   min-width: 0;
@@ -4378,6 +4421,9 @@
   line-height: 1.3;
   letter-spacing: 0.03em;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   -webkit-text-stroke-width: 0;
   text-shadow: none;
 }
@@ -4825,19 +4871,9 @@
   color: var(--text-muted-dark);
 }
 
-/* --- Rollout lock: the player is outside every rolled-out area, so the game
-   is halted (see GamePage.jsx's gameLocked). Only layers on top - nothing
-   here applies inside a rolled-out area. --- */
-.game-rollout-tint {
-  position: absolute;
-  inset: 0;
-  z-index: 450;
-  pointer-events: none; /* the map can still be panned */
-  background: rgba(110, 112, 118, 0.5);
-  -webkit-backdrop-filter: grayscale(1);
-  backdrop-filter: grayscale(1);
-}
-
+/* --- Rollout: only Territory Capture is locked outside a rolled-out city
+   (GamePage.jsx's requireTerritory / isTerritoryAvailable); the rest of the
+   game is untouched. The banner below is just the "Location is off" nudge. --- */
 .game-rollout-banner {
   position: absolute;
   /* Below the transient toast slot (Night run etc.) so it's never covered. */
@@ -4878,13 +4914,12 @@
   text-shadow: none;
 }
 
-/* Locked controls: grey, inert, no press feedback. */
-.game-radial-btn.is-locked,
-.game-menu-tab.is-locked {
-  filter: grayscale(1);
-  opacity: 0.45;
-  cursor: default;
-  pointer-events: none;
+/* Territory Capture while its city isn't rolled out: shaded like the offline
+   entries, but still tappable (aria-disabled) - a tap says why. Dimmed, not
+   hidden, so the player sees it exists. */
+.game-radial-btn.is-territory-locked {
+  opacity: 0.6;
+  filter: grayscale(1) brightness(0.9);
 }
 
 /* Visible keyboard / switch-access focus on every icon button. */
@@ -5012,4 +5047,72 @@
   color: #fff;
   filter: none;
   pointer-events: none;
+}
+
+/* Territory view (history row -> map): the map is locked; only the banner's
+   Back works. The Play menu and the bottom run card are hidden, and the TOP
+   HUD (coin pill, level/XP badge, daily chest + its timer) fades out so the
+   banner has the top of the screen to itself. They fade back in when the class
+   drops - any dismiss path (Back, another territory, a run starting, app
+   resume) goes through the same territoryFocus state. */
+.game-page.is-territory-focus .game-fab-wrap,
+.game-page.is-territory-focus .game-controls {
+  display: none;
+}
+.game-hud,
+.game-hud-level,
+.dc-hud {
+  transition:
+    opacity 0.2s ease,
+    visibility 0s linear 0s;
+}
+.game-page.is-territory-focus .game-hud,
+.game-page.is-territory-focus .game-hud-level,
+.game-page.is-territory-focus .dc-hud,
+/* transient HUD-adjacent banners (weather) would sit right under the banner */
+.game-page.is-territory-focus .game-weather-hype,
+.game-page.is-territory-focus .game-weather-toast {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.2s ease,
+    visibility 0s linear 0.2s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-hud,
+  .game-hud-level,
+  .dc-hud,
+  .game-page.is-territory-focus .game-hud,
+  .game-page.is-territory-focus .game-hud-level,
+  .game-page.is-territory-focus .dc-hud {
+    transition: none;
+  }
+}
+.game-page.has-daily-chest {
+  --hud-clear: var(--hud-chest-clear);
+}
+
+/* "Couldn't load your progress" - shown under the HUD only when the profile
+   read failed and nothing is cached; also retried automatically. */
+.game-progress-retry {
+  position: fixed;
+  top: calc(var(--hud-bottom, 70px) + 8px);
+  left: 50%;
+  translate: -50% 0;
+  z-index: 640;
+  max-width: min(360px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 2px solid var(--game-ink);
+  background: #fff3d6;
+  color: var(--text-title-dark);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+  box-shadow: 0 3px 0 var(--game-ink);
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
 }

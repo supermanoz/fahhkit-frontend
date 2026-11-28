@@ -1,0 +1,149 @@
+/* Shield shop, Inventory and the Apply Shield picker. They live inside
+   .gm-panel-inner (light card: dark body-font text, no outline - see
+   tokens.css), so nothing here sets a text stroke. */
+.ss-modal {
+  width: min(420px, calc(100vw - 24px));
+  max-height: calc(
+    100dvh - 32px - env(safe-area-inset-top, 0px) -
+      env(safe-area-inset-bottom, 0px)
+  );
+}
+.ss-modal .gm-panel-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ss-intro,
+.ss-note,
+.ss-state p {
+  margin: 0;
+  font-size: 14px;
+  color: #4a4030;
+}
+.ss-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0;
+  text-align: center;
+  font-size: 15px;
+  color: #4a4030;
+}
+.ss-note.is-error {
+  color: #a1281c;
+  font-weight: 700;
+}
+.ss-note.is-ok {
+  color: #2f6b2a;
+  font-weight: 700;
+}
+.ss-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ss-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 2.5px solid var(--game-ink, #3d2b1a);
+  background: #fff6e6;
+  box-shadow: 0 3px 0 var(--game-ink, #3d2b1a);
+}
+.ss-card.is-row {
+  flex-direction: row;
+  align-items: center;
+}
+.ss-card-icon {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 2px solid var(--game-ink, #3d2b1a);
+  background: #9ed0ff;
+  color: #1a4b8c;
+  font-size: 24px;
+}
+.ss-card-text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.ss-card-name {
+  font-family: var(--font-display, var(--font-body));
+  font-size: 18px;
+  line-height: 1.15;
+  color: #2b2a24;
+}
+.ss-card-meta {
+  font-size: 13px;
+  color: #5c5848;
+}
+.ss-owned {
+  flex: none;
+  font-family: var(--font-display, var(--font-body));
+  font-size: 18px;
+  color: #2b2a24;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ---- Apply Shield picker ---- */
+.ss-pick {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.ss-pick[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.ss-pick.is-selected {
+  outline: 3px solid #2f8ee8;
+  outline-offset: 1px;
+}
+.ss-reason {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #a1281c;
+}
+
+/* ---- Shield badge (popup, focus banner) ---- */
+.ss-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px 3px 7px;
+  border-radius: 999px;
+  border: 2px solid var(--game-ink, #3d2b1a);
+  background: #cfe8ff;
+  color: #123a6e;
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.ss-badge svg {
+  font-size: 15px;
+}
+
+/* Shop tabs: the panel sits in the shop column, same card as the popups. */

@@ -3,9 +3,9 @@
 // display math (area/perimeter formatting, GeoJSON-to-Leaflet conversion,
 // owner colors) and the live in-progress-loop preview math shown while a
 // GPS run is still being tracked, before it's ever submitted.
+import { parseShieldedUntil } from './shield'
 import polygonClipping from 'polygon-clipping'
 import { haversineDistance } from './run'
-import { formatNumber } from './format'
 
 // Naxal, Kathmandu — matches the address already shown on the Contact page,
 // so the default map view lines up with where the club actually runs.
@@ -120,14 +120,12 @@ export function toDisplayParcel(parcel, currentUserId) {
       .slice(1)
       .map((ring) => ring.map(([lng, lat]) => ({ lat, lng }))),
     area: parcel.areaSqMeters || 0,
-    // TerritoryParcel.currentScore - a per-PARCEL run score (what the
-    // conflict-resolution engine compares a challenger's score against),
-    // not a player-wide total. Summed across a merged territory's
-    // sourceIds, this is the real figure handleParcelClick shows as that
-    // loop's "run score" - there's no backend field for a player's
-    // all-time total across every parcel they own anywhere (see that same
-    // comment for exactly what one would need to add that).
-    currentScore: parcel.currentScore || 0,
+    // TerritoryParcelResponse.currentScore, exactly as sent (null when
+    // missing - never defaulted to 0, see parcelRunScore).
+    currentScore: parcel.currentScore ?? null,
+    // epoch ms the shield ends, or null. Only compared with the clock at
+    // display time (a past value just means "not shielded").
+    shieldedUntilMs: parseShieldedUntil(parcel.shieldedUntil),
   }
 }
 
@@ -252,6 +250,42 @@ function centroidOf(points) {
   return { lat, lng }
 }
 
+function ringArea(ring) {
+  let sum = 0
+  for (let i = 0; i < ring.length - 1; i++) {
+    sum += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1]
+  }
+  return Math.abs(sum) / 2
+}
+
+// Index of the union output polygon that `parcel` overlaps most (by
+// intersection area); falls back to the vertex-average test, then -1.
+function clusterIndexOf(parcel, unioned) {
+  const ring = parcel.points.map((pt) => [pt.lat, pt.lng])
+  let best = -1
+  let bestArea = 0
+  unioned.forEach((polygon, idx) => {
+    try {
+      const inter = polygonClipping.intersection([ring], polygon)
+      const area = inter.reduce((sum, poly) => sum + ringArea(poly[0]), 0)
+      if (area > bestArea) {
+        bestArea = area
+        best = idx
+      }
+    } catch {
+      // degenerate ring - handled by the fallback below
+    }
+  })
+  if (best !== -1) return best
+  const c = centroidOf(parcel.points)
+  return unioned.findIndex((polygon) =>
+    pointInPolygon(
+      c,
+      polygon[0].map(([lat, lng]) => ({ lat, lng }))
+    )
+  )
+}
+
 // The backend stores one TerritoryParcel row per claimed loop, so a player
 // who's run two adjacent loops holds two separate parcels that happen to
 // share an edge. Presented as-is (map polygons, the Me tab's "My
@@ -285,19 +319,58 @@ export function mergeTouchingParcels(parcels) {
     const holes = polygon
       .slice(1)
       .map((ring) => ring.map(([lat, lng]) => ({ lat, lng })))
-    // A parcel's own centroid always lands inside whichever output cluster
-    // it fed into, disjoint clusters for the same owner included.
-    const sourceIds = parcels
-      .filter((p) => pointInPolygon(centroidOf(p.points), points))
-      .map((p) => p.id)
+    // Which parcels fed this output shape: each parcel belongs to the shape
+    // it overlaps most (see belongsToCluster) - NOT "vertex average inside
+    // the shape", which fails for concave parcels and left a shape with no
+    // source ids (so no score/area could be looked up for it).
+    const sources = parcels.filter((p) => clusterIndexOf(p, unioned) === i)
+    const sourceIds = sources.map((p) => p.id)
+    // The number shown is the backend's own areaSqMeters of the parcel(s)
+    // behind this shape - never re-measured from the polygon on the client
+    // (that gave a different figure than the profile/leaderboard). The backend
+    // merges touching loops itself, so a shape is normally one parcel; a
+    // client-fused cluster has no backend figure of its own, so it carries
+    // its parcels' backend areas added up (the only such case).
+    const backendArea = sources.reduce((sum, p) => sum + (p.area || 0), 0)
+    // A fused shape is only as shielded as its weakest part: all parts must
+    // be shielded, and it ends when the first one does.
+    const ends = sources.map((p) => p.shieldedUntilMs)
+    const shieldedUntilMs =
+      ends.length && ends.every((t) => typeof t === 'number')
+        ? Math.min(...ends)
+        : null
     return {
       id: `merged-${i}`,
       points,
       holes,
-      area: polygonAreaSqMeters(points),
+      area: backendArea || polygonAreaSqMeters(points),
       sourceIds,
+      shieldedUntilMs,
     }
   })
+}
+
+// "Run score" for the territory popup/list: each parcel's own `currentScore`
+// as sent by the backend. A merged shape (several touching parcels) shows
+// the sum of its parcels' scores as one figure. Never defaulted to 0:
+// returns null ("—") when there are no parcels or any parcel's score is
+// missing, so a partial total is never passed off as the real one.
+export function parcelRunScore(parcels) {
+  if (!parcels?.length) return null
+  let total = 0
+  for (const p of parcels) {
+    const v = p?.currentScore
+    if (typeof v !== 'number' || !Number.isFinite(v)) return null
+    total += v
+  }
+  return total
+}
+
+// Whole-number display of a run score; "—" when unknown (never "0").
+export function formatRunScore(score) {
+  return typeof score === 'number' && Number.isFinite(score)
+    ? Math.round(score).toLocaleString('en-US')
+    : '—'
 }
 
 export function loopPerimeterMeters(points) {
@@ -310,28 +383,8 @@ export function loopPerimeterMeters(points) {
   return total
 }
 
-// Always km² (never raw m²) so area reads consistently everywhere it's shown. Precision scales
-// with magnitude so a just-claimed small parcel (the 2000 m² minimum = 0.002 km²)
-// still shows a nonzero number instead of rounding away to "0.00 km²".
-export function formatArea(sqMeters) {
-  if (!sqMeters) return '0 km²'
-  const km = sqMeters / 1_000_000
-  const decimals = km < 0.01 ? 4 : km < 1 ? 3 : 2
-  return `${km.toFixed(decimals)} km²`
-}
-
-// A separate, compact formatter for the territory popup's big stat blocks
-// (GamePage.jsx's highlightedEntry card) - NOT a replacement for formatArea
-// above, which several other screens already rely on for its own
-// always-km² behavior. This one switches to whole m² below 1 hectare
-// instead of a tiny "0.0012 km²" that doesn't read as a big bold number,
-// and otherwise keeps km² to 1-2 decimals.
-export function formatAreaStat(sqMeters) {
-  if (!sqMeters) return '0 m²'
-  if (sqMeters < 10000) return `${formatNumber(sqMeters)} m²`
-  const km = sqMeters / 1_000_000
-  return `${km.toFixed(km < 10 ? 2 : 1)} km²`
-}
+// Area text lives in ./formatArea (one formatter, backend m² shown as km²).
+export { formatArea } from './formatArea'
 
 // Mirrors the backend's level curve (TerritoryXpServiceImpl.levelForXp /
 // territory.xp.level-curve-base, defaulting to 100): level(xp) = 1 +

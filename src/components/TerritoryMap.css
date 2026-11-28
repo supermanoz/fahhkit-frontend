@@ -571,6 +571,28 @@
   animation: territory-highlight-pulse 1.4s ease-in-out infinite;
 }
 
+/* "Show on map" focus overlay (TerritoryFocusLayer): pulse ~3 s, then steady. */
+.territory-poly-focus {
+  animation: territory-highlight-pulse 1s ease-in-out infinite;
+}
+.territory-focus-label.leaflet-tooltip {
+  background: rgba(255, 255, 255, 0.95);
+  border: 2px solid #1a1a1a;
+  border-radius: 10px;
+  color: #2b2a24;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 800;
+  padding: 3px 8px;
+  white-space: nowrap;
+  text-shadow: none;
+  -webkit-text-stroke-width: 0;
+  box-shadow: none;
+}
+.territory-focus-label.leaflet-tooltip::before {
+  display: none;
+}
+
 @keyframes territory-highlight-pulse {
   0%,
   100% {
@@ -893,4 +915,33 @@
   .territory-map-compass-needle {
     transition-duration: 0ms !important;
   }
+}
+
+/* Territory-view lock: nothing on the map is tappable/draggable (Leaflet's
+   own handlers are disabled in TerritoryFocusLayer too). */
+.territory-map.is-focus-locked .leaflet-marker-pane,
+.territory-map.is-focus-locked .leaflet-overlay-pane,
+.territory-map.is-focus-locked .leaflet-tooltip-pane,
+.territory-map.is-focus-locked .territory-map-hud-emote {
+  pointer-events: none !important;
+}
+.territory-map.is-focus-locked .leaflet-container {
+  cursor: default;
+}
+
+/* Shield marker on shielded territories (non-interactive, upright). */
+.territory-map-shield-icon {
+  background: none;
+  border: none;
+  pointer-events: none;
+}
+.territory-map-shield {
+  display: block;
+  width: 24px;
+  height: 24px;
+  filter: drop-shadow(0 2px 0 rgba(61, 43, 26, 0.55));
+}
+.territory-map-shield svg {
+  display: block;
+  margin: 4px;
 }

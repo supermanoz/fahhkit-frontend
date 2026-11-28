@@ -24,6 +24,7 @@ import {
   Polygon,
   Polyline,
   Marker,
+  Tooltip,
   useMap,
   useMapEvents,
 } from 'react-leaflet'
@@ -44,6 +45,7 @@ import '@maplibre/maplibre-gl-leaflet'
 setWorkerUrl(`${import.meta.env.BASE_URL}mlgl/maplibre-gl-worker.mjs`)
 import { PLAYER_COLOR, mergeTouchingParcels } from '../utils/territoryGame'
 import { haversineDistance } from '../utils/run'
+import { useMinuteNow } from '../hooks/useShieldClock'
 // Same fallback image GamePage.jsx uses (its own defaultAvatarImage) - this
 // used to be a different local avatar (Wind), so a broken avatarSrc (e.g.
 // the account's equipped Hero's assetUrl 404ing) showed one character on
@@ -345,6 +347,15 @@ function buildRouteAnchorIcon() {
   })
 }
 
+// Small shield glyph pinned to a shielded territory's centre (one divIcon
+// built once, shared by every marker - cheap even with many shielded parcels).
+const SHIELD_MARKER_ICON = L.divIcon({
+  className: 'territory-map-shield-icon',
+  html: '<span class="territory-map-shield territory-map-upright" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 2.5l8 2.8v6.2c0 4.7-3.3 8.4-8 10-4.7-1.6-8-5.3-8-10V5.3z" fill="#cfe8ff" stroke="#123a6e" stroke-width="2.2" stroke-linejoin="round"/><path d="M8.5 12l2.6 2.6 4.6-5" fill="none" stroke="#123a6e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>',
+  iconSize: [24, 24],
+  iconAnchor: [12, 12],
+})
+
 // Territories are just their coloured polygons - no marker planted on
 // them (the player's own flag was removed). Centroid still used below.
 function polygonCentroid(points) {
@@ -549,9 +560,117 @@ function FocusHighlight({
   return null
 }
 
+// "Show on map" from a Territory history row: flies to the territory's
+// outline (the same fit + zoom floor/cap as FocusHighlight) and draws it as a
+// temporary overlay - a pulsing outline with a soft fill for ~3 s, then a
+// steady outline - labelled for an old ("ghost") territory. The overlay is
+// one Polygon (+ Tooltip) that unmounts with `focus`, and the camera flies
+// back to where it was when the focus is cleared. No per-frame React work:
+// the pulse is a CSS animation and the 3 s switch is one timeout.
+// focus: { key, points: [{lat,lng}], color, label|null, ghost }
+const FOCUS_PULSE_MS = 3000
+function TerritoryFocusLayer({ focus }) {
+  const map = useMap()
+  const previousViewRef = useRef(null)
+  const [pulsing, setPulsing] = useState(false)
+  const key = focus?.key ?? null
+  const active = Boolean(focus)
+
+  // Interaction lock while a territory is being viewed: every Leaflet
+  // handler that was ON is switched off and restored exactly (the ones that
+  // were already off stay off). The cleanup runs on exit AND on unmount, so
+  // the lock can never outlive this layer.
+  useEffect(() => {
+    if (!active) return undefined
+    const names = [
+      'dragging',
+      'touchZoom',
+      'doubleClickZoom',
+      'scrollWheelZoom',
+      'boxZoom',
+      'keyboard',
+      'tapHold',
+    ]
+    const wasOn = names.filter((n) => map[n]?.enabled?.())
+    wasOn.forEach((n) => map[n].disable())
+    return () => wasOn.forEach((n) => map[n]?.enable?.())
+  }, [map, active])
+
+  useEffect(() => {
+    if (!focus) {
+      if (previousViewRef.current) {
+        const { center, zoom } = previousViewRef.current
+        previousViewRef.current = null
+        map.flyTo(center, zoom, { duration: TERRITORY_FOCUS_FLY_SECONDS })
+      }
+      return undefined
+    }
+    if (!previousViewRef.current) {
+      previousViewRef.current = { center: map.getCenter(), zoom: map.getZoom() }
+    }
+    const bounds = L.latLngBounds(toLatLngs(focus.points))
+    // Free map area = below the "Viewing ..." banner (measured, so the
+    // outline is centred in what's actually visible).
+    const bannerEl = document.querySelector('.territory-focus-banner')
+    const topInset = bannerEl
+      ? Math.ceil(bannerEl.getBoundingClientRect().bottom) + 16
+      : 130
+    const padding = L.point(70, topInset)
+    const bottomPadding = L.point(70, TERRITORY_FOCUS_BOTTOM_PADDING)
+    const fit = map.getBoundsZoom(bounds, false, padding)
+    if (fit >= TERRITORY_FOCUS_MIN_ZOOM) {
+      map.flyToBounds(bounds, {
+        paddingTopLeft: padding,
+        paddingBottomRight: bottomPadding,
+        maxZoom: MAX_MAP_ZOOM,
+        duration: TERRITORY_FOCUS_FLY_SECONDS,
+      })
+    } else {
+      map.flyTo(bounds.getCenter(), TERRITORY_FOCUS_MIN_ZOOM, {
+        duration: TERRITORY_FOCUS_FLY_SECONDS,
+      })
+    }
+    setPulsing(true)
+    const t = setTimeout(() => setPulsing(false), FOCUS_PULSE_MS)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, key])
+
+  if (!focus) return null
+  return (
+    <Polygon
+      key={focus.key}
+      positions={toLatLngs(focus.points)}
+      interactive={false}
+      pathOptions={{
+        color: focus.color || '#FFFFFF',
+        weight: pulsing ? 4 : 3,
+        dashArray: focus.ghost ? '8 8' : undefined,
+        fillColor: focus.color || '#FFFFFF',
+        fillOpacity: focus.ghost ? 0.12 : pulsing ? 0.45 : 0.25,
+        className: pulsing
+          ? 'territory-poly-focus'
+          : 'territory-poly-focus-rest',
+      }}
+    >
+      {focus.label && (
+        <Tooltip permanent direction="center" className="territory-focus-label">
+          {focus.label}
+        </Tooltip>
+      )}
+    </Polygon>
+  )
+}
+
 // One claimed parcel's polygon. A tap also kicks off the gold lap flourish
 // around it (see TapEffect.jsx).
-function TerritoryPolygon({ t, isMine, isHighlighted, playerColor }) {
+function TerritoryPolygon({
+  t,
+  isMine,
+  isHighlighted,
+  playerColor,
+  shielded = false,
+}) {
   return (
     <Polygon
       positions={toLatLngs(t.points)}
@@ -563,10 +682,14 @@ function TerritoryPolygon({ t, isMine, isHighlighted, playerColor }) {
       pathOptions={{
         color: isHighlighted
           ? '#FFFFFF'
-          : isMine
-            ? playerColor || PLAYER_COLOR
-            : '#2B2140',
-        weight: isHighlighted ? 4 : isMine ? 4 : 3,
+          : shielded
+            ? '#7CC6FF'
+            : isMine
+              ? playerColor || PLAYER_COLOR
+              : '#2B2140',
+        // Shielded: a light-blue dashed outline (same layer, no extra path).
+        dashArray: shielded && !isHighlighted ? '8 6' : undefined,
+        weight: isHighlighted ? 4 : shielded ? 4 : isMine ? 4 : 3,
         fillColor: isMine ? playerColor || PLAYER_COLOR : t.color,
         fillOpacity: isHighlighted ? 0.65 : isMine ? 0.5 : 0.35,
         className: isHighlighted
@@ -1724,6 +1847,7 @@ export default function TerritoryMap({
   currentUserId,
   highlightOwnerId,
   highlightParcelId,
+  focusTerritory = null,
   avatarSrc,
   playerHeading,
   playerColor,
@@ -1920,11 +2044,27 @@ export default function TerritoryMap({
       ),
     [territories]
   )
+  // Shield state is re-read once a minute (no requests): an expired shield
+  // drops its outline + marker with the next tick.
+  const hasShields = useMemo(
+    () => mergedTerritories.some((t) => t.shieldedUntilMs),
+    [mergedTerritories]
+  )
+  const shieldNow = useMinuteNow(hasShields)
+  const shieldedIds = useMemo(
+    () =>
+      new Set(
+        mergedTerritories
+          .filter((t) => t.shieldedUntilMs && t.shieldedUntilMs > shieldNow)
+          .map((t) => t.id)
+      ),
+    [mergedTerritories, shieldNow]
+  )
 
   return (
     <div
       ref={rootRef}
-      className={`territory-map${globeVisible ? ' is-globe' : ''}`}
+      className={`territory-map${globeVisible ? ' is-globe' : ''}${focusTerritory ? ' is-focus-locked' : ''}`}
       style={
         ambience?.filter ? { '--ambience-filter': ambience.filter } : undefined
       }
@@ -1960,12 +2100,25 @@ export default function TerritoryMap({
                 isMine={isMine}
                 isHighlighted={isHighlighted}
                 playerColor={playerColor}
+                shielded={shieldedIds.has(t.id)}
               />
             )
           })}
+          {mergedTerritories
+            .filter((t) => shieldedIds.has(t.id))
+            .map((t) => (
+              <Marker
+                key={`shield-${t.id}`}
+                position={polygonCentroid(t.points)}
+                icon={SHIELD_MARKER_ICON}
+                interactive={false}
+                keyboard={false}
+                zIndexOffset={200}
+              />
+            ))}
           <TerritoryHitLayer
             territories={mergedTerritories}
-            drawActive={drawActive}
+            drawActive={drawActive || Boolean(focusTerritory)}
             onParcelClick={onParcelClick}
             onTapEffect={handleTapEffect}
           />
@@ -2095,6 +2248,7 @@ export default function TerritoryMap({
             territories={territories}
             playerLocation={playerLocation}
           />
+          <TerritoryFocusLayer focus={focusTerritory} />
           <InvalidateSizeOnMount />
           <SnapToPlayer active={snapToPlayer} playerLocation={playerLocation} />
           <InvalidateSizeOnResume />
@@ -2153,7 +2307,7 @@ export default function TerritoryMap({
       )}
       {/* Hidden mid-run - GamePage's own Free/Follow location buttons sit in
           this exact spot then and fully replace it. */}
-      {mapInstance && !isTracking && (
+      {mapInstance && !isTracking && !focusTerritory && (
         <LocateButton
           map={mapInstance}
           location={playerLocation}

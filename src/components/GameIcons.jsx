@@ -313,6 +313,18 @@ export function IconCheck(props) {
   )
 }
 
+export function IconEdit(props) {
+  return (
+    <GameIcon {...props}>
+      <path
+        d="M4 20l1-4.5L15.5 5a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.5 19z"
+        {...TINT}
+      />
+      <path d="M4 20l1-4.5L15.5 5a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.5 19zM13.5 7l3.5 3.5" />
+    </GameIcon>
+  )
+}
+
 export function IconMusicNote(props) {
   return (
     <GameIcon {...props}>
@@ -587,6 +599,33 @@ export function IconMinus(props) {
   return (
     <GameIcon {...props}>
       <path d="M5 12h14" />
+    </GameIcon>
+  )
+}
+
+export function IconShield(props) {
+  return (
+    <GameIcon {...props}>
+      <path
+        d="M12 3l7 2.5v6c0 4.4-3 7.8-7 9.5-4-1.7-7-5.1-7-9.5v-6z"
+        {...TINT}
+      />
+      <path d="M12 3l7 2.5v6c0 4.4-3 7.8-7 9.5-4-1.7-7-5.1-7-9.5v-6z" />
+      <path d="M9 11.8l2.2 2.2 3.8-4" />
+    </GameIcon>
+  )
+}
+
+export function IconBackpack(props) {
+  return (
+    <GameIcon {...props}>
+      <path
+        d="M7 10a5 5 0 0 1 10 0v8a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 7 18z"
+        {...TINT}
+      />
+      <path d="M7 10a5 5 0 0 1 10 0v8a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 7 18z" />
+      <path d="M10 5.2V4.5a2 2 0 0 1 4 0v.7" />
+      <path d="M9.5 14.5h5v3h-5z" />
     </GameIcon>
   )
 }

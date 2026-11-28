@@ -3,19 +3,22 @@
   inset: 0;
   z-index: 1350;
   background: var(--game-panel);
+  /* ONE scroll container, full dynamic viewport (browser/safe-area bars). */
+  height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
-  padding: calc(24px + var(--safe-top)) 20px
-    calc(24px + env(safe-area-inset-bottom));
+  overflow-x: hidden;
 }
 
-.athlete-profile-close {
-  position: fixed;
+/* Sticky, not fixed/absolute: stays reachable at any scroll depth, takes no
+   layout space (the negative margin cancels its height). Beats the generic
+   .game-menu-close { position: absolute } from GamePage.css. */
+.athlete-profile-overlay .athlete-profile-close {
+  position: sticky;
   top: calc(10px + var(--safe-top));
-}
-
-.athlete-profile-content {
-  max-width: 480px;
-  margin: 32px auto 0;
+  right: auto;
+  z-index: 5;
+  margin: calc(-1 * var(--sp-4)) -6px calc(var(--sp-4) - 44px) auto;
 }
 
 .athlete-profile-invite {
@@ -36,7 +39,6 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  margin-top: 18px;
 }
 
 .athlete-profile-club-actions-row {
@@ -82,7 +84,7 @@
 }
 
 .athlete-profile-club-label {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--gold-text);
@@ -94,4 +96,291 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+   Vertical rhythm. ONE spacing scale (--sp-*), one flex column: every section
+   is separated by the same gap, so no child needs its own margin/padding hack
+   and no card can touch another.
+   hero stage -> level/XP bar -> avatar -> name -> phrase -> stats -> club ->
+   territory history -> actions.
+   The overlay is a LIGHT surface (opted out of the outlined-text rule in
+   tokens.css): names/numbers are solid dark, never stroked.
+   --------------------------------------------------------------------------- */
+.athlete-profile-overlay {
+  --sp-1: 8px;
+  --sp-2: 12px;
+  --sp-3: 16px;
+  --sp-4: 24px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  /* tall enough to scroll to the very end above the home indicator */
+  padding: calc(var(--sp-4) + var(--safe-top)) var(--sp-3)
+    calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
+}
+.athlete-profile-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  max-width: 480px;
+  margin: var(--sp-4) auto 0;
+  /* the card's own corner radius must not clip the club card's drop edge */
+  padding-bottom: var(--sp-3);
+  font-family: var(--font-body);
+}
+/* Children own NO outer spacing: the gap above does it all. */
+.athlete-profile-content > * {
+  margin: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.athlete-profile-content > .game-menu-hero {
+  padding: 0;
+  /* The content column is align-items:center, so a bare .game-menu-hero
+     shrink-wraps to 0 width; the stage inside sizes itself from its width
+     (aspect-ratio), collapsed to height 0, and the bottom-anchored sprite then
+     stuck out 212px ABOVE the scroll origin - unreachable. Give it a width. */
+  width: 100%;
+  max-width: 300px;
+  flex: none;
+}
+.athlete-profile-content .game-level-hud {
+  padding: 0;
+}
+.athlete-profile-content .profile-avatar-card {
+  margin: 0;
+  /* room for the level badge that hangs 6px below the avatar */
+  padding-bottom: 6px;
+}
+.athlete-profile-content .game-menu-player-name {
+  padding: 0;
+  max-width: 100%;
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 900;
+  color: var(--text-title-dark);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.athlete-profile-content .game-menu-phrase {
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--text-body-dark);
+}
+.athlete-profile-content .game-menu-summary {
+  padding: 0;
+  border: 0;
+  gap: 2px;
+}
+.athlete-profile-content .game-menu-summary-value {
+  font-size: 28px;
+  line-height: 1.1;
+  font-weight: 900;
+  color: var(--text-title-dark);
+}
+/* Club card: its 3px drop edge sits inside the gap, never on the next card. */
+.athlete-profile-content .athlete-profile-club {
+  margin: 0 0 3px;
+  width: fit-content;
+  background: var(--white);
+}
+.athlete-profile-content .athlete-profile-club-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: #8a5300; /* amber on white, 5.6:1 */
+}
+.athlete-profile-content .athlete-profile-club-name {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--text-title-dark);
+  max-width: 220px;
+}
+.athlete-profile-content .th-card {
+  align-self: stretch;
+}
+.athlete-profile-content .athlete-profile-invite,
+.athlete-profile-content .athlete-profile-club-actions {
+  margin: 0;
+}
+.athlete-profile-content .game-menu-empty {
+  margin: 0;
+  color: var(--text-muted-dark);
+  font-size: 14px;
+}
+
+/* "Viewing territory" banner (map focus from a history row). Pinned to the TOP
+   of the screen under the status bar / notch / Dynamic Island (--safe-top =
+   env(safe-area-inset-top), or the native status-bar inset) plus a small
+   margin, centred, 12px side margins. The top HUD (coin pill, level/XP badge,
+   daily chest) fades out while it shows (see .is-territory-focus in
+   GamePage.css), so nothing sits under or around it. A light surface: solid
+   dark text. */
+.territory-focus-wrap {
+  position: fixed;
+  top: calc(var(--safe-top) + 10px);
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  z-index: 640;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.territory-focus-banner {
+  --tf-color: #f5b82e;
+  pointer-events: auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 420px;
+  min-height: 60px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 16px;
+  background: var(--white);
+  border: 3px solid var(--game-ink);
+  box-shadow: 0 4px 0 var(--game-ink);
+  font-family: var(--font-body);
+  color: var(--text-title-dark);
+  overflow: visible;
+}
+/* owner-colour strip down the left edge, inside the outline */
+.territory-focus-banner::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  border-radius: 12px 0 0 12px;
+  background: var(--tf-color);
+}
+.tf-badge {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--tf-color);
+  border: 2px solid var(--game-ink);
+  color: var(--game-ink);
+}
+.tf-badge svg {
+  width: 18px;
+  height: 18px;
+}
+.tf-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.tf-caption {
+  font-size: 12px;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted-dark);
+}
+.tf-name {
+  font-size: 17px;
+  line-height: 1.15;
+  font-weight: 900;
+  color: var(--text-title-dark);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tf-chip {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--row, #f1ecdf);
+  border: 2px solid var(--game-ink);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--text-title-dark);
+}
+.territory-focus-banner .gbtn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 40%;
+  margin-bottom: 4px; /* room for the button's own lip inside the card */
+}
+.tf-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tf-score svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+/* Small phones: both pills + Back stay; the name truncates and the chrome
+   tightens instead. */
+@media (max-width: 380px) {
+  .territory-focus-banner {
+    gap: 6px;
+    padding-left: 12px;
+  }
+  .tf-badge {
+    width: 24px;
+    height: 24px;
+    margin-left: 2px;
+  }
+  .tf-badge svg {
+    width: 14px;
+    height: 14px;
+  }
+  .tf-chip {
+    padding: 2px 6px;
+    font-size: 11px;
+  }
+  .tf-name {
+    font-size: 15px;
+  }
+  .territory-focus-banner .gbtn {
+    max-width: none;
+    min-width: 44px;
+  }
+}
+
+/* The shared "couldn't load" card on this light surface: dark readable text
+   (the default is tuned for the dark game panels). */
+.athlete-profile-content .sk-failed {
+  width: 100%;
+  box-sizing: border-box;
+}
+.athlete-profile-content .sk-failed-title,
+.athlete-profile-content .sk-failed-hint {
+  color: var(--text-title-dark);
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+}
+.athlete-profile-content .sk-failed-hint {
+  color: var(--text-muted-dark);
+}
+
+/* Shield badge under the owner name in the "Viewing territory" bar. */
+.territory-focus-banner .tf-text {
+  align-items: flex-start;
+}
+.territory-focus-banner .tf-shield {
+  margin-top: 2px;
+  padding: 1px 8px 1px 5px;
+  font-size: 12px;
 }

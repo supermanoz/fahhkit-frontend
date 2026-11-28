@@ -1,4 +1,4 @@
-import { Haptics } from '@capacitor/haptics'
+import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { isNative } from './geo'
 
 // iOS's WKWebView never implements navigator.vibrate - only Android's
@@ -13,4 +13,13 @@ export function buzzAlert() {
   }
   Haptics.vibrate({ duration: 120 })
   setTimeout(() => Haptics.vibrate({ duration: 120 }), 180)
+}
+
+// One light tap for a small success (e.g. "Shield added").
+export function buzzLight() {
+  if (!isNative) {
+    navigator.vibrate?.(12)
+    return
+  }
+  Haptics.impact({ style: ImpactStyle.Light }).catch(() => {})
 }
