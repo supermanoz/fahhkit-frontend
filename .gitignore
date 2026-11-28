@@ -53,3 +53,6 @@ __pycache__/
 # Local tooling debris - never commit
 Miniforge3-*.sh
 *.pbxproj.bak
+
+# regenerable Guru Monk intermediates (scripts/interpolate_gurumonk_frames.py)
+assets-src/gurumonk/x4/

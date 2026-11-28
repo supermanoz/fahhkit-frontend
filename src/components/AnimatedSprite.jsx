@@ -211,7 +211,7 @@ export default function AnimatedSprite({
         acc += s.frames
       }
 
-      function drawCell(frameIndex, alpha) {
+      function draw(frameIndex) {
         let sheetI = sheets.length - 1
         for (let i = 0; i < sheets.length; i += 1) {
           if (frameIndex < sheetStarts[i] + sheets[i].frames) {
@@ -223,7 +223,7 @@ export default function AnimatedSprite({
         const sheet = sheets[sheetI]
         const col = localIndex % sheet.cols
         const row = Math.floor(localIndex / sheet.cols)
-        ctx.globalAlpha = alpha
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
         ctx.drawImage(
           bitmaps[sheetI],
           col * cellW,
@@ -235,16 +235,6 @@ export default function AnimatedSprite({
           canvas.width,
           canvas.height
         )
-        ctx.globalAlpha = 1
-      }
-      // `blend` = {b, t}: cross-fade frame -> b by t (0..1), so a sequence
-      // with few frames still moves smoothly at the display's refresh rate.
-      function draw(frameIndex, blend) {
-        ctx.clearRect(0, 0, canvas.width, canvas.height)
-        drawCell(frameIndex, 1)
-        if (blend && blend.t > 0 && blend.b !== frameIndex) {
-          drawCell(blend.b, blend.t)
-        }
       }
 
       const readyAt = performance.now()
@@ -255,24 +245,16 @@ export default function AnimatedSprite({
           // Clamped: a huge or negative elapsed (clock reset, long
           // throttle) must still land on a real frame.
           const elapsed = Math.max(0, now - startTime)
-          const pos = frameAtRef.current
-            ? frameAtRef.current(elapsed, now)
+          const frameIndex = frameAtRef.current
+            ? Math.min(
+                Math.max(0, Math.floor(frameAtRef.current(elapsed, now))),
+                frameCount - 1
+              )
             : Math.floor(elapsed / SPRITE_FRAME_MS) % frameCount
-          // number = a plain frame; {a, b, t} = cross-fade a -> b by t
-          const isObj = typeof pos === 'object'
-          const clampF = (n) =>
-            Math.min(Math.max(0, Math.floor(n)), frameCount - 1)
-          const frameIndex = clampF(isObj ? pos.a : pos)
-          const blend = isObj
-            ? { b: clampF(pos.b), t: Math.round(pos.t * 24) / 24 }
-            : null
-          const drawKey = blend
-            ? `${frameIndex}|${blend.b}|${blend.t}`
-            : frameIndex
-          if (drawKey !== lastDrawnIndex) {
+          if (frameIndex !== lastDrawnIndex) {
             try {
-              draw(frameIndex, blend)
-              lastDrawnIndex = drawKey
+              draw(frameIndex)
+              lastDrawnIndex = frameIndex
               // A sheet that has played fine for 30s is healthy again:
               // forgive earlier reloads so a long session never runs out.
               if (reloadsRef.current && now - readyAt > 30000) {
@@ -306,7 +288,7 @@ export default function AnimatedSprite({
       }
 
       try {
-        draw(0, null)
+        draw(0)
       } catch (err) {
         fail(err)
         return

@@ -1,13 +1,12 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { useCallback, useEffect, useRef } from 'react'
 import AnimatedSprite from '../AnimatedSprite'
-import { getMascotAnimation, timelinePos } from '../../utils/mascotManifest'
+import { getMascotAnimation, timelineFrame } from '../../utils/mascotManifest'
 import './GuruMonk.css'
 
 // The Guru Monk mascot as a reusable component. Named animations (see
-// src/assets/mascots/gurumonk/manifest.json; paced by the manifest's `fps`,
-// every display refresh cross-fades between neighbouring frames so the few
-// frames move smoothly):
+// src/assets/mascots/gurumonk/manifest.json; 24fps like the hero emote sheets: every frame is
+// played, the sheets carry motion-interpolated in-between frames):
 //   idle  - standing, subtle loop
 //   idle2 - standing, second idle variation
 //   fly   - intro once (stands, settles seated, glow starts), then the hover
@@ -34,7 +33,7 @@ export default function GuruMonk({
   }, [phase])
   const frameAt = useCallback(
     (elapsed, now) =>
-      timelinePos(
+      timelineFrame(
         anim.timeline,
         anim.fps,
         elapsed,

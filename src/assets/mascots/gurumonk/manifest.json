@@ -6,13 +6,32 @@
       "frameWidth": 181,
       "frameHeight": 362,
       "cols": 12,
-      "rows": 2,
-      "frames": 24,
-      "fps": 12,
+      "rows": 8,
+      "frames": 96,
+      "fps": 24,
+      "subdiv": 4,
+      "sourceFrames": 24,
       "timeline": {
         "loop": {
           "from": 0,
-          "to": 23
+          "to": 95
+        }
+      }
+    },
+    "idle2": {
+      "file": "gurumonk_idle2.webp",
+      "frameWidth": 192,
+      "frameHeight": 362,
+      "cols": 12,
+      "rows": 8,
+      "frames": 88,
+      "fps": 24,
+      "subdiv": 4,
+      "sourceFrames": 22,
+      "timeline": {
+        "loop": {
+          "from": 0,
+          "to": 87
         }
       }
     },
@@ -21,37 +40,24 @@
       "frameWidth": 181,
       "frameHeight": 362,
       "cols": 12,
-      "rows": 2,
-      "frames": 24,
-      "fps": 10,
+      "rows": 8,
+      "frames": 93,
+      "fps": 24,
+      "subdiv": 4,
+      "sourceFrames": 24,
       "timeline": {
         "intro": {
           "from": 0,
-          "to": 11
+          "to": 47
         },
         "hover": {
-          "from": 12,
-          "to": 19,
+          "from": 48,
+          "to": 76,
           "pingPong": true
         },
         "outro": {
-          "from": 20,
-          "to": 23
-        }
-      }
-    },
-    "idle2": {
-      "file": "gurumonk_idle2.webp",
-      "frameWidth": 192,
-      "frameHeight": 362,
-      "cols": 11,
-      "rows": 2,
-      "frames": 22,
-      "fps": 12,
-      "timeline": {
-        "loop": {
-          "from": 0,
-          "to": 21
+          "from": 80,
+          "to": 92
         }
       }
     }
