@@ -10,6 +10,7 @@ import {
 import { useCurrentUser } from '../hooks/useCurrentUser'
 import { COUNTRY_LABELS } from '../constants/countries'
 import { formatName } from '../utils/format'
+import { AvatarWithBorder } from '../avatarBorders'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
 import HistoryList from '../components/HistoryList'
@@ -109,18 +110,14 @@ export default function AthleteProfilePage() {
               className="athlete-profile-header glass-card"
               data-aos="fade-up"
             >
-              <span className="athlete-profile-avatar">
-                {profile.profilePictureUrl ? (
-                  <img
-                    loading="lazy"
-                    decoding="async"
-                    src={resolveFileUrl(profile.profilePictureUrl)}
-                    alt={profile.fullName}
-                  />
-                ) : (
-                  (profile.fullName || '?').charAt(0).toUpperCase()
-                )}
-              </span>
+              <AvatarWithBorder
+                player={profile}
+                size={72}
+                src={resolveFileUrl(profile.profilePictureUrl)}
+                name={profile.fullName || '?'}
+                className="athlete-profile-avatar"
+                wrapClassName="athlete-profile-avatar-wrap"
+              />
               <div>
                 <h1>{formatName(profile.fullName)}</h1>
                 <p>{profile.email}</p>

@@ -226,7 +226,7 @@
 }
 
 .navbar-admin-caret {
-  font-size: 10px;
+  font-size: 12px;
   transition: transform 0.15s ease;
 }
 
@@ -361,10 +361,14 @@
   border-radius: 50%;
   object-fit: cover;
   flex-shrink: 0;
+  border: 0;
+  font-size: 11px;
+  background: var(--avatar-bg, var(--brand-light, #e6efe9));
+  color: var(--brand-dark, #1b3a2a);
 }
 
 .navbar-user-caret {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
   transition: transform 0.15s ease;
 }

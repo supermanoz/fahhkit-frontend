@@ -1,5 +1,6 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import CoinAmount from './CoinAmount'
+import { normalizeProgress } from '../utils/normalizeProfile'
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
@@ -350,6 +351,7 @@ export default function PvpPanel({
                     matchedSide?.opponentHero
                   )}
                   catalog={heroCatalog}
+                  playerId={matchedSide?.opponentId}
                   name={rivalName}
                   size={76}
                   unknown={!rivalName}
@@ -614,6 +616,7 @@ export default function PvpPanel({
                 hero={heroFor(target.userId, heroOfPlayer(target))}
                 loading={heroLoading(target.userId, heroOfPlayer(target))}
                 catalog={heroCatalog}
+                playerId={target.userId}
                 name={playerNameOf(target)}
                 src={resolveFileUrl(target.profilePictureUrl)}
                 size={56}
@@ -759,6 +762,7 @@ export default function PvpPanel({
                       hero={heroFor(p.userId, heroOfPlayer(p))}
                       loading={heroLoading(p.userId, heroOfPlayer(p))}
                       catalog={heroCatalog}
+                      playerId={p.userId}
                       name={playerNameOf(p)}
                       src={resolveFileUrl(p.profilePictureUrl)}
                       size={34}
@@ -769,11 +773,9 @@ export default function PvpPanel({
                         {playerNameOf(p)}
                       </span>
                       <span className="pvp-rival-meta">
-                        {p.level != null && (
-                          <span className="pvp-level pvp-num">
-                            Lv {p.level}
-                          </span>
-                        )}
+                        <span className="pvp-level pvp-num">
+                          Lv {normalizeProgress(p).level}
+                        </span>
                         <span>{distanceAwayLabel(p.distanceMeters)}</span>
                       </span>
                     </span>
@@ -886,6 +888,7 @@ export default function PvpPanel({
                 hero={heroFor(rid, rivalHero)}
                 loading={heroLoading(rid, rivalHero)}
                 catalog={heroCatalog}
+                playerId={rid}
                 name={rivalName || 'Rival'}
                 size={56}
               />
@@ -946,6 +949,7 @@ export default function PvpPanel({
                 hero={heroFor(side.opponentId, side.opponentHero)}
                 loading={heroLoading(side.opponentId, side.opponentHero)}
                 catalog={heroCatalog}
+                playerId={side.opponentId}
                 name={rival}
                 size={done ? 56 : 68}
               />
@@ -1157,6 +1161,7 @@ export default function PvpPanel({
                   nextRival?.opponentHero
                 )}
                 catalog={heroCatalog}
+                playerId={nextRival?.opponentId}
                 name={nextRival?.opponentName}
                 size={72}
                 unknown={!nextRival}
@@ -1233,6 +1238,7 @@ export default function PvpPanel({
                           side.opponentHero
                         )}
                         catalog={heroCatalog}
+                        playerId={side.opponentId}
                         name={side.opponentName || 'Rival'}
                         size={34}
                         photoFallback
@@ -1344,6 +1350,7 @@ function PastRaceRow({ c, userId, onOpen, heroCatalog, rivalHeroes }) {
           rivalHeroes?.[side.opponentId] === undefined
         }
         catalog={heroCatalog}
+        playerId={side.opponentId}
         name={side.opponentName || 'Rival'}
         size={34}
         photoFallback

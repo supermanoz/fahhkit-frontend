@@ -3,7 +3,7 @@ import AreaText from './AreaText'
 import ScoreText from './ScoreText'
 import { motion, useReducedMotion } from 'framer-motion'
 import { normalizeProgress } from '../utils/normalizeProfile'
-import Avatar from '../game/ui/Avatar'
+import { AvatarWithBorder } from '../avatarBorders'
 import ShieldBadge from './ShieldBadge'
 import { useShieldRemaining } from '../hooks/useShieldClock'
 import { formatShieldRemaining } from '../utils/shield'
@@ -44,6 +44,7 @@ export default function TerritoryPopup({
   status = 'ready', // 'ready' | 'loading' | 'error'
   isMine,
   name,
+  player, // the owner's row (userId): the avatar's border comes from it
   avatarSrc,
   color,
   level, // only passed when known (own territory)
@@ -98,7 +99,8 @@ export default function TerritoryPopup({
         {status === 'loading' ? (
           <span className="tp-skel tp-skel-avatar" aria-hidden="true" />
         ) : (
-          <Avatar
+          <AvatarWithBorder
+            player={player}
             src={avatarSrc}
             name={name}
             ring={color || 'var(--game-gold)'}

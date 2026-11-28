@@ -5,7 +5,13 @@
   --pa-size: 92px;
   display: flex;
   justify-content: center;
-  margin: 14px 0 8px;
+  /* Room for the animated border, which overflows the 92px avatar. */
+  margin: 26px 0 18px;
+}
+
+/* The avatar box follows the card's size (92px / 112px). */
+.profile-avatar-card .ab {
+  --ab-size: var(--pa-size) !important;
 }
 
 @media (min-width: 768px) {

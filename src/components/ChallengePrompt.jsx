@@ -5,7 +5,7 @@ import { getPvpModeByMeters } from '../api/pvp'
 import { getDisplayName } from '../utils/playerName'
 import { partyOf } from '../hooks/usePvp'
 import GameButton from '../game/ui/GameButton'
-import Avatar from '../game/ui/Avatar'
+import { AvatarWithBorder } from '../avatarBorders'
 import { Coin, VsBadge } from './pvp/PvpParts'
 import './PvpPanel.css'
 
@@ -49,9 +49,14 @@ export default function ChallengePrompt({
       >
         <p className="pvp-incoming-kicker">Race challenge</p>
         <div className="pvp-incoming-duel" aria-hidden="true">
-          <Avatar name={rival} size={56} ring="#4da3ff" />
+          <AvatarWithBorder
+            userId={partyOf(challenge, 'challenger').id}
+            name={rival}
+            size={56}
+            ring="#4da3ff"
+          />
           <VsBadge small />
-          <Avatar name="You" size={56} ring="#6fdc82" />
+          <AvatarWithBorder mine name="You" size={56} ring="#6fdc82" />
         </div>
         <h3 id="challenge-prompt-title" className="pvp-incoming-title">
           {rival} wants to race you

@@ -11,6 +11,7 @@ import { googleSignOut } from '../utils/googleSession'
 import { useCurrentUser, useVerifiedUser } from '../hooks/useCurrentUser'
 import { useCoinsSession } from '../state/coins'
 import { formatCoins } from '../utils/format'
+import { AvatarWithBorder } from '../avatarBorders'
 import ThemeToggle from './ThemeToggle'
 import CoinStack from './CoinStack'
 import './Navbar.css'
@@ -265,12 +266,15 @@ export default function Navbar() {
                   aria-haspopup="true"
                   aria-expanded={userMenuOpen}
                 >
-                  {user?.profilePictureUrl ? (
-                    <img
-                      decoding="async"
+                  {user ? (
+                    <AvatarWithBorder
+                      mine
+                      size={22}
                       src={resolveFileUrl(user.profilePictureUrl)}
-                      alt=""
+                      name={playerNameOf(user)}
+                      animated={false}
                       className="navbar-user-photo"
+                      wrapClassName="navbar-user-avatar"
                     />
                   ) : (
                     <FaUserCircle className="navbar-user-icon" />

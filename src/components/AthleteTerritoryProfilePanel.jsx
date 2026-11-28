@@ -13,7 +13,8 @@ import { getTerritoryProfileByUserId } from '../api/territory'
 import { resolveFileUrl } from '../api/client'
 import { describeLoadError, logLoadFailure } from '../utils/loadError'
 import { normalizeProfile } from '../utils/normalizeProfile'
-import { PARCELS_PER_FLAG, formatArea } from '../utils/territoryGame'
+import { PARCELS_PER_FLAG } from '../utils/territoryGame'
+import AreaText from './AreaText'
 import { DEFAULT_HERO_NAME, isPlaceholderHero } from '../utils/hero'
 import { resolveAthleteProfileHero } from '../utils/athleteProfileHero'
 import defaultAvatarImage from '../assets/avatars/blaze.png'
@@ -288,6 +289,7 @@ export default function AthleteTerritoryProfilePanel({
         )}
 
         <ProfileAvatar
+          player={profile || { userId }}
           src={resolveFileUrl(profilePictureUrl || profile?.profilePictureUrl)}
           name={playerName(nickname, fullName === 'You' ? '' : fullName)}
           level={profile?.level}
@@ -324,7 +326,7 @@ export default function AthleteTerritoryProfilePanel({
               }
             >
               <span className="game-menu-summary-value">
-                {formatArea(profile.totalAreaSqMeters)}
+                <AreaText value={profile.totalAreaSqMeters} />
               </span>
               {SHOW_FLAGS_AND_MEDALS && (
                 <span

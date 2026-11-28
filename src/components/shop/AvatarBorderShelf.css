@@ -1,0 +1,59 @@
+/* Shop > Avatar Borders (AvatarBorderShelf.jsx). Reuses the Territory/Trail
+   card language (ColorShelf.css); only what differs lives here. The border art
+   overflows each avatar, so nothing in a card or the preview sheet clips it. */
+
+.abs-shelf {
+  /* The last row must clear the home indicator and the sheet's bottom edge. */
+  padding-bottom: calc(28px + var(--safe-bottom, 0px));
+}
+
+.abs-card {
+  cursor: pointer;
+}
+
+.abs-window {
+  position: relative;
+  display: grid;
+  place-items: center;
+  /* Room for the border art (about 13% each side of a 64px avatar). */
+  padding: 22px 0;
+  border: 2px solid var(--game-ink);
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 40%, #3a4152, #1a1f28 70%);
+  overflow: visible;
+}
+.abs-card.is-limited .abs-window {
+  background: radial-gradient(circle at 50% 40%, #4a3a52, #1d1626 70%);
+}
+.abs-card.is-level-locked .abs-window {
+  filter: grayscale(0.7) brightness(0.9);
+}
+
+.abs-limited {
+  background: linear-gradient(180deg, #e2c8ff, #a876e6);
+  color: #2d0b52;
+}
+.abs-note {
+  flex-basis: 100%;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--text-muted-dark);
+}
+
+/* Preview sheet: the sheet scrolls, so the stage keeps its own padding. */
+.abs-stage {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 36px 0 30px;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 45%, #3a4152, #1a1f28 75%);
+}
+
+@media (min-width: 430px) {
+  .abs-window {
+    padding: 26px 0;
+  }
+}

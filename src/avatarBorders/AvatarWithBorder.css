@@ -1,0 +1,73 @@
+/* AvatarWithBorder: the layout box is exactly the avatar; the border art is
+   absolutely positioned and overflows it. Geometry is inline, in percent of
+   the box (see ArtBox in AvatarWithBorder.jsx). The per-border sheet/still
+   images and @keyframes come from the stylesheet generated at startup
+   (animation.js). */
+.ab {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: var(--ab-size, 48px);
+  height: var(--ab-size, 48px);
+  vertical-align: middle;
+  /* Never clip the border art; parents are checked for overflow separately. */
+  overflow: visible;
+}
+
+/* The face fills the box whatever extra class the caller put on it. */
+.ab > .ab-face {
+  width: 100%;
+  height: 100%;
+}
+
+.ab-art {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+}
+.ab-art-clip {
+  overflow: hidden;
+  border-radius: 50%;
+}
+.ab-art-inner {
+  overflow: visible;
+  border-radius: 0;
+}
+
+.ab-spr {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+}
+.ab-still {
+  background-size: 100% 100%;
+}
+.ab-sheet {
+  /* 6 columns x 4 rows; position per frame is set by the keyframes. */
+  background-size: 600% 400%;
+  will-change: background-position;
+}
+
+/* A fixed image border (the "Default Avatar Border" / an unknown name). */
+.ab-static {
+  position: absolute;
+  inset: -12%;
+  pointer-events: none;
+  z-index: 1;
+}
+.ab-static img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.ab-badge {
+  z-index: 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ab-sheet {
+    animation: none;
+  }
+}

@@ -12,11 +12,13 @@ import { start as startConnectivity } from './utils/connectivity.js'
 import { recoverActiveRun } from './utils/run.js'
 import { startSessionKeeper } from './utils/sessionKeeper.js'
 import './utils/appActivity.js'
+import { installBorderStyles } from './avatarBorders/animation.js'
 import { installPageZoomGuard } from './utils/pageZoomGuard.js'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { installGlobalErrorHandlers } from './utils/globalErrors.js'
 
 installGlobalErrorHandlers()
+installBorderStyles()
 initNativeShell()
 installPageZoomGuard()
 removeLegacyReminders()

@@ -15,6 +15,7 @@ import {
   PHONE_PATTERN,
   PHONE_TITLE,
 } from '../constants/validation'
+import { AvatarWithBorder } from '../avatarBorders'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
 import PasswordField from '../components/PasswordField'
@@ -227,18 +228,14 @@ export default function EditProfilePage() {
           )}
 
           <div className="glass-card edit-profile-photo" data-aos="fade-up">
-            <span className="edit-profile-avatar">
-              {profilePictureUrl ? (
-                <img
-                  loading="lazy"
-                  decoding="async"
-                  src={resolveFileUrl(profilePictureUrl)}
-                  alt={form.fullName}
-                />
-              ) : (
-                (form.fullName || '?').charAt(0).toUpperCase()
-              )}
-            </span>
+            <AvatarWithBorder
+              mine
+              size={72}
+              src={resolveFileUrl(profilePictureUrl)}
+              name={form.fullName || '?'}
+              className="edit-profile-avatar"
+              wrapClassName="edit-profile-avatar-wrap"
+            />
             <div>
               <button
                 type="button"

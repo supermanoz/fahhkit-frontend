@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { useEffect, useState } from 'react'
-import Avatar from '../game/ui/Avatar'
+import { AvatarWithBorder } from '../avatarBorders'
 import { useImageStatus } from '../hooks/useImageStatus'
 import { IconClose } from './GameIcons'
 import './ProfileAvatar.css'
@@ -19,6 +19,8 @@ export default function ProfileAvatar({
   src,
   name,
   level,
+  player, // the profile / user object: the border comes from it
+  mine = false,
   loading = false,
   fallbackColor,
 }) {
@@ -47,7 +49,9 @@ export default function ProfileAvatar({
   }
 
   const avatar = (
-    <Avatar
+    <AvatarWithBorder
+      player={player}
+      mine={mine}
       src={src}
       name={name}
       size={92}

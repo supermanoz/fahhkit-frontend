@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
-import Avatar from '../game/ui/Avatar'
+import { AvatarWithBorder } from '../avatarBorders'
 import RankBadge from './RankBadge'
 import GameButton from './ui/GameButton'
 import { formatRank } from '../utils/leaderboardPaging'
@@ -7,7 +7,7 @@ import './LeaderboardPodium.css'
 
 // Top-3 podium (2 · 1 · 3, winner raised) above a ranked list for everyone
 // else. Shared by the Solo and Club leaderboards, so it takes pre-shaped
-// rows: { key, rank, name, area, avatarSrc?, badge?, isPlayer?, onClick? }.
+// rows: { key, rank, name, area, avatarSrc?, player?, badge?, isPlayer?, onClick? }.
 // The podium spot IS the rank badge now (RankBadge - real art, see
 // scripts/slice-badges.mjs) - no avatar/club-badge/crown/rays/frame behind
 // it any more (see git history for that version); `entry.badge` (still set
@@ -75,13 +75,17 @@ function RowContent({ entry }) {
       {entry.badge ? (
         <span className="lb-row-badge">{entry.badge}</span>
       ) : (
-        <Avatar
+        <AvatarWithBorder
+          player={entry.player}
           name={entry.name}
           src={entry.avatarSrc}
           size={40}
           fallbackColor={colorFor(entry.name)}
           initials={2}
+          // Dense list: still frame, except the top 3 and my own row.
+          animated={Boolean(entry.isPlayer) || (entry.rank ?? 99) <= 3}
           className="lb-avatar lb-row-avatar"
+          wrapClassName="lb-row-avatar-wrap"
         />
       )}
       <span className="lb-col-name">

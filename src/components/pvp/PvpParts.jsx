@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { useCallback, useEffect, useState } from 'react'
 import { IconChevronLeft, IconSwords, IconUser } from '../GameIcons'
-import Avatar from '../../game/ui/Avatar'
+import { AvatarWithBorder } from '../../avatarBorders'
 import HeroStage from '../HeroStage'
 import HeroSprite from '../HeroSprite'
 import HeroFigure from '../HeroFigure'
@@ -60,7 +60,13 @@ export function StepRail({ step }) {
 
 // A rival as a card avatar: their photo / initial, or the "?" silhouette
 // while they are still unknown.
-export function RivalFigure({ name, src, size = 72, unknown = false }) {
+export function RivalFigure({
+  name,
+  src,
+  size = 72,
+  unknown = false,
+  playerId = null,
+}) {
   if (unknown) {
     return (
       <span
@@ -76,7 +82,16 @@ export function RivalFigure({ name, src, size = 72, unknown = false }) {
       </span>
     )
   }
-  return <Avatar name={name} src={src} size={size} ring="#4da3ff" />
+  return (
+    <AvatarWithBorder
+      userId={playerId}
+      name={name}
+      src={src}
+      size={size}
+      ring="#4da3ff"
+      animated={false}
+    />
+  )
 }
 
 // Which hero art an opponent's hero maps to: a bundled animated hero (shown as
@@ -117,6 +132,7 @@ export function RivalHero({
   size = 72,
   unknown = false,
   photoFallback = false,
+  playerId = null, // the rival's user id: their avatar border
   loading = false, // hero lookup still in flight: shimmer, no made-up hero yet
 }) {
   const [state, setState] = useState('loading') // loading | ready | failed
@@ -138,7 +154,7 @@ export function RivalHero({
   }
   const known = state === 'failed' ? null : resolveRivalHero(hero, catalog)
   if (!known && photoFallback && src) {
-    return <RivalFigure name={name} src={src} size={size} />
+    return <RivalFigure name={name} src={src} size={size} playerId={playerId} />
   }
   const art = known || {
     kind: 'sprite',
@@ -147,7 +163,7 @@ export function RivalHero({
   }
   if (!hasHero(art.name) && art.kind === 'sprite') {
     // Not even the default art is bundled (can't happen today): last resort.
-    return <RivalFigure name={name} src={src} size={size} />
+    return <RivalFigure name={name} src={src} size={size} playerId={playerId} />
   }
   return (
     <span
@@ -207,7 +223,13 @@ export function YouFigure({ heroName, avatarSrc, name, size = 72 }) {
     )
   }
   return (
-    <Avatar name={name || 'You'} src={avatarSrc} size={size} ring="#6fdc82" />
+    <AvatarWithBorder
+      mine
+      name={name || 'You'}
+      src={avatarSrc}
+      size={size}
+      ring="#6fdc82"
+    />
   )
 }
 

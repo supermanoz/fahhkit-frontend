@@ -1,11 +1,17 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import CoinAmount from './CoinAmount'
+import { normalizeProgress } from '../utils/normalizeProfile'
+import { canKickMember } from '../utils/clubPermissions'
+import CoinIcon from './CoinIcon'
 import { formatCoins } from '../utils/format'
-import { applyDelta, refresh as refreshCoins } from '../state/coins'
+import { afterCoinChange } from '../state/coins'
 import { useEffect, useState } from 'react'
 import {
+  IconChevronLeft,
   IconChevronRight,
   IconCoins,
+  IconCrosshairs,
+  IconEdit,
   IconEnvelope,
   IconFlag,
   IconSearch,
@@ -42,7 +48,7 @@ import { findNearbyPlayers } from '../api/pvp'
 import { findClubRoutes } from '../api/routes'
 import { resolveFileUrl } from '../api/client'
 import { formatDistance } from '../utils/run'
-import Avatar from '../game/ui/Avatar'
+import { AvatarWithBorder } from '../avatarBorders'
 import { GameActions, GameModal } from '../game/ui/GameModal'
 import ClubWarPanel from './ClubWarPanel'
 import { ClubError } from './ClubStates'
@@ -286,9 +292,14 @@ export default function ClubPanel({
         }
       )
     }
-    const canKick =
-      member.role !== 'LEADER' &&
-      (isLeaderViewer || (isCoLeaderViewer && member.role === 'MEMBER'))
+    const canKick = canKickMember({
+      viewerRole: isLeaderViewer
+        ? 'LEADER'
+        : isCoLeaderViewer
+          ? 'CO_LEADER'
+          : null,
+      targetRole: member.role,
+    })
     if (canKick) {
       actions.push({
         id: 'kick',
@@ -366,7 +377,7 @@ export default function ClubPanel({
           userId: p.userId,
           fullName: p.fullName,
           nickname: p.nickname,
-          meta: `${p.level != null ? `Level ${p.level} · ` : ''}${
+          meta: `Level ${normalizeProgress(p).level} · ${
             p.distanceMeters >= 1000
               ? `${(p.distanceMeters / 1000).toFixed(1)} km`
               : `${Math.round(p.distanceMeters)} m`
@@ -419,11 +430,11 @@ export default function ClubPanel({
     setDonating(true)
     setDonateError(null)
     try {
-      setTreasury(await donateToClubTreasury(amount))
+      const treasuryAfter = await donateToClubTreasury(amount)
+      setTreasury(treasuryAfter)
       setDonateAmount('')
-      // The donation came out of the player's own balance.
-      applyDelta(-amount, 'club-donate')
-      refreshCoins({ force: true })
+      // The server's balance (response or a fresh read) - never amount math.
+      afterCoinChange(treasuryAfter, 'club-donate')
       onClubChanged?.()
     } catch (err) {
       setDonateError(errorText(err, 'Could not donate right now.'))
@@ -470,11 +481,13 @@ export default function ClubPanel({
     setCreating(true)
     setCreateError(null)
     try {
-      await createClub(createName.trim(), createDescription.trim())
+      const created = await createClub(
+        createName.trim(),
+        createDescription.trim()
+      )
       setCreateName('')
       setCreateDescription('')
-      applyDelta(-CLUB_CREATION_COST, 'club-create')
-      refreshCoins({ force: true })
+      afterCoinChange(created, 'club-create')
       onClubChanged?.()
     } catch (err) {
       setCreateError(
@@ -710,20 +723,9 @@ export default function ClubPanel({
               <div className="club-banner-top">
                 <ClubBadge name={myClub.name} size={72} />
                 <div className="club-banner-info">
-                  <h3 className="game-card-title">{myClub.name}</h3>
-                  <p className="game-row-meta">
-                    Captain{' '}
-                    {getDisplayName({
-                      id: myClub.leaderId,
-                      nickname: myClub.leaderNickname,
-                      fullName: myClub.leaderName,
-                    })}
-                  </p>
-                  {myRole && (
-                    <span className={`club-role role-${myRole.toLowerCase()}`}>
-                      You: {ROLE_LABEL[myRole]}
-                    </span>
-                  )}
+                  <h3 className="game-card-title club-banner-name">
+                    {myClub.name}
+                  </h3>
                 </div>
               </div>
               <div className="club-stats">
@@ -734,7 +736,8 @@ export default function ClubPanel({
                   <span className="club-stat-label">Members</span>
                 </div>
                 <div className="club-stat">
-                  <span className="club-stat-value">
+                  <span className="club-stat-value club-stat-coin">
+                    <CoinIcon size={20} />
                     {treasury ? treasury.balance : '—'}
                   </span>
                   <span className="club-stat-label">Treasury</span>
@@ -807,7 +810,7 @@ export default function ClubPanel({
                         onClick={() => setDescDraft(myClub.description ?? '')}
                         aria-label="Edit club description"
                       >
-                        ✎ Edit
+                        <IconEdit /> Edit
                       </GameButton>
                     )}
                   </div>
@@ -817,7 +820,7 @@ export default function ClubPanel({
               <div className="club-treasury">
                 <div className="club-treasury-balance">
                   <span className="club-coin">
-                    <IconCoins />
+                    <CoinIcon size={28} />
                   </span>
                   <span>
                     <CoinAmount
@@ -835,7 +838,8 @@ export default function ClubPanel({
                     spellCheck={false}
                     type="number"
                     className="game-club-input"
-                    placeholder={`Amount (you have ${balance})`}
+                    placeholder="Amount"
+                    aria-label={`Donate amount (you have ${balance})`}
                     min={1}
                     max={balance}
                     step={1}
@@ -952,8 +956,10 @@ export default function ClubPanel({
                 <h3 className="game-card-title game-card-title-sm">
                   Invite Players
                 </h3>
-                <form className="club-search" onSubmit={searchPlayersByName}>
-                  <IconSearch className="club-search-icon" />
+                <form
+                  className="club-search club-invite-form"
+                  onSubmit={searchPlayersByName}
+                >
                   <input
                     autoComplete="off"
                     autoCorrect="off"
@@ -961,7 +967,8 @@ export default function ClubPanel({
                     spellCheck={false}
                     type="text"
                     className="game-club-input"
-                    placeholder="Search by name or exact nickname"
+                    placeholder="Name or nickname"
+                    aria-label="Search players by name or exact nickname"
                     value={inviteQuery}
                     onChange={(e) => setInviteQuery(e.target.value)}
                   />
@@ -975,9 +982,10 @@ export default function ClubPanel({
                   </GameButton>
                 </form>
                 <GameButton
-                  variant="accent"
-                  size="sm"
+                  variant="neutral"
+                  fullWidth
                   className="club-nearby-btn"
+                  icon={<IconCrosshairs />}
                   onClick={findPlayersNearby}
                   disabled={inviteSearching}
                 >
@@ -1055,7 +1063,7 @@ export default function ClubPanel({
                                   onKeyDown={(e) => e.stopPropagation()}
                                 >
                                   {state === 'sent'
-                                    ? 'Invited ✓'
+                                    ? 'Invited'
                                     : state === 'sending'
                                       ? 'Sending…'
                                       : 'Invite'}
@@ -1092,6 +1100,7 @@ export default function ClubPanel({
                         nickname: member.nickname,
                         profilePictureUrl: member.profilePictureUrl,
                         clubRole: member.role,
+                        level: member.level,
                         clubActions: actions,
                       })
                     return (
@@ -1113,10 +1122,12 @@ export default function ClubPanel({
                           }}
                         >
                           <span className="club-rank">{index + 1}</span>
-                          <Avatar
+                          <AvatarWithBorder
+                            player={member}
                             src={resolveFileUrl(member.profilePictureUrl)}
                             name={playerNameOf(member)}
                             size={40}
+                            animated={isMe}
                           />
                           <span className="game-row-info">
                             <span className="game-row-name">
@@ -1223,7 +1234,7 @@ export default function ClubPanel({
           className="club-back"
           onClick={() => setViewingClub(null)}
         >
-          ‹ All Clubs
+          <IconChevronLeft /> All Clubs
         </GameButton>
 
         <section className="game-card club-card club-banner">
@@ -1312,10 +1323,12 @@ export default function ClubPanel({
                       }}
                     >
                       <span className="club-rank">{index + 1}</span>
-                      <Avatar
+                      <AvatarWithBorder
+                        player={member}
                         src={resolveFileUrl(member.profilePictureUrl)}
                         name={playerNameOf(member)}
                         size={40}
+                        animated={false}
                       />
                       <span className="game-row-info">
                         <span className="game-row-name">

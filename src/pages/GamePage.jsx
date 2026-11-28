@@ -141,10 +141,23 @@ import {
 import { getFahhcoinBundles } from '../api/coinPurchase'
 import {
   createRoute,
+  deleteRoute,
   findMyRoutes,
   getRoute,
   toggleRouteVisibility,
 } from '../api/routes'
+import RoutePopup from '../components/RoutePopup'
+import RouteListRow from '../components/RouteListRow'
+import {
+  DeleteRouteConfirm,
+  JoinClubToShare,
+} from '../components/RouteConfirms'
+import {
+  deleteFailureMessage,
+  isNotInClub,
+  isRouteGone,
+  withoutRoute,
+} from '../utils/savedRoutes'
 import { snapSegment } from '../utils/routeSnapping'
 import {
   DEFAULT_CENTER,
@@ -223,6 +236,13 @@ import ShadeFlag from '../components/ShadeFlag'
 import TrailPreview from '../components/TrailPreview'
 import ColorShelf from '../components/ColorShelf'
 import ColorItemSheet from '../components/shop/ColorItemSheet'
+import AvatarBorderShelf, {
+  BorderItemSheet,
+} from '../components/shop/AvatarBorderShelf'
+import {
+  setMyBorderOptimistic,
+  syncMyBorderFromOwned,
+} from '../avatarBorders/myBorder'
 import EmoteShowcase from '../components/EmoteShowcase'
 import MedalGrid from '../components/MedalGrid'
 import ChallengePrompt from '../components/ChallengePrompt'
@@ -580,6 +600,7 @@ const SHOP_SECTIONS = [
   { id: 'heroes', label: 'Heroes', Icon: IconHelmet },
   { id: 'territory', label: 'Territory', Icon: IconFlag },
   { id: 'trail', label: 'Trail', Icon: IconRunning },
+  { id: 'border', label: 'Avatar Borders', Icon: IconUser },
   { id: 'shield', label: 'Shield', Icon: IconShield },
 ]
 
@@ -897,6 +918,14 @@ function GamePageInner() {
   const [myRoutesTotalPages, setMyRoutesTotalPages] = useState(1)
   const [myRoutesError, setMyRoutesError] = useState(null)
   const [routeVisibilityBusyId, setRouteVisibilityBusyId] = useState(null)
+  // Delete flow: the route awaiting confirmation ({ id, name }), whether the
+  // request is in flight (a ref too, so a double tap can't start two), and
+  // the friendly error shown with Retry.
+  const [routeToDelete, setRouteToDelete] = useState(null)
+  const [routeDeleteBusy, setRouteDeleteBusy] = useState(false)
+  const [routeDeleteError, setRouteDeleteError] = useState(null)
+  const routeDeleteInFlightRef = useRef(false)
+  const [joinClubPromptOpen, setJoinClubPromptOpen] = useState(false)
   // Every route the player owns, drawn on the map at all times (not just
   // while explicitly "viewing" one) - [{ id, points }]. Loaded once on
   // game load alongside the other bootstrap data, and kept in sync
@@ -1096,6 +1125,14 @@ function GamePageInner() {
         close: () => setColorPreview(null),
       },
       { isOpen: () => Boolean(viewingRun), close: () => setViewingRun(null) },
+      {
+        isOpen: () => joinClubPromptOpen,
+        close: () => setJoinClubPromptOpen(false),
+      },
+      {
+        isOpen: () => Boolean(routeToDelete) && !routeDeleteBusy,
+        close: handleCancelDeleteRoute,
+      },
       { isOpen: () => Boolean(viewingRoute), close: handleCloseViewingRoute },
       {
         isOpen: () => routeNamePromptOpen,
@@ -3001,6 +3038,7 @@ function GamePageInner() {
         ? {
             rank: myPlayerRow?.rank ?? null,
             name: playerNameOf(user),
+            player: user,
             avatarSrc: resolveFileUrl(user.profilePictureUrl),
             area: (
               <span className="lb-trophy-stat">
@@ -3395,26 +3433,38 @@ function GamePageInner() {
   // visibility from either place keeps both in sync. Only updates state on
   // a confirmed server response - never flips the shown label optimistically.
   async function handleToggleRouteVisibility(route) {
+    if (routeVisibilityBusyId != null) return
     const nextVisibility = route.visibility === 'CLUB' ? 'PRIVATE' : 'CLUB'
+    // Sharing needs a club - say so (with a way to the Clubs screen) instead
+    // of sending a request that can only fail.
+    if (nextVisibility === 'CLUB' && !profile?.clubName) {
+      setJoinClubPromptOpen(true)
+      return
+    }
     setRouteVisibilityBusyId(route.id)
     setMyRoutesError(null)
     try {
       const updated = await toggleRouteVisibility(route.id)
       const resolvedVisibility = updated?.visibility ?? nextVisibility
+      const patch = {
+        visibility: resolvedVisibility,
+        clubId: updated?.clubId ?? null,
+        clubName: updated?.clubName ?? null,
+      }
       setMyRoutes((prev) =>
-        prev.map((r) =>
-          r.id === route.id ? { ...r, visibility: resolvedVisibility } : r
-        )
+        prev.map((r) => (r.id === route.id ? { ...r, ...patch } : r))
       )
       setViewingRoute((prev) =>
-        prev && prev.id === route.id
-          ? { ...prev, visibility: resolvedVisibility }
-          : prev
+        prev && prev.id === route.id ? { ...prev, ...patch } : prev
       )
     } catch (err) {
-      setMyRoutesError(
-        err instanceof ApiError ? err.message : 'Could not update that route.'
-      )
+      if (isNotInClub(err)) {
+        setJoinClubPromptOpen(true)
+      } else {
+        setMyRoutesError(
+          err instanceof ApiError ? err.message : 'Could not update that route.'
+        )
+      }
     } finally {
       setRouteVisibilityBusyId(null)
     }
@@ -3437,6 +3487,67 @@ function GamePageInner() {
 
   function handleCloseViewingRoute() {
     setViewingRoute(null)
+    setMyRoutesError(null)
+  }
+
+  function handleOpenClubsFromRoutes() {
+    setJoinClubPromptOpen(false)
+    setViewingRoute(null)
+    setMenuOpen(true)
+    switchTab('club')
+  }
+
+  function handleAskDeleteRoute(route) {
+    if (routeDeleteInFlightRef.current) return
+    setRouteDeleteError(null)
+    setRouteToDelete({ id: route.id, name: route.name })
+  }
+
+  function handleCancelDeleteRoute() {
+    if (routeDeleteInFlightRef.current) return
+    setRouteToDelete(null)
+    setRouteDeleteError(null)
+  }
+
+  // Drops a deleted route from every place that holds it: the Me list, the
+  // always-on map overlay, and the open popup. If it is the route currently
+  // being followed, the guidance is cancelled; an already-running plain run
+  // keeps going (the route was only ever a guide).
+  function removeRouteLocally(id) {
+    setMyRoutes((prev) => withoutRoute(prev, id))
+    setMyRouteOverlays((prev) => withoutRoute(prev, id))
+    if (viewingRoute?.id === id) {
+      setFollowingRoute(false)
+      setViewingRoute(null)
+    }
+    // Refill the page / fix the page count from the server in the background.
+    const remaining = myRoutes.filter((r) => r.id !== id).length
+    loadMyRoutes(
+      remaining === 0 && myRoutesPage > 1 ? myRoutesPage - 1 : myRoutesPage
+    )
+  }
+
+  async function handleConfirmDeleteRoute() {
+    if (!routeToDelete || routeDeleteInFlightRef.current) return
+    routeDeleteInFlightRef.current = true
+    setRouteDeleteBusy(true)
+    setRouteDeleteError(null)
+    const { id } = routeToDelete
+    try {
+      try {
+        await deleteRoute(id)
+      } catch (err) {
+        // Already gone (or not ours): the end state is what we wanted.
+        if (!isRouteGone(err)) throw err
+      }
+      removeRouteLocally(id)
+      setRouteToDelete(null)
+    } catch (err) {
+      setRouteDeleteError(deleteFailureMessage(err))
+    } finally {
+      routeDeleteInFlightRef.current = false
+      setRouteDeleteBusy(false)
+    }
   }
 
   function handleStartDrawRoute() {
@@ -4441,6 +4552,14 @@ function GamePageInner() {
         )
         if (fresh.length > 0) {
           setRunResult({ phase: 'done', events: fresh })
+          // Share image "Area captured": only when the server reported ONE
+          // area for this run (areas are never summed on the client).
+          const runAreas = summarizeRunEvents(fresh).areas
+          if (runAreas.length === 1) {
+            setCompletedRun((prev) =>
+              prev ? { ...prev, areaSqMeters: runAreas[0] } : prev
+            )
+          }
           refreshProfileAfterRun()
           refreshNearbyParcels()
           return
@@ -4474,6 +4593,9 @@ function GamePageInner() {
   }
 
   async function handlePurchase(item) {
+    // Limited avatar borders are earned in events; the server refuses to sell
+    // them, so never even ask.
+    if (item?.category === 'AVATAR_BORDER' && item.limited) return
     setStoreActionError(null)
     setPurchaseError(null)
     setPurchasing(true)
@@ -4540,6 +4662,12 @@ function GamePageInner() {
   // and defeat that memo regardless of how stable its other props are.
   const handleEquip = useCallback(async (item, isEquipped, opts = {}) => {
     setStoreActionError(null)
+    // Avatar borders show everywhere at once: change my border right now and
+    // put it back if the server says no.
+    const rollbackBorder =
+      item.category === 'AVATAR_BORDER'
+        ? setMyBorderOptimistic(isEquipped ? null : item)
+        : null
     try {
       // Free items are owned by rule (utils/itemState.js) but the backend
       // only equips items with a row: claim any missing ones first
@@ -4553,6 +4681,7 @@ function GamePageInner() {
       }
       await loadStore()
     } catch (err) {
+      rollbackBorder?.()
       setStoreActionError(
         err instanceof ApiError ? err.message : 'Could not update that item.'
       )
@@ -4664,6 +4793,19 @@ function GamePageInner() {
     () => storeCatalog.filter((i) => i.category === 'TRAIL_COLOR'),
     [storeCatalog]
   )
+  const borderItems = useMemo(
+    () => storeCatalog.filter((i) => i.category === 'AVATAR_BORDER'),
+    [storeCatalog]
+  )
+  const handleSelectBorder = useCallback((item) => {
+    setPurchaseError(null)
+    setStoreActionError(null)
+    setColorPreview({ id: item.id, kind: 'border' })
+  }, [])
+  // My equipped border (HUD, my rows, profile) follows the owned list.
+  useEffect(() => {
+    if (ownedItems.length > 0) syncMyBorderFromOwned(ownedItems)
+  }, [ownedItems])
   // One-time dev-tools check that every real backend EMOTE row has a local
   // asset mapped for it (see utils/emotes.js) - a silent gap would
   // otherwise just look like a locked card with no clue why.
@@ -6674,6 +6816,7 @@ function GamePageInner() {
                   status={highlightedEntry.status || 'ready'}
                   isMine={isMine}
                   name={playerNameOf(highlightedEntry)}
+                  player={highlightedEntry}
                   avatarSrc={highlightedEntry.avatarSrc}
                   color={highlightedEntry.color}
                   level={isMine ? profileLevel : null}
@@ -7153,6 +7296,8 @@ function GamePageInner() {
                         entries={lb.rows.map((entry) => ({
                           key: entry.userId,
                           rank: entry.rank,
+                          // The row itself: the avatar reads its border from it.
+                          player: entry,
                           // My own row: the leaderboard payload has no nickname,
                           // but I know mine.
                           name: playerNameOf(
@@ -7358,6 +7503,7 @@ function GamePageInner() {
                       />
                     </div>
                     <ProfileAvatar
+                      mine
                       src={resolveFileUrl(user?.profilePictureUrl)}
                       name={playerNameOf(user)}
                       level={profile?.level}
@@ -7482,49 +7628,22 @@ function GamePageInner() {
                           <>
                             <ul className="game-menu-list">
                               {myRoutes.map((r) => (
-                                <li key={r.id} className="game-route-list-item">
-                                  <button
-                                    type="button"
-                                    className="game-menu-list-row game-route-view-btn"
-                                    onClick={() => handleViewRoute(r.id)}
-                                    disabled={loadingRouteId === r.id}
-                                  >
-                                    <span className="game-menu-list-area">
-                                      {r.name}
-                                    </span>
-                                    <span className="game-menu-list-meta">
-                                      {loadingRouteId === r.id
-                                        ? 'Loading…'
-                                        : formatDistance(r.distanceMeters)}
-                                    </span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={`game-route-visibility-btn ${
-                                      r.visibility === 'CLUB' ? 'is-shared' : ''
-                                    }`}
-                                    disabled={
-                                      routeVisibilityBusyId === r.id ||
-                                      (r.visibility !== 'CLUB' &&
-                                        !profile?.clubName)
-                                    }
-                                    title={
-                                      r.visibility !== 'CLUB' &&
-                                      !profile?.clubName
-                                        ? 'Join a club to share routes with it'
-                                        : undefined
-                                    }
-                                    onClick={() =>
-                                      handleToggleRouteVisibility(r)
-                                    }
-                                  >
-                                    {routeVisibilityBusyId === r.id
-                                      ? '…'
-                                      : r.visibility === 'CLUB'
-                                        ? 'Shared with Club'
-                                        : 'Private'}
-                                  </button>
-                                </li>
+                                <RouteListRow
+                                  key={r.id}
+                                  route={r}
+                                  clubName={profile?.clubName}
+                                  opening={loadingRouteId === r.id}
+                                  shareBusy={routeVisibilityBusyId === r.id}
+                                  deleteBusy={
+                                    routeDeleteBusy &&
+                                    routeToDelete?.id === r.id
+                                  }
+                                  onOpen={() => handleViewRoute(r.id)}
+                                  onToggleShare={() =>
+                                    handleToggleRouteVisibility(r)
+                                  }
+                                  onDelete={() => handleAskDeleteRoute(r)}
+                                />
                               ))}
                             </ul>
                             {myRoutesTotalPages > 1 && (
@@ -7754,6 +7873,19 @@ function GamePageInner() {
                       onEquip={handleEquip}
                     />
                   )}
+
+                {shopSection === 'border' && shopState === GATE.CONTENT && (
+                  <AvatarBorderShelf
+                    items={borderItems}
+                    ownedItems={ownedItems}
+                    balance={fahhcoin ?? 0}
+                    level={profile?.level}
+                    src={resolveFileUrl(user?.profilePictureUrl)}
+                    name={playerNameOf(user)}
+                    onSelect={handleSelectBorder}
+                    onEquip={handleEquip}
+                  />
+                )}
 
                 {shopSection === 'shield' && (
                   <ShieldHub
@@ -8069,74 +8201,46 @@ function GamePageInner() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) handleCloseViewingRoute()
+            }}
           >
-            <motion.div
-              className="game-highlight-toast glass-card game-route-popup"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-            >
-              <button
-                type="button"
-                className="game-close-btn game-highlight-toast-close"
-                aria-label="Close"
-                onClick={handleCloseViewingRoute}
-              >
-                <IconClose />
-              </button>
-              <h3>{viewingRoute.name}</h3>
-              <p>
-                {formatMeters(viewingRoute.distanceMeters)} ·{' '}
-                {viewingRoute.visibility === 'CLUB'
-                  ? 'Shared with club'
-                  : 'Private'}
-              </p>
-              {tracker.status === 'idle' &&
+            <RoutePopup
+              route={viewingRoute}
+              isMine={viewingRoute.ownerId === user?.id}
+              canRun={
+                tracker.status === 'idle' &&
                 !pendingRun &&
-                (viewingRoute.points?.length || 0) >= 2 && (
-                  <div className="game-highlight-toast-actions">
-                    <button
-                      type="button"
-                      className="game-route-run-btn"
-                      onClick={handleRunViewedRoute}
-                    >
-                      🏃 Run This Route
-                    </button>
-                  </div>
-                )}
-              {viewingRoute.ownerId === user?.id && (
-                <div className="game-highlight-toast-actions">
-                  <button
-                    type="button"
-                    className={`game-route-visibility-btn ${
-                      viewingRoute.visibility === 'CLUB' ? 'is-shared' : ''
-                    }`}
-                    disabled={
-                      routeVisibilityBusyId === viewingRoute.id ||
-                      (viewingRoute.visibility !== 'CLUB' && !profile?.clubName)
-                    }
-                    title={
-                      viewingRoute.visibility !== 'CLUB' && !profile?.clubName
-                        ? 'Join a club to share routes with it'
-                        : undefined
-                    }
-                    onClick={() => handleToggleRouteVisibility(viewingRoute)}
-                  >
-                    {routeVisibilityBusyId === viewingRoute.id
-                      ? '…'
-                      : viewingRoute.visibility === 'CLUB'
-                        ? 'Make Private'
-                        : 'Share with Club'}
-                  </button>
-                </div>
-              )}
-              {viewingRoute.ownerId === user?.id && myRoutesError && (
-                <p className="game-controls-hint game-controls-hint-error">
-                  {myRoutesError}
-                </p>
-              )}
-            </motion.div>
+                (viewingRoute.points?.length || 0) >= 2
+              }
+              clubName={profile?.clubName}
+              shareBusy={routeVisibilityBusyId === viewingRoute.id}
+              deleteBusy={routeDeleteBusy}
+              error={myRoutesError}
+              onClose={handleCloseViewingRoute}
+              onRun={handleRunViewedRoute}
+              onToggleShare={() => handleToggleRouteVisibility(viewingRoute)}
+              onDelete={() => handleAskDeleteRoute(viewingRoute)}
+            />
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {routeToDelete && (
+          <DeleteRouteConfirm
+            name={routeToDelete.name}
+            busy={routeDeleteBusy}
+            error={routeDeleteError}
+            onCancel={handleCancelDeleteRoute}
+            onConfirm={handleConfirmDeleteRoute}
+          />
+        )}
+        {joinClubPromptOpen && (
+          <JoinClubToShare
+            onCancel={() => setJoinClubPromptOpen(false)}
+            onOpenClubs={handleOpenClubsFromRoutes}
+          />
         )}
       </AnimatePresence>
 
@@ -8582,12 +8686,39 @@ function GamePageInner() {
       <AnimatePresence>
         {(() => {
           if (!colorPreview) return null
-          const list = colorPreview.kind === 'trail' ? trailItems : shadeItems
+          const list =
+            colorPreview.kind === 'border'
+              ? borderItems
+              : colorPreview.kind === 'trail'
+                ? trailItems
+                : shadeItems
           const item = list.find((i) => i.id === colorPreview.id)
           if (!item) return null
           const closePreview = () => {
             setColorPreview(null)
             setPurchaseError(null)
+          }
+          if (colorPreview.kind === 'border') {
+            return (
+              <BorderItemSheet
+                key={`border-${item.id}`}
+                item={item}
+                ownedItems={ownedItems}
+                balance={fahhcoin ?? 0}
+                level={profile?.level}
+                src={resolveFileUrl(user?.profilePictureUrl)}
+                name={playerNameOf(user)}
+                purchasing={purchasing}
+                purchaseError={purchaseError}
+                onBuy={handlePurchase}
+                onEquip={handleEquip}
+                onGetCoins={() => {
+                  closePreview()
+                  openCoinShop()
+                }}
+                onClose={closePreview}
+              />
+            )
           }
           return (
             <ColorItemSheet

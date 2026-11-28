@@ -1,4 +1,9 @@
 import { getJson, postJson } from './client'
+import { normalizeProfile } from '../utils/normalizeProfile'
+import {
+  rememberBorderFrom,
+  rememberBordersFrom,
+} from '../avatarBorders/getBorderFromPayload'
 
 // Territory Run backend (see origin/feature/territory-game in the FahhKit
 // backend repo). Territories aren't claimed directly — they're a side
@@ -6,22 +11,33 @@ import { getJson, postJson } from './client'
 // processed asynchronously server-side. These calls only ever read state
 // the server has already computed.
 
-// A brand-new account has 0 XP and may come back with null level/xp - treat
-// that as level 1 / 0 XP (a real value) so every level/XP display, which
-// hides itself on a null level, still renders at 0%.
-function withLevelDefaults(profile) {
-  if (!profile) return profile
-  return { ...profile, level: profile.level ?? 1, xp: profile.xp ?? 0 }
+// Every profile read goes through normalizeProfile: a brand-new or legacy
+// account with no progress row (null/missing/"0"/odd-cased level, xp, area,
+// hero, club) is level 1 / 0 XP / 0 area / Comet - a real player, not an error.
+// An unknown wallet stays null (never a made-up 0).
+const withLevelDefaults = (profile) =>
+  profile == null ? profile : normalizeProfile(profile)
+
+// Profiles (equippedCosmetics) and parcels (ownerEquippedItems) already say
+// which border their player wears: remember it by user id so the same player
+// shows it everywhere else with no extra request.
+const rememberProfile = (profile) => {
+  rememberBorderFrom(profile)
+  return profile
 }
 
-export function getTerritoryProfile() {
-  return getJson('/v1/territory/profile').then(withLevelDefaults)
+export function getTerritoryProfile({ fresh = false } = {}) {
+  return getJson('/v1/territory/profile', { fresh })
+    .then(withLevelDefaults)
+    .then(rememberProfile)
 }
 
 // Another player's public game profile (e.g. viewed from the leaderboard) - same shape as
 // getTerritoryProfile() except fahhcoinBalance is always null (a wallet balance is private).
 export function getTerritoryProfileByUserId(userId) {
-  return getJson(`/v1/territory/profile/${userId}`).then(withLevelDefaults)
+  return getJson(`/v1/territory/profile/${userId}`)
+    .then(withLevelDefaults)
+    .then(rememberProfile)
 }
 
 // The server's own territory rule constants (closure distance, minimum area,
@@ -41,7 +57,12 @@ export function findMyParcels(pageNumber = 1, noOfRecords = 100) {
 export function findParcelsNear(lat, lng, radiusMeters) {
   const params = new URLSearchParams({ lat: String(lat), lng: String(lng) })
   if (radiusMeters) params.set('radiusMeters', String(radiusMeters))
-  return getJson(`/v1/territory/parcel/near?${params.toString()}`)
+  return getJson(`/v1/territory/parcel/near?${params.toString()}`).then(
+    (parcels) => {
+      rememberBordersFrom(Array.isArray(parcels) ? parcels : parcels?.content)
+      return parcels
+    }
+  )
 }
 
 // Already filtered server-side to events involving the logged-in user

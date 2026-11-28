@@ -1,5 +1,6 @@
 import { getJson, postJson } from './client'
 import { cached, invalidate } from '../utils/requestCache'
+import { rememberCatalogItems } from '../avatarBorders/borderStore'
 
 // Cosmetics store (see StoreController in the FahhKit backend). Categories
 // are HERO, AVATAR_BORDER, TERRITORY_SHADE, TRAIL_COLOR, PROFILE_BACKGROUND,
@@ -11,7 +12,14 @@ export function getStoreCatalog(pageNumber = 1, noOfRecords = 200) {
   // Short TTL cache: the catalog barely changes, every mutation below drops it.
   return cached(
     `store:catalog:${pageNumber}:${noOfRecords}`,
-    () => postJson('/v1/store/catalog/find', { pageNumber, noOfRecords }),
+    () =>
+      postJson('/v1/store/catalog/find', { pageNumber, noOfRecords }).then(
+        (page) => {
+          // id -> name, so an avatarBorder that carries only an id resolves.
+          rememberCatalogItems(page?.content)
+          return page
+        }
+      ),
     { ttlMs: 60_000 }
   )
 }
@@ -32,7 +40,11 @@ export function unequipStoreItem(id) {
 }
 
 export function getOwnedStoreItems() {
-  return getJson('/v1/store/owned')
+  return getJson('/v1/store/owned').then((owned) => {
+    if (Array.isArray(owned))
+      rememberCatalogItems(owned.map((o) => o?.storeItem))
+    return owned
+  })
 }
 
 export function getEquippedStoreItems() {
