@@ -1,0 +1,61 @@
+{
+  "mascot": "gurumonk",
+  "animations": {
+    "idle": {
+      "file": "gurumonk_idle.webp",
+      "frameWidth": 181,
+      "frameHeight": 362,
+      "cols": 12,
+      "rows": 2,
+      "frames": 24,
+      "timeline": {
+        "loop": {
+          "from": 0,
+          "to": 23,
+          "frameMs": 42
+        }
+      }
+    },
+    "fly": {
+      "file": "gurumonk_fly.webp",
+      "frameWidth": 181,
+      "frameHeight": 362,
+      "cols": 12,
+      "rows": 2,
+      "frames": 24,
+      "timeline": {
+        "intro": {
+          "from": 0,
+          "to": 11,
+          "frameMs": 55
+        },
+        "hover": {
+          "from": 12,
+          "to": 19,
+          "frameMs": 80,
+          "pingPong": true
+        },
+        "outro": {
+          "from": 20,
+          "to": 23,
+          "frameMs": 70
+        }
+      }
+    },
+    "idle2": {
+      "file": "gurumonk_idle2.webp",
+      "frameWidth": 192,
+      "frameHeight": 362,
+      "cols": 11,
+      "rows": 2,
+      "frames": 22,
+      "timeline": {
+        "loop": {
+          "from": 0,
+          "to": 21,
+          "frameMs": 42
+        }
+      }
+    }
+  }
+}

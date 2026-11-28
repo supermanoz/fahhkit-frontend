@@ -1,0 +1,29 @@
+.guru-monk {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+/* Soft glow + ground pool behind the monk: two static radial gradients,
+   painted once (no filter, nothing animates per frame). */
+.guru-monk.has-glow::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  width: 150%;
+  height: 80%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 190, 90, 0.42) 0%,
+    rgba(255, 140, 50, 0.18) 45%,
+    rgba(255, 140, 50, 0) 72%
+  );
+  pointer-events: none;
+}
+/* the sprite's own static ground shadow (AnimatedSprite.css) stays; keep the
+   sprite above the glow */
+.guru-monk > .animated-sprite {
+  position: relative;
+}

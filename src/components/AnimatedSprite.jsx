@@ -69,6 +69,9 @@ export default function AnimatedSprite({
   onReady,
   onError,
   showStatic = true,
+  // Optional custom timeline: (elapsedMs) => frame index. Default is the
+  // shared hero loop (frame = elapsed / SPRITE_FRAME_MS % frameCount).
+  frameAt,
 }) {
   const width = Math.round((height * frameWidth) / frameHeight)
   const cellW = sheetFrameWidth || frameWidth
@@ -95,6 +98,8 @@ export default function AnimatedSprite({
   onReadyRef.current = onReady
   const onErrorRef = useRef(onError)
   onErrorRef.current = onError
+  const frameAtRef = useRef(frameAt)
+  frameAtRef.current = frameAt
 
   const firstSheet = sheets?.[0]
   // With a poster the static layer is ONE small cell image; without one it
@@ -240,7 +245,12 @@ export default function AnimatedSprite({
           // Clamped: a huge or negative elapsed (clock reset, long
           // throttle) must still land on a real frame.
           const elapsed = Math.max(0, now - startTime)
-          const frameIndex = Math.floor(elapsed / SPRITE_FRAME_MS) % frameCount
+          const frameIndex = frameAtRef.current
+            ? Math.min(
+                Math.max(0, Math.floor(frameAtRef.current(elapsed))),
+                frameCount - 1
+              )
+            : Math.floor(elapsed / SPRITE_FRAME_MS) % frameCount
           if (frameIndex !== lastDrawnIndex) {
             try {
               draw(frameIndex)

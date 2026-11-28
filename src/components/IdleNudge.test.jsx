@@ -21,3 +21,20 @@ describe('IdleNudge with PvP hidden', () => {
     }
   })
 })
+
+describe('IdleNudge mascot', () => {
+  it('shows the Guru Monk fly animation (not the Blaze sprite)', () => {
+    const { getByTestId, container } = render(
+      <IdleNudge onRun={() => {}} onDismiss={() => {}} />
+    )
+    expect(getByTestId('guru-monk').dataset.animation).toBe('fly')
+    expect(container.querySelector('.hero-sprite, .hero-figure')).toBeNull()
+  })
+  it('keeps the text and both buttons', () => {
+    const { getByText } = render(
+      <IdleNudge onRun={() => {}} onDismiss={() => {}} showBattle={false} />
+    )
+    expect(getByText("Let's go!")).toBeTruthy()
+    expect(getByText('Not now')).toBeTruthy()
+  })
+})
