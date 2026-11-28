@@ -379,3 +379,8 @@
     animation: none;
   }
 }
+
+/* Store cards: chips share the name's center line. */
+.sh-top .sh-chips {
+  justify-content: center;
+}
