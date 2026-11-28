@@ -7764,8 +7764,9 @@ function GamePageInner() {
                       territoryLocked ? TERRITORY_LOCKED_MESSAGE : null
                     }
                     onChanged={() => refreshProfile()}
-                    onToast={(msg) =>
-                      toast.push(msg, { type: 'success', duration: 1800 })
+                    onGetMore={openCoinShop}
+                    onToast={(msg, type = 'success') =>
+                      toast.push(msg, { type, duration: 2200 })
                     }
                     onUse={(item) => {
                       // Close the sheet and pick the parcel on the map.

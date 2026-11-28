@@ -258,21 +258,12 @@
   padding-inline: 8px;
   container-type: inline-size;
 }
-.sh-buy-label,
-.sh-need {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
+.sh-buy-label {
   font-size: 16px;
 }
 /* Shrinks with the button's own width so 4-digit prices always fit. */
 @supports (width: 1cqw) {
-  .sh-buy-label,
-  .sh-need {
+  .sh-buy-label {
     font-size: clamp(11px, 8cqw, 17px);
   }
 }
@@ -310,5 +301,81 @@
   }
   .sh-up-short {
     display: inline;
+  }
+}
+
+.sh-buy-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sh-buy-label .price {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+/* Too narrow for "Buy · 3,000": show just the price. */
+@container (max-width: 128px) {
+  .sh-verb {
+    display: none;
+  }
+}
+/* Can't afford: muted light button, dark-red price (no outline on light). */
+.gbtn.sh-buy-btn.is-poor,
+.gbtn.sh-buy-btn.is-poor * {
+  --game-text-stroke-width: 0px;
+  --game-text-shadow: none;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  paint-order: normal;
+  color: #8f1d14;
+}
+.gbtn.sh-buy-btn.is-poor {
+  opacity: 0.8;
+  filter: saturate(0.7);
+}
+.sh-shake-0,
+.sh-shake-1 {
+  animation: sh-shake 0.4s ease;
+}
+.sh-shake-1 {
+  animation-name: sh-shake-b;
+}
+@keyframes sh-shake {
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+@keyframes sh-shake-b {
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sh-shake-0,
+  .sh-shake-1 {
+    animation: none;
   }
 }

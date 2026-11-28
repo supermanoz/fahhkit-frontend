@@ -93,10 +93,12 @@ function StoreCard({
   offline,
   busy,
   onBuy,
+  onShort, // (missing) => toast + open the Get more screen
 }) {
   const reduced = useReducedMotion()
   const controls = useAnimationControls()
   const [qty, setQty] = useState(1)
+  const [shake, setShake] = useState(0)
   // Staggered entrance (skipped under reduced motion).
   useEffect(() => {
     if (!reduced)
@@ -153,24 +155,28 @@ function StoreCard({
           onChange={setQty}
         />
         <GameButton
-          variant="gold"
-          sound
+          // Same label + layout either way. Short on coins: still tappable,
+          // but muted with a dark-red price; a tap shakes it and sends the
+          // player to Get more instead of buying.
+          variant={poor ? 'neutral' : 'gold'}
+          sound={!poor}
           fullWidth
           loading={busy}
-          disabled={poor || offline || busy}
+          disabled={offline || busy}
+          aria-label={`Buy ${n} for ${formatCoins(total)} Fahhcoin${poor ? ` (need ${formatCoins(missing)} more)` : ''}`}
+          className={`sh-buy-btn${poor ? ' is-poor' : ''}${shake ? ` sh-shake-${shake % 2}` : ''}`}
           data-testid="shield-buy"
-          onClick={() => onBuy(item, n)}
+          data-poor={poor ? 'true' : 'false'}
+          onClick={() => {
+            if (!poor) return onBuy(item, n)
+            setShake((k) => k + 1)
+            onShort?.(missing)
+          }}
         >
-          {poor ? (
-            <span className="sh-need">
-              Need {formatCoins(missing)}
-              <span className="game-coin" aria-hidden="true" />
-            </span>
-          ) : (
-            <span className="sh-buy-label">
-              Buy <Price amount={total} />
-            </span>
-          )}
+          <span className="sh-buy-label">
+            <span className="sh-verb">Buy ·</span>
+            <Price amount={total} />
+          </span>
         </GameButton>
       </div>
     </motion.li>
@@ -231,6 +237,7 @@ export default function ShieldHub({
   offline,
   inventoryKey = 0,
   useBlockedReason = null, // string -> "Use" disabled (e.g. rollout-locked)
+  onGetMore, // opens the same screen as the header's "+ Get more"
   onChanged, // after any purchase (GamePage refreshes the profile)
   onToast,
   onUse, // (storeItem) => start picking a parcel
@@ -378,6 +385,13 @@ export default function ShieldHub({
                 offline={offline}
                 busy={busyId === item.id}
                 onBuy={handleBuy}
+                onShort={(missing) => {
+                  onToast?.(
+                    `You need ${formatCoins(missing)} more Fahhcoin`,
+                    'info'
+                  )
+                  onGetMore?.()
+                }}
               />
             ))}
           </ul>
