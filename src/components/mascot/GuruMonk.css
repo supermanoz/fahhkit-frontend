@@ -22,8 +22,11 @@
   );
   pointer-events: none;
 }
-/* the sprite's own static ground shadow (AnimatedSprite.css) stays; keep the
-   sprite above the glow */
+/* keep the sprite above the glow. The shadow under his feet is baked into the
+   art, so drop AnimatedSprite's added ground-shadow ellipse (it doubled it). */
 .guru-monk > .animated-sprite {
   position: relative;
+}
+.guru-monk > .animated-sprite::before {
+  content: none;
 }
