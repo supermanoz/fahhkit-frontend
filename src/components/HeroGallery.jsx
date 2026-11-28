@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   IconCheck,
@@ -10,6 +10,7 @@ import {
 import HeroFigure from './HeroFigure'
 import HeroStage from './HeroStage'
 import { getHeroSprite } from '../utils/heroSprites'
+import { heroStageStyle } from '../utils/heroStageConfig'
 import { resolveHeroEquipState } from '../utils/heroEquipState'
 import { getHeroUnlockPrice } from '../utils/price'
 import { PriceLabel } from './Price'
@@ -55,6 +56,7 @@ function HeroGallery({
   // reused true/false can't go stale across the swap either.
   const [equippingHeroId, setEquippingHeroId] = useState(null)
   const draggedRef = useRef(false)
+  const rowRef = useRef(null)
   // Locked -> owned while this hero is on screen (just bought): a short reveal.
   const current = heroes[index]
   const currentLocked = current
@@ -107,6 +109,31 @@ function HeroGallery({
     }
   }
 
+  // The arrows sit on the page, vertically centred on the hero (not on
+  // the whole row, which also holds the name and the button): measure the card
+  // and publish its centre as --arrow-y.
+  useLayoutEffect(() => {
+    const row = rowRef.current
+    if (!row) return undefined
+    const place = () => {
+      const cards = row.querySelectorAll('.hero-card-stage')
+      const card = cards[cards.length - 1]
+      if (!card) return
+      const r = row.getBoundingClientRect()
+      const c = card.getBoundingClientRect()
+      row.style.setProperty('--arrow-y', `${c.top - r.top + c.height / 2}px`)
+    }
+    place()
+    const ro = new ResizeObserver(place)
+    ro.observe(row)
+    // after the flip settles the new card is the only one left
+    const t = setTimeout(place, 520)
+    return () => {
+      ro.disconnect()
+      clearTimeout(t)
+    }
+  }, [index, heroes.length, loading])
+
   if (loading && heroes.length === 0) {
     return <HeroGallerySkeleton />
   }
@@ -138,7 +165,7 @@ function HeroGallery({
 
   return (
     <div className="hero-roster">
-      <div className="hero-roster-row">
+      <div className="hero-roster-row" ref={rowRef}>
         <button
           type="button"
           className="hero-roster-arrow is-prev"
@@ -187,6 +214,7 @@ function HeroGallery({
             >
               <span
                 className={`hero-card-stage ${unlocking ? 'is-unlocking' : ''}`}
+                style={heroStageStyle(hero.name)}
               >
                 <HeroStage hero={hero.name} className="hero-card-stage-bg">
                   {(h) => (

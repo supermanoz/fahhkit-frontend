@@ -10,13 +10,43 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  /* Takes the height the Shop panel has left; the stage grows (up to
+     --shop-stage-max), anything beyond stays above it so the stage, name,
+     button and dots stay together at the bottom. */
+  flex: 1 1 auto;
+  min-height: 0;
+  justify-content: flex-end;
+  gap: var(--shop-gap, var(--space-fluid));
 }
 
 .hero-roster-row {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 6px;
+  flex: 1 1 auto;
+  min-height: var(--shop-stage-min, 340px);
+  max-height: var(--shop-stage-max, 560px);
+}
+.hero-roster-row {
+  position: relative;
+}
+/* Arrows sit on the page at the row edges, centred on the hero (--arrow-y is the card's
+   vertical centre, set by HeroGallery.jsx). */
+.hero-roster-row > .hero-roster-arrow {
+  position: absolute;
+  top: var(--arrow-y, 50%);
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+}
+.hero-roster-row > .hero-roster-arrow.is-prev {
+  left: 0;
+}
+.hero-roster-row > .hero-roster-arrow.is-next {
+  right: 0;
+}
+.hero-roster-row > .hero-roster-arrow:active {
+  transform: translateY(calc(-50% + 2px));
 }
 
 /* Round wooden arrow buttons flanking the stage. */
@@ -65,7 +95,10 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  height: 380px;
+  /* Height comes from the row (flex-grown between --shop-stage-min and
+     --shop-stage-max); a size container so the sprite scales with it (cqh). */
+  align-self: stretch;
+  container-type: size;
   perspective: 900px;
 }
 
@@ -117,6 +150,48 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  /* No frame: the stage art (platform + glow dome, transparent edges) sits
+     straight on the screen background, like the Me tab. No border, radius,
+     shadow, backdrop or overflow clipping, so the aura is never cut off. */
+  --glow: #8d5bdf;
+  box-sizing: border-box;
+  container-type: inline-size;
+  overflow: visible;
+}
+
+/* Stage artwork (platform + glow dome): ONE fixed-aspect box anchored to the
+   card's bottom-centre, inset 3% a side so its soft edge never touches the
+   card edge. The hero box (HeroStage's own box) stays the whole card, so the
+   hero is still sized off the card height. */
+.hero-card-stage .hero-stage-bg {
+  inset: auto;
+  left: 3%;
+  bottom: 2cqw;
+  width: 94%;
+  height: auto;
+  aspect-ratio: 1000 / 778;
+  object-fit: contain;
+}
+/* The stage artwork already has its glow: drop the extra CSS pulse layer. */
+.hero-card-stage .hero-stage-glow {
+  display: none;
+}
+/* THE feet anchor, the same for all heroes: the platform's centre is
+   2cqw + (1 - 0.845) * (0.94 * 0.778) * 100cqw above the card bottom
+   (utils/heroStageConfig.js PLATFORM_CENTER_Y). The idle frame has
+   --feet-margin of its height below the boots, so the figure is pushed down by
+   that fraction of its own height (translateY %) and the feet land exactly on
+   the platform centre. --feet-offset is the per-hero manual nudge. */
+.hero-card-stage .hero-stage-figure {
+  bottom: calc(2cqw + 11.34cqw);
+  transform: translate(
+    -50%,
+    calc(var(--feet-margin, 0.05) * 100% + var(--feet-offset, 0px))
+  );
+}
+/* No separate ground shadow: the platform is the ground. */
+.hero-card-stage .animated-sprite::before {
+  display: none;
 }
 
 /* HeroStage.css's own .hero-stage defaults to sizing itself off its own
@@ -135,8 +210,10 @@
 }
 
 .hero-card:not(.is-animated) .hero-card-stage .hero-figure-portrait {
-  width: 190px;
-  height: 250px;
+  /* scales with the stage (hero stage height token); 190x250 at 380px */
+  height: calc(100cqh * 0.658);
+  width: auto;
+  aspect-ratio: 190 / 250;
   object-fit: contain;
   object-position: center bottom;
 }
@@ -173,7 +250,7 @@
   border-radius: 999px;
   background: #fffdf8;
   color: #2b2640;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 900;
   letter-spacing: 0.06em;
   line-height: 1.5;
@@ -313,17 +390,14 @@
 }
 
 @media (max-width: 520px) {
-  .hero-roster-stage {
-    height: 340px;
-  }
-
   .hero-card-name {
     font-size: 19px;
   }
 
   .hero-card:not(.is-animated) .hero-card-stage .hero-figure-portrait {
-    width: 160px;
-    height: 210px;
+    height: calc(100cqh * 0.618);
+    width: auto;
+    aspect-ratio: 160 / 210;
   }
 }
 
