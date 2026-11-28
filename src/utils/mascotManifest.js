@@ -30,6 +30,7 @@ for (const [path, manifest] of Object.entries(manifests)) {
       frameWidth: a.frameWidth,
       frameHeight: a.frameHeight,
       sheets: [{ cols: a.cols, rows: a.rows, frames: a.frames, loadUrl }],
+      fps: a.fps,
       timeline: a.timeline,
     }
   }
@@ -44,11 +45,14 @@ export function mascotAnimationNames(mascot) {
   return Object.keys(MASCOTS[mascot] || {})
 }
 
-// Frame index at `elapsedMs` of a timeline segment {from, to, frameMs,
-// pingPong?}. `once` clamps on the last frame instead of looping.
-export function segmentFrame(seg, elapsedMs, { once = false } = {}) {
+// Frame index at `elapsedMs` of a timeline segment {from, to, pingPong?}
+// played at `fps`. `once` clamps on the last frame instead of looping. The
+// frame is derived from the elapsed time (requestAnimationFrame timestamps),
+// never from a per-frame counter, so the pace is the true fps on 60/120Hz
+// screens: a frame is held for 1000/fps ms, never skipped or doubled.
+export function segmentFrame(seg, fps, elapsedMs, { once = false } = {}) {
   const n = seg.to - seg.from + 1
-  const step = Math.max(0, Math.floor(elapsedMs / seg.frameMs))
+  const step = Math.max(0, Math.floor((elapsedMs * fps) / 1000 + 1e-9))
   if (once) return seg.from + Math.min(step, n - 1)
   if (seg.pingPong && n > 1) {
     const period = 2 * (n - 1)
@@ -58,20 +62,18 @@ export function segmentFrame(seg, elapsedMs, { once = false } = {}) {
   return seg.from + (step % n)
 }
 
-// frameAt(elapsedMs) -> frame index for an animation's timeline.
-// - a plain `loop` timeline just loops;
-// - intro / hover / outro: intro once, then the hover loop. Pass
-//   phase = 'leave' to play the outro once (restart the clock when it flips).
-export function timelineFrameAt(timeline, phase = 'enter') {
-  if (!timeline) return () => 0
-  if (timeline.loop) return (ms) => segmentFrame(timeline.loop, ms)
+// Frame at `elapsedMs` since the animation started. `leaveMs` (not null) =
+// ms since the popup was dismissed: plays the outro once (holding its last
+// frame). Otherwise: a plain `loop`, or intro once then the hover loop.
+export function timelineFrame(timeline, fps, elapsedMs, leaveMs = null) {
+  if (!timeline) return 0
+  if (timeline.loop) return segmentFrame(timeline.loop, fps, elapsedMs)
   const { intro, hover, outro } = timeline
-  if (phase === 'leave' && outro) {
-    return (ms) => segmentFrame(outro, ms, { once: true })
+  if (leaveMs != null && outro) {
+    return segmentFrame(outro, fps, leaveMs, { once: true })
   }
-  const introMs = intro ? (intro.to - intro.from + 1) * intro.frameMs : 0
-  return (ms) =>
-    intro && ms < introMs
-      ? segmentFrame(intro, ms, { once: true })
-      : segmentFrame(hover, ms - introMs)
+  const introMs = intro ? ((intro.to - intro.from + 1) * 1000) / fps : 0
+  return intro && elapsedMs < introMs
+    ? segmentFrame(intro, fps, elapsedMs, { once: true })
+    : segmentFrame(hover, fps, elapsedMs - introMs)
 }

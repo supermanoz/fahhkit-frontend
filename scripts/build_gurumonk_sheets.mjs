@@ -32,6 +32,35 @@ async function load(name) {
   }
   return { data, W: info.width, H: info.height }
 }
+// Glow halos on some frames run into the cell's left/right edge and would be
+// cut with a hard vertical line (alpha up to ~240 right at the edge). Fade
+// alpha to 0 over the outer FEATHER px of every cell side that is touched, so
+// the halo ends softly instead of being sliced. Cells whose edge columns are
+// empty are left untouched.
+const FEATHER = 14
+function featherCells(buf, W, cw, ch, cols, rows) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      for (const side of ['L', 'R']) {
+        const edgeX = side === 'L' ? c * cw : (c + 1) * cw - 1
+        let touched = false
+        for (let y = r * ch; y < (r + 1) * ch && !touched; y++) {
+          if (buf[(y * W + edgeX) * 4 + 3] > 24) touched = true
+        }
+        if (!touched) continue
+        for (let k = 0; k < FEATHER; k++) {
+          const x = side === 'L' ? c * cw + k : (c + 1) * cw - 1 - k
+          const t = (k + 1) / (FEATHER + 1)
+          const f = t * t * (3 - 2 * t)
+          for (let y = r * ch; y < (r + 1) * ch; y++) {
+            const i = (y * W + x) * 4 + 3
+            buf[i] = Math.round(buf[i] * f)
+          }
+        }
+      }
+    }
+  }
+}
 const save = (data, W, H, file) =>
   sharp(data, { raw: { width: W, height: H, channels: 4 } })
     .webp({ quality: 85, alphaQuality: 100, effort: 6 })
@@ -45,6 +74,7 @@ for (const [key, file, frames] of [
   ['fly', 'gurumonk_fly', 24],
 ]) {
   const { data, W, H } = await load(`${file}.png`)
+  featherCells(data, W, 181, 362, 12, 2)
   await save(data, W, H, `${file}.webp`)
   manifest.animations[key] = {
     file: `${file}.webp`,
@@ -83,6 +113,7 @@ for (const [key, file, frames] of [
       }
     }
   }
+  featherCells(out, outW, CW, CH, COLS, 2)
   await save(out, outW, CH * 2, 'gurumonk_idle2.webp')
   manifest.animations.idle2 = {
     file: 'gurumonk_idle2.webp',
@@ -105,17 +136,15 @@ for (const [key, file, frames] of [
 //         loop while the popup is open (the ends are not a seamless loop,
 //         ping-pong has no seam at all)
 //   20-23 lands, hands together, stands up   -> outro (once, on dismiss)
-const MS = 42
-manifest.animations.idle.timeline = {
-  loop: { from: 0, to: 23, frameMs: MS },
-}
-manifest.animations.idle2.timeline = {
-  loop: { from: 0, to: 21, frameMs: MS },
-}
+// Every sheet was rendered at 24fps: the player derives frameMs = 1000/fps
+// (41.667ms) from `fps`; nothing here (or in the player) hardcodes a pace.
+for (const a of Object.values(manifest.animations)) a.fps = 24
+manifest.animations.idle.timeline = { loop: { from: 0, to: 23 } }
+manifest.animations.idle2.timeline = { loop: { from: 0, to: 21 } }
 manifest.animations.fly.timeline = {
-  intro: { from: 0, to: 11, frameMs: 55 },
-  hover: { from: 12, to: 19, frameMs: 80, pingPong: true },
-  outro: { from: 20, to: 23, frameMs: 70 },
+  intro: { from: 0, to: 11 },
+  hover: { from: 12, to: 19, pingPong: true },
+  outro: { from: 20, to: 23 },
 }
 
 fs.writeFileSync(

@@ -8,11 +8,11 @@
       "cols": 12,
       "rows": 2,
       "frames": 24,
+      "fps": 24,
       "timeline": {
         "loop": {
           "from": 0,
-          "to": 23,
-          "frameMs": 42
+          "to": 23
         }
       }
     },
@@ -23,22 +23,20 @@
       "cols": 12,
       "rows": 2,
       "frames": 24,
+      "fps": 24,
       "timeline": {
         "intro": {
           "from": 0,
-          "to": 11,
-          "frameMs": 55
+          "to": 11
         },
         "hover": {
           "from": 12,
           "to": 19,
-          "frameMs": 80,
           "pingPong": true
         },
         "outro": {
           "from": 20,
-          "to": 23,
-          "frameMs": 70
+          "to": 23
         }
       }
     },
@@ -49,11 +47,11 @@
       "cols": 11,
       "rows": 2,
       "frames": 22,
+      "fps": 24,
       "timeline": {
         "loop": {
           "from": 0,
-          "to": 21,
-          "frameMs": 42
+          "to": 21
         }
       }
     }

@@ -69,7 +69,7 @@ export default function AnimatedSprite({
   onReady,
   onError,
   showStatic = true,
-  // Optional custom timeline: (elapsedMs) => frame index. Default is the
+  // Optional custom timeline: (elapsedMs, rafTimestamp) => frame index. Default is the
   // shared hero loop (frame = elapsed / SPRITE_FRAME_MS % frameCount).
   frameAt,
 }) {
@@ -247,7 +247,7 @@ export default function AnimatedSprite({
           const elapsed = Math.max(0, now - startTime)
           const frameIndex = frameAtRef.current
             ? Math.min(
-                Math.max(0, Math.floor(frameAtRef.current(elapsed))),
+                Math.max(0, Math.floor(frameAtRef.current(elapsed, now))),
                 frameCount - 1
               )
             : Math.floor(elapsed / SPRITE_FRAME_MS) % frameCount
