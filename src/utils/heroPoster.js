@@ -27,8 +27,10 @@ export const POSTER_DEFAULTS = {
   scrim: 'light',
 }
 export const POSTER_CONFIG = {
-  nova: {},
-  cyclone: {},
+  // Tall 9:19.8 art with the subject on the left: stats pushed to the right
+  // edge and a stronger scrim over the gun hand / jacket edge.
+  nova: { statsColumnCenterX: 850, scrim: 'medium' },
+  cyclone: { statsColumnCenterX: 850, scrim: 'medium' },
   pulse: {},
   phantom: {},
   blaze: {},
