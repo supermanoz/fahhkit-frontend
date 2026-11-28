@@ -136,9 +136,14 @@ for (const [key, file, frames] of [
 //         loop while the popup is open (the ends are not a seamless loop,
 //         ping-pong has no seam at all)
 //   20-23 lands, hands together, stands up   -> outro (once, on dismiss)
-// Every sheet was rendered at 24fps: the player derives frameMs = 1000/fps
-// (41.667ms) from `fps`; nothing here (or in the player) hardcodes a pace.
-for (const a of Object.values(manifest.animations)) a.fps = 24
+// Only 22-24 frames per sheet (the hero emotes have hundreds), so playing
+// them at 24fps is a 1s snap-through. They are paced slower and the player
+// cross-fades neighbouring frames every display refresh (see
+// utils/mascotManifest.js segmentPos), which reads as smooth motion.
+// The player derives the pace from `fps`; nothing else hardcodes it.
+manifest.animations.fly.fps = 10 // intro 1.2s, hover bob 1.4s, outro 0.4s
+manifest.animations.idle.fps = 12 // 2s loop
+manifest.animations.idle2.fps = 12
 manifest.animations.idle.timeline = { loop: { from: 0, to: 23 } }
 manifest.animations.idle2.timeline = { loop: { from: 0, to: 21 } }
 manifest.animations.fly.timeline = {
