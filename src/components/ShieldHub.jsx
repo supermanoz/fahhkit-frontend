@@ -10,13 +10,14 @@ import { IconShield } from './GameIcons'
 import { afterCoinChange } from '../state/coins'
 import { buzzLight } from '../utils/haptics'
 import { formatCoins } from '../utils/format'
+import { formatAreaCompact } from '../utils/formatArea'
 import { buyShield, getShieldInventory, getShieldTiers } from '../api/shield'
 import {
   buyErrorMessage,
   buyShieldsSequentially,
+  shieldDisplayName,
   shieldDurationLabel,
   shieldPrice,
-  shieldSizeLabel,
 } from '../utils/shield'
 import './ShieldHub.css'
 
@@ -31,6 +32,20 @@ export function CoinRollup({ value }) {
 
 function Chip({ children }) {
   return <span className="sh-chip">{children}</span>
+}
+
+// "Up to 500 m²" (shown as "≤ 500 m²" on narrow phones, see CSS) + "24h".
+function Chips({ item }) {
+  return (
+    <div className="sh-chips">
+      <Chip>
+        <span className="sh-up-full">Up to </span>
+        <span className="sh-up-short">≤ </span>
+        {formatAreaCompact(item.shieldMaxAreaSqMeters)}
+      </Chip>
+      <Chip>{shieldDurationLabel(item)}</Chip>
+    </div>
+  )
 }
 
 function Stepper({ value, max, onChange, name }) {
@@ -78,7 +93,6 @@ function StoreCard({
   offline,
   busy,
   onBuy,
-  onGetMore,
 }) {
   const reduced = useReducedMotion()
   const controls = useAnimationControls()
@@ -115,52 +129,49 @@ function StoreCard({
       transition={{ delay: reduced ? 0 : index * 0.06, duration: 0.28 }}
       whileTap={reduced ? undefined : { scale: 0.985 }}
     >
-      <div className="sh-tile" style={{ background: tierTile(index) }}>
-        <ShieldArt tier={index} size={46 + index * 8} />
-      </div>
-      <div className="sh-main">
-        <div className="sh-name-row">
-          <strong className="sh-name">{item.name}</strong>
-          {owned > 0 && (
-            <span className="sh-own" data-testid="shield-own-tag">
-              You own <OwnedCount value={owned} />
-            </span>
-          )}
+      <div className="sh-top">
+        <div className="sh-tile" style={{ background: tierTile(index) }}>
+          <ShieldArt tier={index} size={32 + index * 4} />
         </div>
-        <div className="sh-chips">
-          <Chip>{shieldSizeLabel(item)}</Chip>
-          <Chip>{shieldDurationLabel(item)}</Chip>
-        </div>
-        <div className="sh-buy">
-          <Stepper
-            value={n}
-            max={maxAffordable}
-            name={item.name}
-            onChange={setQty}
-          />
-          <GameButton
-            variant="gold"
-            sound
-            fullWidth
-            loading={busy}
-            disabled={poor || offline || busy}
-            data-testid="shield-buy"
-            onClick={() => onBuy(item, n)}
-          >
-            {poor ? (
-              <span className="sh-need">Need {formatCoins(missing)} more</span>
-            ) : (
-              <span className="sh-buy-label">
-                Buy <Price amount={total} />
+        <div className="sh-main">
+          <div className="sh-name-row">
+            <strong className="sh-name">{shieldDisplayName(item)}</strong>
+            {owned > 0 && (
+              <span className="sh-own" data-testid="shield-own-tag">
+                You own <OwnedCount value={owned} />
               </span>
             )}
-          </GameButton>
+          </div>
+          <Chips item={item} />
         </div>
-        {poor && (
-          <button type="button" className="sh-link" onClick={onGetMore}>
-            Get more
-          </button>
-        )}
+      </div>
+      <div className="sh-buy">
+        <Stepper
+          value={n}
+          max={maxAffordable}
+          name={shieldDisplayName(item)}
+          onChange={setQty}
+        />
+        <GameButton
+          variant="gold"
+          sound
+          fullWidth
+          loading={busy}
+          disabled={poor || offline || busy}
+          data-testid="shield-buy"
+          onClick={() => onBuy(item, n)}
+        >
+          {poor ? (
+            <span className="sh-need">
+              Need {formatCoins(missing)}
+              <span className="game-coin" aria-hidden="true" />
+            </span>
+          ) : (
+            <span className="sh-buy-label">
+              Buy <Price amount={total} />
+            </span>
+          )}
+        </GameButton>
       </div>
     </motion.li>
   )
@@ -170,7 +181,7 @@ function Skeletons() {
   return (
     <ul className="sh-list" aria-hidden="true">
       {[0, 1, 2].map((i) => (
-        <li className="sh-card" key={i}>
+        <li className="sh-card sh-row" key={i}>
           <Skeleton width={72} height={72} />
           <div className="sh-main">
             <Skeleton width="55%" height={20} />
@@ -190,14 +201,11 @@ function MyRow({ item, index, qty, onUse, blockedReason }) {
       data-testid="inventory-row"
     >
       <div className="sh-tile is-small" style={{ background: tierTile(index) }}>
-        <ShieldArt tier={index} size={40 + index * 6} />
+        <ShieldArt tier={index} size={32 + index * 4} />
       </div>
       <div className="sh-main">
-        <strong className="sh-name">{item.name}</strong>
-        <div className="sh-chips">
-          <Chip>{shieldSizeLabel(item)}</Chip>
-          <Chip>{shieldDurationLabel(item)}</Chip>
-        </div>
+        <strong className="sh-name">{shieldDisplayName(item)}</strong>
+        <Chips item={item} />
       </div>
       <div className="sh-use">
         <span className="sh-count" data-testid="inventory-qty">
@@ -223,7 +231,6 @@ export default function ShieldHub({
   offline,
   inventoryKey = 0,
   useBlockedReason = null, // string -> "Use" disabled (e.g. rollout-locked)
-  onGetMore,
   onChanged, // after any purchase (GamePage refreshes the profile)
   onToast,
   onUse, // (storeItem) => start picking a parcel
@@ -371,7 +378,6 @@ export default function ShieldHub({
                 offline={offline}
                 busy={busyId === item.id}
                 onBuy={handleBuy}
-                onGetMore={onGetMore}
               />
             ))}
           </ul>

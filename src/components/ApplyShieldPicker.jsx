@@ -9,6 +9,7 @@ import {
   applyShieldErrorMessage,
   formatShieldExpiry,
   formatShieldRemaining,
+  shieldDisplayName,
   parseShieldedUntil,
   shieldDurationLabel,
   shieldRemainingMs,
@@ -100,7 +101,7 @@ export default function ApplyShieldPicker({
   } else if (chosen) {
     body = (
       <>
-        <p data-testid="shield-confirm">Use 1 {chosen.name}?</p>
+        <p data-testid="shield-confirm">Use 1 {shieldDisplayName(chosen)}?</p>
         {alreadyShielded && (
           <p className="ss-note">
             Already shielded{left ? ` (${left} left)` : ''}: this adds{' '}
@@ -193,7 +194,9 @@ export default function ApplyShieldPicker({
                     <IconShield />
                   </span>
                   <span className="ss-card-text">
-                    <strong className="ss-card-name">{storeItem.name}</strong>
+                    <strong className="ss-card-name">
+                      {shieldDisplayName(storeItem)}
+                    </strong>
                     <span className="ss-card-meta">
                       {shieldSizeLabel(storeItem)} ·{' '}
                       {shieldDurationLabel(storeItem)}

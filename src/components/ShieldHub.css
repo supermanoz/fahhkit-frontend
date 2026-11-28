@@ -66,7 +66,7 @@
   display: flex;
   gap: 12px;
   align-items: stretch;
-  padding: 12px;
+  padding: 10px 12px 12px;
   border-radius: 18px;
   border: 3px solid var(--sh-ink);
   background: #fff6e6;
@@ -75,19 +75,6 @@
 }
 .sh-card.sh-tier-2 {
   background: #fff3cf;
-}
-.sh-tile {
-  flex: none;
-  width: 84px;
-  display: grid;
-  place-items: center;
-  border-radius: 14px;
-  border: 2.5px solid var(--sh-ink);
-  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.12);
-}
-.sh-tile.is-small {
-  width: 68px;
-  min-height: 68px;
 }
 .sh-art {
   filter: drop-shadow(0 3px 0 rgba(61, 43, 26, 0.35));
@@ -99,18 +86,6 @@
   flex-direction: column;
   gap: 6px;
 }
-.sh-name-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.sh-name {
-  font-family: var(--font-display, var(--font-body));
-  font-size: 20px;
-  line-height: 1.1;
-}
 .sh-own {
   padding: 2px 8px;
   border-radius: 999px;
@@ -119,38 +94,6 @@
   font-family: var(--font-body);
   font-weight: 800;
   font-size: 12.5px;
-}
-.sh-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.sh-chip {
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: #fff;
-  border: 2px solid var(--sh-ink);
-  font-family: var(--font-body);
-  font-weight: 700;
-  font-size: 13px;
-}
-.sh-buy {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 2px;
-}
-.sh-buy .gbtn {
-  flex: 1;
-  min-width: 0;
-}
-.sh-buy-label,
-.sh-need {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  white-space: nowrap;
 }
 .sh-stepper {
   flex: none;
@@ -161,42 +104,12 @@
   background: #fff;
   overflow: hidden;
 }
-.sh-step {
-  width: 30px;
-  height: 36px;
-  border: 0;
-  background: #f1e3c6;
-  font-family: var(--font-display, var(--font-body));
-  font-size: 20px;
-  line-height: 1;
-  color: var(--sh-ink);
-  cursor: pointer;
-  transition: transform 0.08s ease;
-}
 .sh-step:active:not(:disabled) {
   transform: scale(0.9);
 }
 .sh-step:disabled {
   opacity: 0.4;
   cursor: default;
-}
-.sh-qty {
-  min-width: 26px;
-  text-align: center;
-  font-family: var(--font-display, var(--font-body));
-  font-size: 18px;
-}
-.sh-link {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-family: var(--font-body);
-  font-weight: 800;
-  font-size: 13px;
-  color: #1a5fb4;
-  text-decoration: underline;
-  cursor: pointer;
 }
 .sh-row {
   align-items: center;
@@ -231,14 +144,6 @@
   font-size: 44px;
   color: #4aa3f0;
 }
-@media (max-width: 380px) {
-  .sh-tile {
-    width: 68px;
-  }
-  .sh-name {
-    font-size: 18px;
-  }
-}
 
 /* "Tap one of your territories" bar while a shield waits for a parcel. */
 .sh-pick-banner {
@@ -270,4 +175,140 @@
   min-width: 0;
   -webkit-text-stroke-width: 0;
   text-shadow: none;
+}
+
+/* ---- Card layout: tile + name/chips on top, buy row full width below ---- */
+.sh-card:not(.sh-row) {
+  flex-direction: column;
+  gap: 10px;
+}
+.sh-row {
+  align-items: center;
+}
+.sh-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.sh-tile {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  border: 2.5px solid var(--sh-ink);
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.12);
+}
+.sh-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.sh-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-display, var(--font-body));
+  font-size: 18px;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sh-own {
+  flex: none;
+  white-space: nowrap;
+  font-size: 12px;
+  padding: 1px 7px;
+}
+.sh-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
+}
+.sh-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fff;
+  border: 2px solid var(--sh-ink);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.sh-up-short {
+  display: none;
+}
+.sh-buy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sh-buy .gbtn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 8px;
+  container-type: inline-size;
+}
+.sh-buy-label,
+.sh-need {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: 16px;
+}
+/* Shrinks with the button's own width so 4-digit prices always fit. */
+@supports (width: 1cqw) {
+  .sh-buy-label,
+  .sh-need {
+    font-size: clamp(11px, 8cqw, 17px);
+  }
+}
+.sh-step {
+  width: 28px;
+  height: 34px;
+  border: 0;
+  background: #f1e3c6;
+  font-family: var(--font-display, var(--font-body));
+  font-size: 20px;
+  line-height: 1;
+  color: var(--sh-ink);
+  cursor: pointer;
+  transition: transform 0.08s ease;
+}
+.sh-step:active:not(:disabled) {
+  transform: scale(0.9);
+}
+.sh-step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.sh-qty {
+  min-width: 24px;
+  text-align: center;
+  font-family: var(--font-display, var(--font-body));
+  font-size: 17px;
+}
+@media (max-width: 380px) {
+  .sh-name {
+    font-size: 16px;
+  }
+  .sh-up-full {
+    display: none;
+  }
+  .sh-up-short {
+    display: inline;
+  }
 }

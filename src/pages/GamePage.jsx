@@ -269,7 +269,11 @@ import QuestsPanel from '../components/QuestsPanel'
 import ShieldHub, { CoinRollup } from '../components/ShieldHub'
 import ApplyShieldPicker from '../components/ApplyShieldPicker'
 import { LiveShieldBadge } from '../components/ShieldBadge'
-import { isShieldItem, parseShieldedUntil } from '../utils/shield'
+import {
+  isShieldItem,
+  parseShieldedUntil,
+  shieldDisplayName,
+} from '../utils/shield'
 import { DailyHudChest } from '../components/DailyChest'
 import RunRewardsModal from '../components/RunRewardsModal'
 import ClubBadge from '../components/ClubBadge'
@@ -6753,7 +6757,9 @@ function GamePageInner() {
           role="status"
           data-testid="shield-pick-banner"
         >
-          <span>Tap one of your territories to use {shieldPick.name}</span>
+          <span>
+            Tap one of your territories to use {shieldDisplayName(shieldPick)}
+          </span>
           <GameButton
             variant="neutral"
             size="sm"
@@ -7757,7 +7763,6 @@ function GamePageInner() {
                     useBlockedReason={
                       territoryLocked ? TERRITORY_LOCKED_MESSAGE : null
                     }
-                    onGetMore={openCoinShop}
                     onChanged={() => refreshProfile()}
                     onToast={(msg) =>
                       toast.push(msg, { type: 'success', duration: 1800 })

@@ -51,6 +51,13 @@ export function sortShieldTiers(items) {
   )
 }
 
+// The catalog name can end in a bracket note ("Small Shield (up to 500 m²)");
+// show only "Small Shield". Display only - the data is left as sent.
+export function shieldDisplayName(item) {
+  const name = String(item?.name ?? '')
+  return name.replace(/\s*[([][^()[\]]*[)\]]\s*$/, '').trim() || name
+}
+
 export const shieldPrice = (item) => Number(item?.priceFahhcoin) || 0
 export const shieldTotal = (item, qty) => shieldPrice(item) * qty
 
