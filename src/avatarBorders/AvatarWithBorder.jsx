@@ -13,8 +13,14 @@ import {
   playerIdOf,
   rememberBorderFrom,
 } from './getBorderFromPayload'
-import { BORDER_BY_SLUG, FIT, HOLE_FIT, OVERLAY_CLIP } from './manifest'
-import { DEFAULT_BORDER, slugOrDefault } from './slug'
+import {
+  BORDER_BY_SLUG,
+  DEFAULT_BORDER_SPEC,
+  FIT,
+  HOLE_FIT,
+  OVERLAY_CLIP,
+} from './manifest'
+import { DEFAULT_BORDER, slugFromName, slugOrDefault } from './slug'
 import './AvatarWithBorder.css'
 
 installBorderStyles()
@@ -72,7 +78,12 @@ function useResolvedBorder(border, player, userIdProp, mine) {
     const item = border.storeItem || border
     if (isStoreItem(item)) {
       const slug = slugOrDefault(item.name)
-      const url = slug === DEFAULT_BORDER ? resolveFileUrl(item.assetUrl) : null
+      // The default item uses the bundled image; only other unknown
+      // names fall back to the backend's static assetUrl.
+      const url =
+        slug === DEFAULT_BORDER && slugFromName(item.name) !== DEFAULT_BORDER
+          ? resolveFileUrl(item.assetUrl)
+          : null
       return { slug, staticUrl: url }
     }
     return { slug: DEFAULT_BORDER, staticUrl: null }
@@ -131,7 +142,10 @@ export default function AvatarWithBorder({
   ...faceProps
 }) {
   const { slug, staticUrl } = useResolvedBorder(border, player, userId, mine)
-  const spec = BORDER_BY_SLUG.get(slug) || null
+  // The default border is a bundled still image (no sheet, nothing to animate).
+  const spec =
+    BORDER_BY_SLUG.get(slug) ||
+    (slug === DEFAULT_BORDER && !staticUrl ? DEFAULT_BORDER_SPEC : null)
 
   const rootRef = useRef(null)
   const near = useNearViewport(rootRef)
@@ -142,7 +156,12 @@ export default function AvatarWithBorder({
   // Images load only once the avatar is (nearly) on screen.
   const stillStatus = useImageStatus(spec && near ? spec.still : null)
   const wantsMotion = Boolean(
-    spec && near && animated && !reduced && appActive && stillStatus !== 'error'
+    spec?.file &&
+    near &&
+    animated &&
+    !reduced &&
+    appActive &&
+    stillStatus !== 'error'
   )
   const hasSlot = useAnimationSlot(slotId, wantsMotion)
   const sheetStatus = useImageStatus(hasSlot ? spec.file : null)

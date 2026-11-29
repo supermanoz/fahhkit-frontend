@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { BORDERS } from './manifest'
+import { BORDERS, DEFAULT_BORDER_SPEC } from './manifest'
 
 // ---- the one generated stylesheet ---------------------------------------
 // One @keyframes per border (its idle loop) and one
@@ -35,6 +35,9 @@ export function buildBorderCss() {
     )
     out.push(`.ab-still-${s}{background-image:url("${b.still}")}`)
   }
+  out.push(
+    `.ab-still-${DEFAULT_BORDER_SPEC.slug}{background-image:url("${DEFAULT_BORDER_SPEC.still}")}`
+  )
   return out.join('\n')
 }
 
