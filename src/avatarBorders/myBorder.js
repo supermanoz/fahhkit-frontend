@@ -6,7 +6,7 @@ import {
   rememberUserBorder,
   setMine,
 } from './borderStore'
-import { DEFAULT_BORDER, slugOrDefault } from './slug'
+import { NO_BORDER, slugOrDefault } from './slug'
 
 // My equipped border: one shared value fed by GET /v1/store/equipped, cached
 // (memory TTL + localStorage so it is right offline), and updated the moment I
@@ -37,7 +37,7 @@ function writeCache(item) {
 }
 
 function apply(item, { persist = true } = {}) {
-  const slug = item?.name ? slugOrDefault(item.name) : DEFAULT_BORDER
+  const slug = item?.name ? slugOrDefault(item.name) : NO_BORDER
   setMine({ slug, item: item || null })
   const id = getMyUserId()
   if (id != null) rememberUserBorder(id, slug)

@@ -1,4 +1,4 @@
-import { DEFAULT_BORDER, slugOrDefault } from './slug'
+import { NO_BORDER, slugOrDefault } from './slug'
 import {
   lookupCatalogName,
   rememberUserBorder,
@@ -9,10 +9,11 @@ import {
 //
 // Reads obj.avatarBorder ({id, name, assetUrl}, or null/missing) and returns
 // a slug. Tolerant by design - never throws on a bad shape:
-//   missing / null / empty / junk -> DEFAULT_BORDER
+//   missing / null / empty / junk -> NO_BORDER (plain avatar; the default
+//                                    border shows only when it is equipped)
 //   a plain string                -> treated as the border's name
 //   {id} only                     -> name looked up in the catalog cache
-//   unknown name                  -> DEFAULT_BORDER
+//   unknown name                  -> NO_BORDER
 // Until the backend sends avatarBorder everywhere, it also understands the
 // cosmetics lists some responses already carry (a territory profile's
 // equippedCosmetics, a parcel's ownerEquippedItems).
@@ -27,7 +28,7 @@ function fromBorderField(b) {
       if (name) return slugOrDefault(name)
     }
   }
-  return DEFAULT_BORDER
+  return NO_BORDER
 }
 
 function fromCosmetics(list) {
@@ -37,7 +38,7 @@ function fromCosmetics(list) {
     if (entry?.equipped === false) continue
     return fromBorderField(item)
   }
-  return DEFAULT_BORDER
+  return NO_BORDER
 }
 
 // -> { known: boolean, slug } - `known` = the payload said something about
@@ -45,7 +46,7 @@ function fromCosmetics(list) {
 function read(obj) {
   try {
     if (!obj || typeof obj !== 'object')
-      return { known: false, slug: DEFAULT_BORDER }
+      return { known: false, slug: NO_BORDER }
     if (obj.avatarBorder !== undefined) {
       return { known: true, slug: fromBorderField(obj.avatarBorder) }
     }
@@ -58,7 +59,7 @@ function read(obj) {
   } catch {
     // fall through
   }
-  return { known: false, slug: DEFAULT_BORDER }
+  return { known: false, slug: NO_BORDER }
 }
 
 export function getBorderFromPayload(obj) {

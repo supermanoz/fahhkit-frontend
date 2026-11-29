@@ -20,7 +20,7 @@ import {
   HOLE_FIT,
   OVERLAY_CLIP,
 } from './manifest'
-import { DEFAULT_BORDER, slugFromName, slugOrDefault } from './slug'
+import { DEFAULT_BORDER, NO_BORDER, slugOrDefault } from './slug'
 import './AvatarWithBorder.css'
 
 installBorderStyles()
@@ -78,21 +78,18 @@ function useResolvedBorder(border, player, userIdProp, mine) {
     const item = border.storeItem || border
     if (isStoreItem(item)) {
       const slug = slugOrDefault(item.name)
-      // The default item uses the bundled image; only other unknown
-      // names fall back to the backend's static assetUrl.
-      const url =
-        slug === DEFAULT_BORDER && slugFromName(item.name) !== DEFAULT_BORDER
-          ? resolveFileUrl(item.assetUrl)
-          : null
+      // The default item uses the bundled image; other unknown names fall
+      // back to the backend's static assetUrl.
+      const url = slug === NO_BORDER ? resolveFileUrl(item.assetUrl) : null
       return { slug, staticUrl: url }
     }
-    return { slug: DEFAULT_BORDER, staticUrl: null }
+    return { slug: NO_BORDER, staticUrl: null }
   }
   // My own rows always use my equipped border; others use what the row says,
   // then what we already learned about them.
   if (isMe && cached) return { slug: cached, staticUrl: null }
   if (info?.known) return { slug: info.slug, staticUrl: null }
-  return { slug: cached || DEFAULT_BORDER, staticUrl: null }
+  return { slug: cached || NO_BORDER, staticUrl: null }
 }
 
 // One IntersectionObserver for every avatar on the page.
@@ -142,10 +139,11 @@ export default function AvatarWithBorder({
   ...faceProps
 }) {
   const { slug, staticUrl } = useResolvedBorder(border, player, userId, mine)
-  // The default border is a bundled still image (no sheet, nothing to animate).
+  // The default border is a bundled still image (no sheet, nothing to animate),
+  // shown only when it is explicitly equipped.
   const spec =
     BORDER_BY_SLUG.get(slug) ||
-    (slug === DEFAULT_BORDER && !staticUrl ? DEFAULT_BORDER_SPEC : null)
+    (slug === DEFAULT_BORDER ? DEFAULT_BORDER_SPEC : null)
 
   const rootRef = useRef(null)
   const near = useNearViewport(rootRef)

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { getUser } from '../api/client'
 import { USER_KEY } from '../utils/authStorage'
 import { BORDERS } from './manifest'
-import { DEFAULT_BORDER } from './slug'
+import { DEFAULT_BORDER, NO_BORDER } from './slug'
 
 // THE one small shared store for avatar borders:
 //   - users:   userId -> border slug, filled from any response that carries a
@@ -14,7 +14,7 @@ import { DEFAULT_BORDER } from './slug'
 
 const users = new Map()
 const catalogNames = new Map()
-let mine = { userId: null, slug: DEFAULT_BORDER, item: null, loaded: false }
+let mine = { userId: null, slug: NO_BORDER, item: null, loaded: false }
 let version = 0
 const listeners = new Set()
 
@@ -74,7 +74,7 @@ export const lookupCatalogName = (id) => catalogNames.get(id)
 export function getMine() {
   const id = getMyUserId()
   if (mine.userId !== id) {
-    mine = { userId: id, slug: DEFAULT_BORDER, item: null, loaded: false }
+    mine = { userId: id, slug: NO_BORDER, item: null, loaded: false }
   }
   return mine
 }
@@ -120,8 +120,8 @@ export function useMyBorder() {
     subscribeBorders,
     () => {
       const m = getMine()
-      return m.loaded ? m.slug : DEFAULT_BORDER
+      return m.loaded ? m.slug : NO_BORDER
     },
-    () => DEFAULT_BORDER
+    () => NO_BORDER
   )
 }
