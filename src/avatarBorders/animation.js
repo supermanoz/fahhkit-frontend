@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { BORDERS } from './manifest'
 
 // ---- the one generated stylesheet ---------------------------------------
-// One @keyframes per border (idle loop, plus a full 0..frames-1 intro) and one
+// One @keyframes per border (its idle loop) and one
 // class per border carrying the sheet / still image URLs. Every frame is a
 // discrete step (steps(1)) of background-position over a 600% x 400% box, so
 // the browser animates it - no per-frame JavaScript. Sprites of the same
@@ -19,8 +19,6 @@ function frameStops(frames) {
 }
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
 
-export const INTRO_SLUGS = new Set(['fire-inferno'])
-
 export function buildBorderCss() {
   const out = []
   for (const b of BORDERS) {
@@ -36,17 +34,6 @@ export function buildBorderCss() {
       `.ab-sheet-${s}{background-image:url("${b.file}");animation:${idleAnim}}`
     )
     out.push(`.ab-still-${s}{background-image:url("${b.still}")}`)
-    if (INTRO_SLUGS.has(s)) {
-      const all = range(0, b.frames - 1)
-      const introSecs = pct(all.length / b.fps)
-      out.push(
-        `@keyframes ab-${s}-intro{${frameStops(all).join('')}100%{background-position:${pct(((b.frames - 1) % 6) * 20)}% ${pct((Math.floor((b.frames - 1) / 6) * 100) / 3)}%}}`
-      )
-      // Plays once, then the idle loop takes over after the intro's duration.
-      out.push(
-        `.ab-sheet-${s}.ab-intro{animation:ab-${s}-intro ${introSecs}s steps(1,end) 1 both,ab-${s}-idle ${idleSecs}s steps(1,end) ${introSecs}s infinite ${dir}}`
-      )
-    }
   }
   return out.join('\n')
 }

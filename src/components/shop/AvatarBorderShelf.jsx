@@ -190,7 +190,7 @@ function AvatarBorderShelf({
 
 export default memo(AvatarBorderShelf)
 
-// The larger preview: your avatar in the border (Fire Inferno plays its intro),
+// The larger preview: your avatar in the border,
 // what you can do with it. Buy / Equip go through GamePage's handlePurchase /
 // handleEquip - this never talks to the API itself, and a Limited item never
 // even renders a Buy.
@@ -368,7 +368,6 @@ export function BorderItemSheet({
             border={item}
             src={src}
             name={name}
-            intro
             holdUntilLoaded
           />
         </div>

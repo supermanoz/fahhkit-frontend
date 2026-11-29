@@ -5,7 +5,7 @@ import Avatar from '../game/ui/Avatar'
 import { resolveFileUrl } from '../api/client'
 import { useAppActive } from '../hooks/useAppActive'
 import { useImageStatus } from '../hooks/useImageStatus'
-import { INTRO_SLUGS, installBorderStyles, useAnimationSlot } from './animation'
+import { installBorderStyles, useAnimationSlot } from './animation'
 import { getMyUserId, useUserBorder } from './borderStore'
 import { loadMyBorder } from './myBorder'
 import {
@@ -13,7 +13,7 @@ import {
   playerIdOf,
   rememberBorderFrom,
 } from './getBorderFromPayload'
-import { BORDER_BY_SLUG, FIT, OVERLAY_CLIP } from './manifest'
+import { BORDER_BY_SLUG, FIT, HOLE_FIT, OVERLAY_CLIP } from './manifest'
 import { DEFAULT_BORDER, slugOrDefault } from './slug'
 import './AvatarWithBorder.css'
 
@@ -34,7 +34,6 @@ installBorderStyles()
 //   mine       true = this is me (uses my equipped border)
 //   animated   false = still frame (dense lists). Default true.
 //   level      level number for the corner badge; `badge` = any node instead.
-//   intro      play the full intro (Fire Inferno) once - shop previews
 //   wrapClassName  class for the outer box (className goes to the face)
 //
 // Everything else (ring, fallbackColor, initials, holdUntilLoaded) goes to the
@@ -125,7 +124,6 @@ export default function AvatarWithBorder({
   userId,
   mine = false,
   animated = true,
-  intro = false,
   level,
   badge,
   className = '',
@@ -141,15 +139,6 @@ export default function AvatarWithBorder({
   const reduced = useReducedMotion()
   const [slotId] = useState(() => `ab${++idSeq}`)
 
-  // A border that just changed (equipped / previewed) replays its intro.
-  const [seenSlug, setSeenSlug] = useState(slug)
-  const [introKey, setIntroKey] = useState(0)
-  if (seenSlug !== slug) {
-    setSeenSlug(slug)
-    setIntroKey((k) => k + 1)
-  }
-  const playIntro = INTRO_SLUGS.has(slug) && (intro || introKey > 0)
-
   // Images load only once the avatar is (nearly) on screen.
   const stillStatus = useImageStatus(spec && near ? spec.still : null)
   const wantsMotion = Boolean(
@@ -164,10 +153,7 @@ export default function AvatarWithBorder({
       <ArtBox spec={spec}>
         <span className={`ab-spr ab-still ab-still-${slug}`} />
         {hasSlot && sheetStatus === 'loaded' && (
-          <span
-            key={introKey}
-            className={`ab-spr ab-sheet ab-sheet-${slug}${playIntro ? ' ab-intro' : ''}`}
-          />
+          <span className={`ab-spr ab-sheet ab-sheet-${slug}`} />
         )}
       </ArtBox>
     )
@@ -200,7 +186,12 @@ export default function AvatarWithBorder({
 // Positions the art so the ring's centre lands on the avatar's centre. All in
 // percent of the avatar box, so it follows any size (and CSS-driven resizes).
 function ArtBox({ spec, children }) {
-  const k = ((spec.fit ?? FIT) * (spec.frameSize / 2)) / spec.outerRadius
+  // Rings: the frame's hole is scaled to the avatar. Overlays (no hole): the
+  // outer radius is scaled instead.
+  const half = spec.frameSize / 2
+  const k = spec.overlay
+    ? (FIT * half) / spec.outerRadius
+    : (HOLE_FIT * half) / spec.holeRadius
   if (spec.overlay) {
     // No ring: clip to a circle slightly larger than the avatar.
     const inner = k / OVERLAY_CLIP
