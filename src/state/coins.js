@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { getTerritoryProfile } from '../api/territory'
 import { isAppActive, onAppActivityChange } from '../utils/appActivity'
+import { forgetMatching } from '../utils/requestCache'
 
 // THE one place the player's Fahhcoin balance lives. Every screen (HUD pill,
 // daily-reward / welcome popups, shop, PvP, club, website pills) reads it via
@@ -13,6 +14,12 @@ import { isAppActive, onAppActivityChange } from '../utils/appActivity'
 //   refresh({ force })         re-read from the existing profile endpoint
 //                              (/v1/territory/profile -> fahhcoinBalance):
 //                              in-flight deduped, max one request per 5 s
+//   settle({ from })           a payout / purchase is expected: re-read with a
+//                              short backoff until the balance differs from
+//                              `from` (or an authoritative write lands)
+//   afterCoinChange(resp, src) THE updater every coin source/sink calls:
+//                              balance in the response -> set it now;
+//                              otherwise settle() against the server
 //   bindUser(id)               login / logout / account switch: resets
 //
 // No polling. Callers refresh after coin-changing actions, after login, on app
@@ -29,6 +36,20 @@ let inflight = null
 let trailing = null // timer for a forced refresh asked for inside the gap
 let again = false // a forced refresh arrived while one was in flight
 let fetcher = defaultFetcher
+// Writes that are just a re-read of the profile. Only ACTION writes (a claim,
+// a purchase, a payout pushed by the server) count as "newer than this mail":
+// a plain read made before a payout was committed must not block the
+// payout's own balance.
+const PASSIVE_SOURCES = new Set([
+  'profile',
+  'refresh',
+  'offline-cache',
+  'settle',
+])
+let actionSeq = 0
+const PROFILE_PATH = '/v1/territory/profile'
+export const SETTLE_DELAYS_MS = [500, 1500, 3000]
+let settling = null
 const listeners = new Set()
 
 // Dev log of every update: [{ source, old, next, at }] (+ console.debug).
@@ -45,8 +66,8 @@ function log(source, old, next) {
 const emit = () => listeners.forEach((l) => l())
 const isCount = (n) => typeof n === 'number' && Number.isFinite(n)
 
-async function defaultFetcher() {
-  const profile = await getTerritoryProfile()
+async function defaultFetcher(opts) {
+  const profile = await getTerritoryProfile(opts)
   return profile?.fahhcoinBalance
 }
 
@@ -74,7 +95,10 @@ export function bindUser(userId) {
 export function setCoins(n, source = 'set') {
   if (!isCount(n)) return false
   seq += 1
-  lastWriteAt = Date.now()
+  if (!PASSIVE_SOURCES.has(source)) {
+    lastWriteAt = Date.now()
+    actionSeq += 1
+  }
   if (state.balance !== n) {
     log(source, state.balance, n)
     state = { ...state, balance: n }
@@ -139,6 +163,95 @@ export function refresh({ force = false } = {}) {
   return inflight
 }
 
+// --- the one updater ------------------------------------------------------
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// A balance the server put in a response / event. Only the names that mean
+// "the player's wallet" (a `balance` key can be a club treasury's): pass
+// `keys` for an endpoint known to use another one.
+const WALLET_KEYS = ['newBalance', 'fahhcoinBalance', 'walletBalance']
+export function balanceFrom(obj, keys = WALLET_KEYS) {
+  for (const o of [obj, obj?.data]) {
+    if (!o || typeof o !== 'object') continue
+    for (const k of keys) {
+      const v = o[k]
+      if (v == null || v === '' || typeof v === 'boolean') continue
+      if (isCount(Number(v))) return Number(v)
+    }
+  }
+  return null
+}
+
+export function applyServerBalance(resp, source, { keys } = {}) {
+  const n = balanceFrom(resp, keys)
+  return n == null ? false : setCoins(n, source)
+}
+
+// Forget any cached / in-flight balance read, then read fresh (bypassing the
+// per-5s throttle), once.
+async function readNow() {
+  const uid = state.userId
+  const token = seq
+  forgetMatching(PROFILE_PATH)
+  const n = await fetcher({ fresh: true })
+  if (state.userId === uid) setCoinsIfCurrent(token, n, 'settle')
+  return state.balance
+}
+
+// A payout / purchase / reward is on its way and the answer did not carry the
+// balance: re-read after each delay until it differs from `from`. Stops early
+// when an authoritative write (the payout's mail, a claim answer) lands.
+// expectChange:false (a loss: the stake was already taken) = one confirming read.
+// Resolves { balance, changed }; a failed read never changes the number.
+export function settle({
+  from,
+  delays = SETTLE_DELAYS_MS,
+  expectChange = true,
+} = {}) {
+  if (!state.userId) return Promise.resolve({ balance: null, changed: false })
+  if (settling) return settling
+  const uid = state.userId
+  const base = from == null ? state.balance : from
+  const startAction = actionSeq
+  const list = expectChange ? delays : delays.slice(0, 1)
+  settling = (async () => {
+    try {
+      for (const d of list) {
+        // Already different from before the payout (its mail / answer landed
+        // first): nothing to wait for.
+        if (state.balance !== base) break
+        if (d > 0) await sleep(d)
+        if (state.userId !== uid) break
+        // An authoritative write landed while waiting: a read now could only
+        // return what we already have (or something older).
+        if (state.balance !== base && actionSeq !== startAction) break
+        try {
+          await readNow()
+        } catch {
+          // keep the last known balance, try the next delay
+        }
+        if (state.balance !== base) break
+      }
+    } finally {
+      settling = null
+    }
+    return { balance: state.balance, changed: state.balance !== base }
+  })()
+  return settling
+}
+
+// EVERY coin source and sink (PvP result, run reward, daily claim, welcome
+// bonus, purchase, club create/donate, mail reward, payment return) calls
+// this with the server's answer. Never a client-side sum.
+export function afterCoinChange(resp, source, { keys, delays } = {}) {
+  forgetMatching(PROFILE_PATH)
+  if (applyServerBalance(resp, source, { keys })) return Promise.resolve(true)
+  return settle({ delays: delays || [0, ...SETTLE_DELAYS_MS] }).then(
+    (r) => r.changed
+  )
+}
+
 // App back in the foreground: one throttled refresh.
 let unwatch = null
 export function startResumeRefresh() {
@@ -176,6 +289,8 @@ export function __resetForTests({ fetch } = {}) {
   again = false
   inflight = null
   seq = 0
+  actionSeq = 0
+  settling = null
   lastWriteAt = 0
   lastFetchAt = -Infinity
   state = { userId: null, balance: null }

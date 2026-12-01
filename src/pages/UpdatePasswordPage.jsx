@@ -6,6 +6,23 @@ import Footer from '../components/Footer'
 import PasswordField from '../components/PasswordField'
 import './UpdatePasswordPage.css'
 
+// :phone may carry a URL-encoded email (accounts without a mobile number),
+// e.g. jo%40example.com. The router already decodes path params; this also
+// covers a link that arrives double-encoded (jo%2540example.com). A bare
+// mobile number or an already-decoded email passes through untouched.
+export function decodeLinkIdentifier(raw) {
+  if (!raw) return raw
+  let value = raw
+  for (let i = 0; i < 2 && /%[0-9a-f]{2}/i.test(value); i++) {
+    try {
+      value = decodeURIComponent(value)
+    } catch {
+      break
+    }
+  }
+  return value.trim()
+}
+
 export default function UpdatePasswordPage() {
   const auth = useAuthFlow()
   const location = useLocation()
@@ -21,7 +38,9 @@ export default function UpdatePasswordPage() {
   // redirect from LoginPage only carries the mobile number (router state), so
   // that path still asks for the emailed password manually.
   const queryParams = new URLSearchParams(location.search)
-  const phoneFromLink = routeParams.phone || queryParams.get('phone')
+  const phoneFromLink = decodeLinkIdentifier(
+    routeParams.phone || queryParams.get('phone')
+  )
   const passwordFromLink = routeParams.password || queryParams.get('password')
   const oldPasswordKnown = Boolean(passwordFromLink)
 

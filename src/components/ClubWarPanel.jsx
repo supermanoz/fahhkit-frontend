@@ -1,4 +1,5 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
+import StreakBadge from './StreakBadge'
 import { useCallback, useEffect, useState } from 'react'
 import {
   IconCheck,
@@ -8,6 +9,7 @@ import {
   IconLock,
   IconRunning,
   IconSwords,
+  IconTrophy,
 } from './GameIcons'
 import ClubTrophyIcon from './ClubTrophyIcon'
 import ClubBadge from './ClubBadge'
@@ -494,7 +496,7 @@ export default function ClubWarPanel({
                   {masked ? (
                     <IconLock />
                   ) : locked ? (
-                    <ClubWarMemberAvatar />
+                    <ClubWarMemberAvatar player={p} />
                   ) : (
                     <IconHelmet />
                   )}
@@ -502,6 +504,7 @@ export default function ClubWarPanel({
                 <span className="game-row-info">
                   <span className="game-row-name">
                     {isMe ? 'You' : playerNameOf(p)}
+                    <StreakBadge count={p.streakCount} size="sm" />
                   </span>
                   {/* A genuinely unlocked player shows a neutral "Not
                       locked" label instead of heroName's Comet fallback -
@@ -561,7 +564,9 @@ export default function ClubWarPanel({
             <div className="club-war-side">
               <ClubBadge name={ours.name} size={56} />
               <span className="game-row-name">{ours.name}</span>
-              <span className="game-row-meta">🏆 {ours.trophies ?? 0}</span>
+              <span className="game-row-meta">
+                <IconTrophy /> {ours.trophies ?? 0}
+              </span>
               {completed && (
                 <span className="club-war-score">
                   {formatScore(ours.score)}
@@ -574,7 +579,9 @@ export default function ClubWarPanel({
             <div className="club-war-side">
               <ClubBadge name={theirs.name} size={56} />
               <span className="game-row-name">{theirs.name}</span>
-              <span className="game-row-meta">🏆 {theirs.trophies ?? 0}</span>
+              <span className="game-row-meta">
+                <IconTrophy /> {theirs.trophies ?? 0}
+              </span>
               {completed && (
                 <span className="club-war-score">
                   {formatScore(theirs.score)}
@@ -660,7 +667,7 @@ export default function ClubWarPanel({
             ) : me.runId ? (
               <>
                 <h3 className="game-card-title game-card-title-sm club-war-mine-title">
-                  Run In ✓
+                  Run In <IconCheck />
                 </h3>
                 <p className="club-blurb">
                   Your war run is logged. Rally the rest of the squad!
@@ -733,7 +740,7 @@ export default function ClubWarPanel({
                 <ClubBadge name={ours.name} size={32} />
                 <span className="club-war-matchup-col-name">{ours.name}</span>
                 <span className="club-war-matchup-col-trophies">
-                  🏆 {ours.trophies ?? 0}
+                  <IconTrophy /> {ours.trophies ?? 0}
                 </span>
               </div>
               {squadList(ourSquad, false)}
@@ -751,7 +758,7 @@ export default function ClubWarPanel({
                 </span>
                 {theirs.name && (
                   <span className="club-war-matchup-col-trophies">
-                    🏆 {theirs.trophies ?? 0}
+                    <IconTrophy /> {theirs.trophies ?? 0}
                   </span>
                 )}
               </div>

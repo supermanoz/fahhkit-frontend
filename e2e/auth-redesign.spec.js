@@ -4,7 +4,7 @@ import { mockApi } from './fixtures/mockApi.js'
 import { ok } from './fixtures/mockApi.js'
 
 // Auth screens redesign: friendly inline notices (no codes / raw text), game
-// buttons by meaning, game-style fields, the forgot -> reset flow, keyboard-
+// buttons by meaning, game-style fields, the website forgot-password link, keyboard-
 // height handling, and the Google button (simulated Android shell).
 // Screenshots: ./screenshots/auth-redesign/.
 const OUT = 'screenshots/auth-redesign'
@@ -174,62 +174,47 @@ test.describe('Sign In', () => {
   })
 })
 
-test('forgot password: email -> check inbox -> reset -> success -> Sign In', async ({
+test('forgot password: opens the website in a new tab, stays on Sign In, no in-game reset screens', async ({
   mockedPage: page,
 }) => {
-  let changed = false
-  await page.route('**/v1/user/forgot-password', (r) => r.fulfill(ok({})))
-  await page.route('**/v1/authenticate', (r) => r.fulfill(ok({ tokenId: 't' })))
-  await page.route('**/v1/user/change-password', (r) => {
-    changed = true
+  let apiCalled = false
+  await page.route('**/v1/user/forgot-password', (r) => {
+    apiCalled = true
     return r.fulfill(ok({}))
   })
   await openSignIn(page)
-  await page.getByRole('button', { name: 'Forgot password?' }).click()
-  // Step 1
   await expect(
-    page.getByRole('heading', { name: 'Forgot Password' })
+    page.getByText(
+      'Reset your password on our website, then come back here and sign in.'
+    )
   ).toBeVisible()
-  await expect(page.locator('.game-auth-steps li.current')).toHaveText(/Email/)
-  await page.getByRole('button', { name: 'Send New Password' }).click()
-  await expect(page.locator('#ga-forgot-mobile-msg')).toHaveText(
-    'Enter your email or mobile number.'
-  )
-  await page.locator('#ga-forgot-mobile').fill('sita@example.com')
-  await page.getByRole('button', { name: 'Send New Password' }).click()
-  // Step 2
-  await expect(
-    page.getByRole('heading', { name: 'Check your inbox!' })
-  ).toBeVisible()
-  await expect(page.locator('.game-auth-steps li.current')).toHaveText(/Inbox/)
-  await page.screenshot({ path: `${OUT}/forgot-check-inbox.png` })
-  await page.getByRole('button', { name: 'I have my new password' }).click()
-  // Step 3
-  await expect(
-    page.getByRole('heading', { name: 'Set Your Password' })
-  ).toBeVisible()
-  await page.getByRole('button', { name: 'Save New Password' }).click()
-  await expect(page.locator('#ga-sp-old-msg')).toBeVisible()
-  await page.locator('#ga-sp-old').fill('emailed-pass-1')
-  await page.locator('#ga-sp-new').fill('BrandNew123')
-  await page.locator('#ga-sp-confirm').fill('Different123')
-  await page.getByRole('button', { name: 'Save New Password' }).click()
-  await expect(page.locator('#ga-sp-confirm-msg')).toHaveText(
-    "Passwords don't match."
-  )
-  await page.locator('#ga-sp-confirm').fill('BrandNew123')
-  await page.getByRole('button', { name: 'Save New Password' }).click()
-  // Success + Sign In (mobile pre-filled)
-  await expect(
-    page.getByRole('heading', { name: 'Password updated!' })
-  ).toBeVisible()
-  expect(changed).toBe(true)
-  await page.screenshot({ path: `${OUT}/reset-success.png` })
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click()
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('button', { name: 'Forgot password?' }).click(),
+  ])
+  expect(new URL(popup.url()).pathname).toBe('/forgot-password')
+  // Back in the game: still the plain sign-in screen, nothing else.
   await expect(page.getByText('Welcome Back')).toBeVisible()
-  await expect(page.locator('#game-auth-mobile')).toHaveValue(
-    'sita@example.com'
-  )
+  await expect(
+    page.getByText('Set Your Password', { exact: true })
+  ).toHaveCount(0)
+  await expect(page.getByText('I have my')).toHaveCount(0)
+  expect(apiCalled).toBe(false)
+})
+
+test('forgot password: link cannot open -> fallback popup shows the link', async ({
+  mockedPage: page,
+}) => {
+  await page.addInitScript(() => {
+    window.open = () => null
+  })
+  await openSignIn(page)
+  await page.getByRole('button', { name: 'Forgot password?' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText("Couldn't open the link")
+  await expect(dialog).toContainText('/forgot-password')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
 })
 
 // The simulated native shell has no real Capacitor plugins (App,

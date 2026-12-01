@@ -210,23 +210,6 @@ describe('wrong email / password', () => {
     expect(b.message).toBe(MESSAGES.credentials)
     expect(a.kind).toBe('error') // the one real blocking error -> red tint
   })
-  it('reset flow: wrong emailed password gets its own line', () => {
-    const r = describeAuthError(
-      new ApiError('Given credential is wrong!', 400),
-      {
-        flow: AUTH_FLOW.SET_PASSWORD,
-      }
-    )
-    expect(r.message).toBe(MESSAGES.oldPassword)
-  })
-  it('forgot flow: unknown account', () => {
-    const r = describeAuthError(
-      new ApiError('Mobile Number or Email does not exist!', 400),
-      { flow: AUTH_FLOW.FORGOT }
-    )
-    expect(r.message).toBe(MESSAGES.notFound)
-    expect(r.kind).toBe('warning')
-  })
 })
 
 describe('everything else', () => {
@@ -262,8 +245,6 @@ describe('messages', () => {
       MESSAGES.provider('Google'),
       MESSAGES.conflict,
       MESSAGES.credentials,
-      MESSAGES.oldPassword,
-      MESSAGES.notFound,
       MESSAGES.usesProvider,
       MESSAGES.mobileTaken,
       MESSAGES.tooMany,
@@ -364,5 +345,37 @@ describe('Apple: backend errorCode mapping', () => {
       describeAuthError(api(400, 'SOMETHING_ELSE'), { flow: AUTH_FLOW.APPLE })
         .message
     ).toBe(MESSAGES.unknown)
+  })
+})
+
+describe('forgot-password backend errorCodes', () => {
+  it.each([
+    [
+      'EMAIL_NOT_DELIVERABLE',
+      REASON.NO_REAL_EMAIL,
+      'This account has no real email. Sign in with Google/Apple instead.',
+    ],
+    [
+      'MAIL_NOT_SENT',
+      REASON.MAIL_NOT_SENT,
+      "We couldn't send the email. Try again in a minute.",
+    ],
+    [
+      'PASSWORD_RESET_FAILED',
+      REASON.RESET_FAILED,
+      "Couldn't reset your password right now. Try again later.",
+    ],
+  ])('%s -> plain message, never the server text', (code, reason, message) => {
+    const err = new ApiError('SMTP relay 550 raw server text', 400, code)
+    const r = describeAuthError(err, { flow: AUTH_FLOW.FORGOT })
+    expect(r.reason).toBe(reason)
+    expect(r.message).toBe(message)
+    expect(r.message).not.toMatch(/SMTP|550/)
+  })
+
+  it('an unknown code on forgot never leaks the raw message', () => {
+    const err = new ApiError('boom: internal stack', 500, 'SOMETHING_NEW')
+    const r = describeAuthError(err, { flow: AUTH_FLOW.FORGOT })
+    expect(r.message).toBe(MESSAGES.unknown)
   })
 })

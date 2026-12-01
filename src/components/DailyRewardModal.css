@@ -8,6 +8,7 @@
   z-index: 1400;
   display: flex;
   align-items: center;
+  align-items: safe center;
   justify-content: center;
   padding: calc(40px + env(safe-area-inset-top, 0px)) 18px
     calc(24px + env(safe-area-inset-bottom, 0px));
@@ -136,45 +137,6 @@
   padding: 3px 9px;
 }
 
-/* ---- animated flame ---- */
-.dr-flame {
-  position: relative;
-  width: 22px;
-  height: 28px;
-  display: inline-block;
-  filter: drop-shadow(0 0 4px rgba(255, 140, 30, 0.8));
-}
-.dr-flame i {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
-  transform-origin: 50% 100%;
-}
-.dr-flame-a {
-  width: 20px;
-  height: 27px;
-  margin-left: -10px;
-  background: linear-gradient(180deg, #ff9d2e, #ff4d1f);
-  animation: dr-flicker 0.9s ease-in-out infinite;
-}
-.dr-flame-b {
-  width: 11px;
-  height: 16px;
-  margin-left: -5.5px;
-  background: linear-gradient(180deg, #fff1a1, #ffc233);
-  animation: dr-flicker 0.7s ease-in-out infinite reverse;
-}
-@keyframes dr-flicker {
-  0%,
-  100% {
-    transform: scale(1, 1) rotate(-3deg);
-  }
-  50% {
-    transform: scale(0.9, 1.1) rotate(3deg);
-  }
-}
-
 /* ---- tiles: same border/shadow language as the leaderboard rows ---- */
 .dr-grid {
   display: grid;
@@ -206,7 +168,7 @@
   text-align: center;
   font-family: var(--font-display);
   font-weight: 400;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--dr-muted);
@@ -627,8 +589,7 @@
   .dr-tile.is-today,
   .dr-tile.is-today .dr-ico,
   .dr-rays,
-  .dr-tile.is-special::after,
-  .dr-flame i {
+  .dr-tile.is-special::after {
     animation: none;
   }
 }
@@ -645,4 +606,13 @@
   .dr-banner-text {
     font-size: 21px;
   }
+}
+
+/* Two-tab sheet: the Daily Reward content sits in a layout-neutral wrapper so
+   it renders exactly as it did before the tabs existed. */
+.dr-tabpanel {
+  display: contents;
+}
+.dr-tabs {
+  margin-bottom: 12px;
 }

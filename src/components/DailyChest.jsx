@@ -183,9 +183,10 @@ export function Dot({ className = '' }) {
 // ChestIcon (SVG, with its open-lid state) is still used by the welcome popup.
 // Frameless chest button in the top-right HUD, directly under the Fahhcoin counter.
 // claimable: open glowing chest + red dot; claimed: closed, dimmed, tiny "12h"
-// badge; error: neutral (tap retries). Hidden while loading, while the feature
+// badge; error: neutral (tap retries). `questDot`: a daily quest was completed
+// since the sheet was last opened (same red dot). Hidden while loading, while the feature
 // is unavailable, and whenever a run / post-run screen / popup owns the screen.
-export function DailyHudChest({ dr, onOpen }) {
+export function DailyHudChest({ dr, onOpen, questDot = false }) {
   const { state } = dr
   const mode = chestState(state)
   const status = state.status
@@ -204,7 +205,7 @@ export function DailyHudChest({ dr, onOpen }) {
     mode === 'claimable'
       ? 'Daily reward ready - open'
       : mode === 'claimed'
-        ? `Daily reward - next in ${formatNext(remaining)}`
+        ? `Daily reward - next in ${formatNext(remaining)}${questDot ? ', quest completed' : ''}`
         : "Daily reward - couldn't load, tap to retry"
   return (
     <button
@@ -244,7 +245,7 @@ export function DailyHudChest({ dr, onOpen }) {
           )}
         </>
       )}
-      {mode === 'claimable' && <Dot />}
+      {(mode === 'claimable' || questDot) && <Dot />}
       {waitUntil && (
         <span className="dc-hud-badge" data-testid="daily-hud-badge">
           {formatBadge(remaining)}

@@ -78,7 +78,7 @@ describe('mailFacts', () => {
   })
   it('TERRITORY_CAPTURED / LOST, LEVEL_UP, REWARD', () => {
     expect(rows('TERRITORY_CAPTURED', { areaSqm: 1234.6 }).Area).toBe(
-      '1,235 m²'
+      '+0.0012 km²'
     )
     expect(
       rows('TERRITORY_LOST', { areaSqm: 90, byUserName: 'Ram' })['Taken by']
@@ -127,16 +127,10 @@ describe('mailFacts', () => {
   })
 })
 
-import { formatArea, mailDisplayBody } from './mailDetails'
+import { mailDisplayBody } from './mailDetails'
 import { isMailClaimable } from './mailTypes'
 
 describe('territory text', () => {
-  it('formats areas readably', () => {
-    expect(formatArea(163845)).toBe('16.4 ha')
-    expect(formatArea(100000)).toBe('100,000 m²')
-    expect(formatArea(9876.4)).toBe('9,876 m²')
-    expect(formatArea(0)).toBeNull()
-  })
   it('rewrites the server sentence: area + display name', () => {
     expect(
       mailDisplayBody({
@@ -144,13 +138,13 @@ describe('territory text', () => {
         body: 'Manoj Basnet took 163845 m² of your territory.',
         data: { byUserName: 'Manoj Basnet', areaSqm: 163845 },
       })
-    ).toBe('Manoj took 16.4 ha of your territory.')
+    ).toBe('Manoj took 0.164 km² of your territory.')
     expect(
       mailDisplayBody({
         type: 'TERRITORY_CAPTURED',
         body: 'You claimed 1234 m² of territory.',
       })
-    ).toBe('You claimed 1,234 m² of territory.')
+    ).toBe('You claimed 0.0012 km² of territory.')
     expect(mailDisplayBody({ body: null })).toBe('')
   })
   it('isMailClaimable needs a claim-capable type + unclaimed attachment', () => {

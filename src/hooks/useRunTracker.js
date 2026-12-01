@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   MAX_ACCEPTABLE_ACCURACY_METERS,
-  MIN_DISTANCE_FOR_PACE_METERS,
   clearActiveRun,
   loadActiveRun,
   saveActiveRun,
   computeRunDurationSeconds,
-  calculatePaceMinPerKm,
 } from '../utils/run'
+import { createLivePace, livePaceLabel } from '../utils/livePace'
+import { LIVE_REFRESH_MS } from '../constants/livePace'
 import {
   ACCESSIBILITY_SPEED_MULTIPLIER,
   VEHICLE_RUN_INVALID_RATIO,
@@ -56,24 +56,6 @@ import {
   resetVehicleAlertCooldown,
 } from '../utils/vehicleAlerts'
 
-// Bare "m:ss" (no " /km" suffix - the notification's own label already says
-// "Avg. pace (/km)"), gated exactly like GamePage.jsx's own run card
-// (movingSeconds < 30 || distance < MIN_DISTANCE_FOR_PACE_METERS -> "--") so
-// the notification's pace never shows something the in-game panel wouldn't.
-// movingSeconds, not elapsedSeconds, on purpose - see that panel's own
-// comment on why (pause-aware, doesn't count paused time as covered ground).
-function notificationPaceLabel(distanceMeters, movingSeconds) {
-  if (movingSeconds < 30 || distanceMeters < MIN_DISTANCE_FOR_PACE_METERS) {
-    return null
-  }
-  const minutesPerKm = calculatePaceMinPerKm(distanceMeters, movingSeconds)
-  if (!minutesPerKm || !Number.isFinite(minutesPerKm)) return null
-  const totalSeconds = Math.round(minutesPerKm * 60)
-  const m = Math.floor(totalSeconds / 60)
-  const s = totalSeconds % 60
-  return `${m}:${String(s).padStart(2, '0')}`
-}
-
 // Below this, a brief tab switch or notification check isn't worth warning about.
 const BACKGROUND_GAP_THRESHOLD_MS = 10000
 
@@ -120,6 +102,7 @@ export function useRunTracker() {
   const [movingSeconds, setMovingSeconds] = useState(0)
   const [paused, setPaused] = useState(false)
   const [distance, setDistance] = useState(0)
+  const [live, setLive] = useState({ distance: 0, pace: null })
   // Mirrors pointsRef as render-visible state, {lat,lng} only — for callers
   // that draw the live trail on a map (e.g. GamePage). TrackRunPanel doesn't
   // use this; it's additive and doesn't change tracking/save behavior.
@@ -151,6 +134,10 @@ export function useRunTracker() {
   const distanceRef = useRef(0)
   const watchIdRef = useRef(null)
   const timerRef = useRef(null)
+  // Current pace over a rolling window + the 5 s refresh that publishes it
+  // together with the distance (card and notification read the same snapshot).
+  const livePaceRef = useRef(createLivePace())
+  const liveTimerRef = useRef(null)
   const startedAtRef = useRef(null)
   // The hero the player started this run as (Hero Poster share card needs it
   // for offline / Training / old runs the server has no loadout for).
@@ -442,6 +429,10 @@ export function useRunTracker() {
       clearInterval(timerRef.current)
       timerRef.current = null
     }
+    if (liveTimerRef.current != null) {
+      clearInterval(liveTimerRef.current)
+      liveTimerRef.current = null
+    }
     detachMotionSensing()
   }, [detachMotionSensing])
 
@@ -455,6 +446,23 @@ export function useRunTracker() {
     wakeLock.request()
     armMotionSensing()
     watchCancelledRef.current = false
+
+    livePaceRef.current.reset()
+    const publishLive = () => {
+      const snapshot = {
+        distance: distanceRef.current,
+        pace: livePaceRef.current.read(Date.now()),
+      }
+      setLive(snapshot)
+      if (!pausedRef.current) {
+        updateRunNotification({
+          distanceMeters: snapshot.distance,
+          paceLabel: livePaceLabel(snapshot.pace),
+        })
+      }
+    }
+    setLive({ distance: distanceRef.current, pace: null })
+    liveTimerRef.current = setInterval(publishLive, LIVE_REFRESH_MS)
 
     timerRef.current = setInterval(() => {
       const now = Date.now()
@@ -658,18 +666,8 @@ export function useRunTracker() {
             updateRunNotification({ title: '' })
           }
           vehicleHeaderShownRef.current = result.state === VehicleState.VEHICLE
-          updateRunNotification({
-            distanceMeters: distanceRef.current,
-            paceLabel: notificationPaceLabel(
-              distanceRef.current,
-              computeRunDurationSeconds(
-                startedAtRef.current.getTime(),
-                point.timestamp,
-                pausedMsRef.current
-              )
-            ),
-          })
         }
+        livePaceRef.current.addPoint(point.timestamp, distanceRef.current)
 
         saveActiveRun({
           startedAt: startedAtRef.current.toISOString(),
@@ -841,10 +839,7 @@ export function useRunTracker() {
     pendingNotifyRef.current = {
       elapsedMs: reattachMovingSeconds * 1000,
       distanceMeters: distanceRef.current,
-      paceLabel: notificationPaceLabel(
-        distanceRef.current,
-        reattachMovingSeconds
-      ),
+      paceLabel: null,
     }
     beginWatch()
     // Runs once on mount only — beginWatch is stable across the run's lifetime via its own deps.
@@ -1067,6 +1062,12 @@ export function useRunTracker() {
       readPedometer(stoppedAtMs)
         .then((res) => {
           if (res?.steps == null || result.points.length === 0) return
+          // The run may have been discarded or submitted while the pedometer
+          // was being read: re-saving it now would resurrect it as an
+          // unfinished run on the next app open.
+          const onDisk = loadActiveRun()
+          if (!onDisk?.stopped || onDisk.clientRunId !== result.clientRunId)
+            return
           const refined = resolveSteps(res.steps)
           const updated = {
             ...result,
@@ -1192,10 +1193,7 @@ export function useRunTracker() {
     pendingNotifyRef.current = {
       elapsedMs: resumeMovingSeconds * 1000,
       distanceMeters: distanceRef.current,
-      paceLabel: notificationPaceLabel(
-        distanceRef.current,
-        resumeMovingSeconds
-      ),
+      paceLabel: null,
     }
     beginWatch()
   }, [beginWatch, onPedometerSteps])
@@ -1223,6 +1221,9 @@ export function useRunTracker() {
     movingSeconds,
     paused,
     distance,
+    // Refreshed together every 5 s: card distance + current (windowed) pace.
+    liveDistance: live.distance,
+    livePace: live.pace,
     path,
     start,
     stop,

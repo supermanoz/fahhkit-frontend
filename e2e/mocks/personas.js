@@ -48,7 +48,12 @@ export const VETERAN = {
   id: 'user-veteran',
   nickname: 'Vet',
   fullName: 'Veteran Runner',
-  user: { ...USER_BASE, id: 'user-veteran', fullName: 'Veteran Runner' },
+  user: {
+    ...USER_BASE,
+    nickname: 'Vet',
+    id: 'user-veteran',
+    fullName: 'Veteran Runner',
+  },
   territoryProfile: {
     userId: 'user-veteran',
     totalAreaSqMeters: 125_000,
@@ -98,7 +103,12 @@ export const BLAZE_IDLE = {
   id: 'user-blaze-idle',
   nickname: 'Blazer',
   fullName: 'Blaze Idle',
-  user: { ...USER_BASE, id: 'user-blaze-idle', fullName: 'Blaze Idle' },
+  user: {
+    ...USER_BASE,
+    nickname: 'Blazer',
+    id: 'user-blaze-idle',
+    fullName: 'Blaze Idle',
+  },
   territoryProfile: {
     userId: 'user-blaze-idle',
     totalAreaSqMeters: 40_000,
@@ -135,7 +145,7 @@ export const NEW_USER = {
   id: 'user-new',
   nickname: null,
   fullName: 'Brand New',
-  user: { ...USER_BASE, id: 'user-new', fullName: 'Brand New' },
+  user: { ...USER_BASE, nickname: null, id: 'user-new', fullName: 'Brand New' },
   territoryProfile: {
     userId: 'user-new',
     totalAreaSqMeters: 0,
@@ -158,7 +168,12 @@ export const CAPTAIN = {
   id: 'user-captain',
   nickname: 'Cap',
   fullName: 'Club Captain',
-  user: { ...USER_BASE, id: 'user-captain', fullName: 'Club Captain' },
+  user: {
+    ...USER_BASE,
+    nickname: 'Cap',
+    id: 'user-captain',
+    fullName: 'Club Captain',
+  },
   territoryProfile: {
     userId: 'user-captain',
     totalAreaSqMeters: 300_000,

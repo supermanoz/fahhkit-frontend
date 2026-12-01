@@ -111,12 +111,9 @@ test('wording per mode: Training saves, only Conquer checks territory', async ({
 
   await page.setViewportSize({ width: 390, height: 844 })
   await result(page, { runResult: { phase: 'processing' }, run: conquer })
-  await expect(page.locator('.gm-ribbon')).toHaveText('Run submitted!')
-  await expect(page.locator('.run-result-card')).toContainText(
-    'Checking your territory…'
-  )
-  await expect(page.getByRole('button', { name: 'Nice' })).toHaveCount(0) // nothing to dismiss while checking
-  await page.screenshot({ path: `${OUT}/2-conquer-checking-390.png` })
+  await expect(page.locator('.gm-ribbon')).toHaveText('Scoring your run…')
+  await expect(page.getByRole('button', { name: 'OK' })).toHaveCount(0) // nothing to dismiss while scoring
+  await page.screenshot({ path: `${OUT}/2-conquer-scoring-390.png` })
 
   await page.setViewportSize({ width: 360, height: 740 })
   await result(page, { runResult: { phase: 'submitted' }, run: pvp })
@@ -145,28 +142,31 @@ test('wording per mode: Training saves, only Conquer checks territory', async ({
   await result(page, {
     runResult: { phase: 'done', events: [{ eventType: 'CLAIMED' }] },
     run: conquer,
-    summary: { title: 'Territory claimed!', totalArea: 42_000 },
+    summary: { title: 'Territory claimed!', areas: [42_000] },
   })
   await expect(page.locator('.gm-ribbon')).toHaveText('Territory claimed!')
   await expect(page.locator('.run-result-card')).toContainText(
-    'km² affected across 1 update'
+    '0.042 km² affected across 1 update'
   )
   await result(page, {
     runResult: {
-      phase: 'rejected',
-      title: 'So close, loop-wise 🔁',
-      message: 'Your route never made it back near the start.',
+      phase: 'outcome',
+      // The preview page builds the model with the real mapping.
+      outcome: {
+        outcome: 'LOOP_NOT_CLOSED',
+        rejectionReason: 'LOOP_NOT_CLOSED',
+      },
     },
     run: conquer,
   })
-  await expect(page.getByRole('button', { name: 'Got it' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'OK' })).toBeVisible()
   // The popup sits in a pointer-events:none layer, so its buttons must
   // really receive taps (a real click, not just "is visible").
-  await page.getByRole('button', { name: 'Got it' }).click({ timeout: 3000 })
+  await page.getByRole('button', { name: 'OK' }).click({ timeout: 3000 })
   expect(await page.evaluate(() => window.__closed)).toBeGreaterThan(0)
-  await result(page, { runResult: { phase: 'timeout' }, run: conquer })
+  await result(page, { runResult: { phase: 'slow' }, run: conquer })
   await expect(page.locator('.run-result-card')).toContainText(
-    'Still checking your territory…'
+    'Taking longer than usual'
   )
 })
 

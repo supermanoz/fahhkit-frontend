@@ -144,4 +144,55 @@ describe('outlined text convention', () => {
       'light popup surface not in the tokens.css outline opt-out (see "Outlined-text convention")'
     ).toEqual([])
   })
+
+  it('opts the share carousel (captions, toast) and the white Share button out', () => {
+    expect(optOut.has('.share-carousel')).toBe(true)
+    // .btn-outline is light: its own rule must zero the outline AFTER the
+    // coloured-face restore (same specificity, later wins).
+    const css = fs.readFileSync(
+      path.join(SRC, 'game/styles/tokens.css'),
+      'utf8'
+    )
+    const restoreAt = css.indexOf('.hero-modal-ribbon\n) {')
+    const btnOutlineAt = css.search(/\n\.btn-outline \{/)
+    expect(restoreAt).toBeGreaterThan(-1)
+    expect(btnOutlineAt).toBeGreaterThan(restoreAt)
+  })
+
+  // Text under 12px is unreadable on a phone. Allowlist: map credit line,
+  // developer-only overlay, and the tiny rank chips that shrink-to-fit.
+  it('has no font-size below 12px (except the allowlist)', () => {
+    const ALLOW = [
+      'MapAttribution.css',
+      'VehicleDebugOverlay.css',
+      'LeaderboardPodium.css',
+    ]
+    const small = []
+    for (const file of files) {
+      if (ALLOW.some((a) => file.endsWith(a))) continue
+      parse(file).walkDecls('font-size', (d) => {
+        const m = d.value.match(/^(\d+(?:\.\d+)?)px$/)
+        if (m && Number(m[1]) < 12)
+          small.push(
+            `${path.relative(SRC, file)}:${d.source.start.line} ${d.value}`
+          )
+      })
+    }
+    expect(small).toEqual([])
+  })
+
+  it('toasts use the body font, dark text and >= 14px', () => {
+    for (const [file, sel] of [
+      ['components/ShareRunCarousel.css', '.share-carousel-toast'],
+      ['game/ui/components.css', '.g-toast'],
+    ]) {
+      let found
+      parse(path.join(SRC, file)).walkRules(sel, (r) => {
+        if (r.selector.trim() === sel) found = ownDecls(r)
+      })
+      expect(found['font-family'], sel).toMatch(/font-body/)
+      expect(parseFloat(found['font-size']), sel).toBeGreaterThanOrEqual(14)
+      expect(hasStroke(found), sel).toBe(false)
+    }
+  })
 })

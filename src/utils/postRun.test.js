@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   CHEAT_COPY_NEUTRAL,
   POST_RUN_MODE,
-  TERRITORY_CHECKING,
   isTerritoryMode,
   postRunModeOf,
   shouldShowRunRewards,
@@ -63,7 +62,6 @@ describe('territory text is Conquer only', () => {
       for (const warPoints of [null, 120]) {
         const { title, note } = submittedCopy(m, { warPoints })
         expect(`${title} ${note ?? ''}`).not.toMatch(/territor|loop|claim/i)
-        expect(`${title} ${note ?? ''}`).not.toContain(TERRITORY_CHECKING)
       }
     }
   })

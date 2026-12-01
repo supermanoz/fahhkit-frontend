@@ -1,4 +1,5 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
+import StreakBadge from './StreakBadge'
 import CoinAmount from './CoinAmount'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import { canKickMember } from '../utils/clubPermissions'
@@ -1132,6 +1133,10 @@ export default function ClubPanel({
                           <span className="game-row-info">
                             <span className="game-row-name">
                               {playerNameOf(member)}
+                              <StreakBadge
+                                count={member.streakCount}
+                                size="sm"
+                              />
                               {isMe && (
                                 <span className="club-you-tag">You</span>
                               )}
@@ -1333,6 +1338,7 @@ export default function ClubPanel({
                       <span className="game-row-info">
                         <span className="game-row-name">
                           {playerNameOf(member)}
+                          <StreakBadge count={member.streakCount} size="sm" />
                         </span>
                         <span className="game-row-meta">
                           <RoleChip role={member.role} />

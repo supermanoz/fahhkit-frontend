@@ -113,7 +113,7 @@
   border-radius: 20px;
   background: rgba(20, 18, 16, 0.55);
   color: #fff;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.05em;
 }
@@ -126,9 +126,12 @@
 
 .share-carousel-slide-label {
   text-align: center;
-  font-size: 13px;
-  color: var(--muted);
-  font-weight: 600;
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--text-body-dark, #3a382f);
+  font-weight: 700;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
 }
 
 .share-carousel-arrow {
@@ -309,7 +312,9 @@
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(24px + var(--safe-bottom));
+  /* Top of the screen, not the bottom: at the bottom it covered the
+     Download / Share buttons it reports on. */
+  top: calc(12px + var(--safe-top, 0px));
   display: flex;
   justify-content: center;
   pointer-events: none;
@@ -325,8 +330,11 @@
   background: #f8f5ee;
   color: #1a1a1a;
   border: 2px solid #1a1a1a;
+  font-family: var(--font-body);
   font-weight: 700;
   font-size: 14px;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
 

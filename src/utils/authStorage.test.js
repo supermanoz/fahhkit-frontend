@@ -42,11 +42,12 @@ describe('restoreFromPreferences', () => {
     expect(localStorage.getItem(TOKEN_KEY)).toBe(token)
   })
 
-  it('drops a saved session that is past expiry AND the refresh grace window', async () => {
-    const p = prefs({ [TOKEN_KEY]: jwt(-8 * 24 * 3600_000) })
-    expect(await restoreFromPreferences(p)).toBe('none')
-    expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
-    expect(p.remove).toHaveBeenCalled()
+  it('keeps even a session past expiry AND the grace window: only the server may end it', async () => {
+    const token = jwt(-8 * 24 * 3600_000)
+    const p = prefs({ [TOKEN_KEY]: token })
+    expect(await restoreFromPreferences(p)).toBe('restored')
+    expect(localStorage.getItem(TOKEN_KEY)).toBe(token)
+    expect(p.remove).not.toHaveBeenCalled()
   })
 
   it('leaves a normal launch alone', async () => {

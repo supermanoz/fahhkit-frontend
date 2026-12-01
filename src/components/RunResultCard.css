@@ -31,3 +31,47 @@
 .run-result-ok {
   min-height: 44px;
 }
+.run-result-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.run-result-row {
+  display: flex;
+  gap: 8px;
+}
+.run-result-row > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.run-result-progress {
+  height: 8px;
+  margin: 0 0 14px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.15);
+  overflow: hidden;
+}
+.run-result-progress span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0.7;
+  animation: run-result-slide 1.4s ease-in-out infinite;
+}
+@keyframes run-result-slide {
+  0%,
+  100% {
+    margin-left: 0;
+  }
+  50% {
+    margin-left: 60%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .run-result-progress span {
+    animation: none;
+    width: 100%;
+  }
+}

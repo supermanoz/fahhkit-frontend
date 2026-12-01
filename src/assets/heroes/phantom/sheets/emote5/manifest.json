@@ -5,18 +5,18 @@
   "sheets": [
     {
       "file": "sheet0.webp",
-      "cols": 16,
+      "cols": 17,
       "rows": 2,
       "frames": 27
     }
   ],
   "poster": "poster.webp",
   "trim": {
-    "x": 7,
+    "x": 11,
     "y": 11,
-    "w": 322,
+    "w": 318,
     "h": 392
   },
-  "sheetFrameWidth": 243,
+  "sheetFrameWidth": 240,
   "sheetFrameHeight": 295
 }

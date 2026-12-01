@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { resolveMapConfig, withApiKey } from './mapProvider'
 
 describe('map provider config', () => {
-  it('defaults are exactly today: OpenFreeMap styles + OSRM demo + OSM credits', () => {
+  it('defaults are exactly today: OpenFreeMap styles + OSRM foot router + OSM credits', () => {
     const c = resolveMapConfig({})
     expect(c.styles.map((s) => [s.id, s.styleUrl])).toEqual([
       ['positron', 'https://tiles.openfreemap.org/styles/positron'],
@@ -16,7 +16,7 @@ describe('map provider config', () => {
     expect(c.routing).toMatchObject({
       provider: 'osrm',
       enabled: true,
-      baseUrl: 'https://router.project-osrm.org/route/v1',
+      baseUrl: 'https://routing.openstreetmap.de/routed-foot/route/v1',
       apiKey: '',
     })
     expect(c.rasterTiles.url).toBe(

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useAuthFlow, authErrorMessage } from '../hooks/useAuthFlow'
+import { useAuthFlow } from '../hooks/useAuthFlow'
+import { AUTH_FLOW, describeAuthError } from '../utils/authErrors'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
 import './ForgotPasswordPage.css'
@@ -31,10 +32,7 @@ export default function ForgotPasswordPage() {
     } catch (err) {
       setBanner({
         kind: 'error',
-        message: authErrorMessage(
-          err,
-          'Something went wrong. Please try again.'
-        ),
+        message: describeAuthError(err, { flow: AUTH_FLOW.FORGOT }).message,
       })
     } finally {
       setSubmitting(false)

@@ -284,7 +284,7 @@
   background: #e1f3e5;
   border: 1.5px solid #9cd0a8;
   color: #17602a;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -643,6 +643,10 @@
   /* Long messages scroll here; the actions below stay in view. */
   max-height: 40dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  /* the last line scrolls fully clear of the box edge */
+  padding-bottom: 8px;
   margin-bottom: 12px;
   text-align: left;
 }

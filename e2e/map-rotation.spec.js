@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import { test, expect, seedSession } from './fixtures/base.js'
 import { VETERAN } from './mocks/personas.js'
 
-// Heading-up map rotation during a run (MapRotation.jsx + headingTracker.js).
+// Heading-up map rotation during a run (MapRotation.jsx + hooks/useHeading.js).
 // The run is a resumed one (as post-run-flow.spec.js does) and the test drives
 // the GPS stream itself: window.__gps.push(bearing, { metres, speed, ... })
 // moves the runner `metres` along `bearing` and delivers a fix 3 s later (the
@@ -10,10 +10,10 @@ import { VETERAN } from './mocks/personas.js'
 //
 // 390px screenshots of the map at 0 / ~90 / ~180 degrees: MAP_ROTATION_SHOTS=dir
 const SHOTS = process.env.MAP_ROTATION_SHOTS || ''
-// The feature is OFF by default (MAP_ROTATION_ENABLED in src/config/features.js).
-// The rotation tests below only run when the dev server was started with
-// VITE_MAP_ROTATION=true; the "flag off" block at the bottom runs otherwise.
-const ROT_ON = process.env.VITE_MAP_ROTATION === 'true'
+// The feature is ON by default (MAP_ROTATION_ENABLED in src/config/features.js).
+// Start the dev server with VITE_MAP_ROTATION=false to run the "flag off"
+// block at the bottom instead.
+const ROT_ON = process.env.VITE_MAP_ROTATION !== 'false'
 
 async function startRun(
   page,
@@ -121,12 +121,39 @@ const mapRotation = (page) =>
 const push = (page, bearing, o) =>
   page.evaluate(([b, opts]) => window.__gps.push(b, opts), [bearing, o])
 
+// Fixes with a real GPS course, one every 500 ms (the heading source needs
+// ~2 s of real movement before it trusts the course over the compass).
 async function run(page, bearing, fixes, o) {
   for (let i = 0; i < fixes; i += 1) {
-    await push(page, bearing, o)
-    await page.waitForTimeout(120)
+    await push(page, bearing, { heading: bearing, dt: 1000, ...o })
+    await page.waitForTimeout(500)
   }
 }
+
+// A phone-compass reading (clockwise from north): what Android's
+// deviceorientationabsolute reports for a phone held flat.
+const compass = (page, deg) =>
+  page.evaluate((d) => {
+    window.dispatchEvent(
+      new DeviceOrientationEvent('deviceorientationabsolute', {
+        alpha: (360 - d) % 360,
+        beta: 0,
+        gamma: 0,
+        absolute: true,
+      })
+    )
+  }, deg)
+
+// Keeps sending compass readings for `ms` (they come ~every 100 ms).
+async function compassFor(page, deg, ms) {
+  for (let t = 0; t < ms; t += 100) {
+    await compass(page, deg)
+    await page.waitForTimeout(100)
+  }
+}
+
+const mode = (page) =>
+  page.locator('.game-locate-btn').getAttribute('data-mode')
 
 const near = (a, b, tol) =>
   Math.abs(((((a - b) % 360) + 540) % 360) - 180) <= tol
@@ -184,14 +211,15 @@ async function shoot(page, name) {
 
 test.describe('heading-up map rotation', () => {
   test.skip(!ROT_ON, 'map rotation flag is off (VITE_MAP_ROTATION=true to run)')
-  test('straight line east: the map turns so east points up', async ({
+
+  test('a run starts heading-up; moving east (GPS course) turns the map so east is up', async ({
     mockedPage: page,
   }, testInfo) => {
     test.setTimeout(120_000)
     await startRun(page)
-    expect(await mapRotation(page)).toBeCloseTo(0, 0)
+    expect(await mode(page)).toBe('heading')
     await run(page, 90, 12)
-    await expectRotation(page, -90)
+    await expectRotation(page, -90, 8, 15_000)
     await expect(page.locator('.territory-map-tilt')).toHaveClass(/is-rotor/)
     await expect(page.getByTestId('map-compass')).toBeVisible()
     if (SHOTS && testInfo.project.name === 'mobile-390') {
@@ -199,14 +227,14 @@ test.describe('heading-up map rotation', () => {
     }
   })
 
-  test('hero stays upright while the map turns', async ({
+  test('stopped: the phone compass turns the map (and the hero stays upright)', async ({
     mockedPage: page,
   }) => {
     test.setTimeout(120_000)
     await startRun(page)
-    await run(page, 90, 12)
-    await expectRotation(page, -90)
-    // Counter-rotation cancels the map's rotation on the marker.
+    await run(page, 90, 3, { speed: 0 })
+    await compassFor(page, 180, 3000)
+    await expectRotation(page, -180, 8, 10_000)
     await expect
       .poll(() =>
         page.evaluate(() => {
@@ -214,86 +242,82 @@ test.describe('heading-up map rotation', () => {
           return el ? getComputedStyle(el).rotate : null
         })
       )
-      .toMatch(/90deg|90\.\d+deg/)
+      .toMatch(/180deg|180\.\d+deg/)
   })
 
-  test('gentle curve glides: never faster than ~45 deg/s', async ({
+  test('compass 350 -> 10 turns the short way (no spin through 180)', async ({
     mockedPage: page,
   }) => {
-    test.setTimeout(150_000)
+    test.setTimeout(120_000)
     await startRun(page)
-    await run(page, 90, 10)
-    await expectRotation(page, -90)
+    await run(page, 0, 3, { speed: 0 })
+    await compassFor(page, 350, 2500)
+    await expectRotation(page, -350, 8, 8000)
     await page.evaluate(() => {
-      window.__samples = []
+      window.__rot = []
       const el = document.querySelector('.territory-map-tilt')
-      const t0 = performance.now()
       window.__sampler = setInterval(() => {
         const [a, b] = getComputedStyle(el)
           .transform.match(/matrix\(([^)]+)\)/)[1]
           .split(',')
           .map(Number)
-        window.__samples.push([
-          performance.now() - t0,
-          (Math.atan2(b, a) * 180) / Math.PI,
-        ])
-      }, 100)
+        window.__rot.push((Math.atan2(b, a) * 180) / Math.PI)
+      }, 50)
     })
-    for (let b = 90; b <= 130; b += 5) await run(page, b, 2)
-    await run(page, 130, 8)
-    await expectRotation(page, -130, 12)
-    const samples = await page.evaluate(() => {
+    await compassFor(page, 10, 3000)
+    await expectRotation(page, -10, 8, 8000)
+    const rots = await page.evaluate(() => {
       clearInterval(window.__sampler)
-      return window.__samples
+      return window.__rot
     })
-    let worst = 0
-    for (let i = 1; i < samples.length; i += 1) {
-      const dt = (samples[i][0] - samples[i - 1][0]) / 1000
-      const d = Math.abs(
-        ((((samples[i][1] - samples[i - 1][1]) % 360) + 540) % 360) - 180
-      )
-      if (dt > 0.05) worst = Math.max(worst, d / dt)
-    }
-    expect(worst).toBeLessThan(45)
+    expect(Math.max(...rots.map(Math.abs))).toBeLessThan(40)
   })
 
-  test('U-turn: held for ~2 s, then turns by the short way', async ({
-    mockedPage: page,
-  }, testInfo) => {
-    test.setTimeout(150_000)
-    await startRun(page)
-    await run(page, 90, 12)
-    await expectRotation(page, -90)
-    await run(page, 270, 1)
-    await page.waitForTimeout(700)
-    expect(near(await mapRotation(page), -90, 4)).toBe(true)
-    await run(page, 270, 14)
-    await expectRotation(page, -270, 10, 20_000)
-    if (SHOTS && testInfo.project.name === 'mobile-390') {
-      await shoot(page, 'bearing-270')
-    }
-  })
-
-  test('manual pan pauses follow and rotation; Follow resumes both', async ({
+  test('stopping does not flip to the compass straight away (hysteresis)', async ({
     mockedPage: page,
   }) => {
-    test.setTimeout(150_000)
+    test.setTimeout(120_000)
     await startRun(page)
     await run(page, 90, 12)
-    await expectRotation(page, -90)
+    await expectRotation(page, -90, 8, 15_000)
+    // Stopped for a moment (well under the 3 s hold) with a compass pointing
+    // elsewhere: still on the GPS course.
+    await push(page, 90, { speed: 0, heading: 90, metres: 0, dt: 1000 })
+    await compassFor(page, 200, 300)
+    expect(near(await mapRotation(page), -90, 6)).toBe(true)
+  })
+
+  test('in heading-up the button only recenters: the map style does not change', async ({
+    mockedPage: page,
+  }) => {
+    test.setTimeout(120_000)
+    await startRun(page)
+    await run(page, 90, 12)
+    await expectRotation(page, -90, 8, 15_000)
+    const btn = page.locator('.game-locate-btn')
+    await btn.click()
+    expect(await mode(page)).toBe('heading')
+    await page.waitForTimeout(800)
+    expect(near(await mapRotation(page), -90, 6)).toBe(true)
+  })
+
+  test('manual pan stops following; recenter returns to the last mode', async ({
+    mockedPage: page,
+  }) => {
+    test.setTimeout(120_000)
+    await startRun(page)
+    await run(page, 90, 12)
+    await expectRotation(page, -90, 8, 15_000)
     await dragMap(page, 0, 80)
-    await expect(page.locator('.game-locate-btn')).toHaveAttribute(
-      'aria-label',
-      'Follow your run'
-    )
-    // Heading changes while paused do not turn the map.
+    expect(await mode(page)).toBe('free')
+    // While free the map is left alone.
     const paused = await mapRotation(page)
-    await run(page, 0, 14)
-    await page.waitForTimeout(1500)
-    expect(near(await mapRotation(page), paused, 2)).toBe(true)
-    // Recentre: follow + rotation resume.
+    await run(page, 0, 8)
+    expect(near(await mapRotation(page), paused, 3)).toBe(true)
     await page.locator('.game-locate-btn').click()
-    await expectRotation(page, 0, 10, 20_000)
+    expect(await mode(page)).toBe('heading')
+    await run(page, 0, 4) // the run goes on: fixes keep arriving
+    await expectRotation(page, 0, 8, 10_000)
   })
 
   test('dragging a rotated map moves it with the finger (not along the old axes)', async ({
@@ -302,7 +326,7 @@ test.describe('heading-up map rotation', () => {
     test.setTimeout(120_000)
     await startRun(page)
     await run(page, 90, 12)
-    await expectRotation(page, -90)
+    await expectRotation(page, -90, 8, 15_000)
     const heroPos = () =>
       page.evaluate(() => {
         const r = document
@@ -312,41 +336,25 @@ test.describe('heading-up map rotation', () => {
       })
     const before = await heroPos()
     await dragMap(page, 0, 80)
-    await expect(page.locator('.game-locate-btn')).toHaveAttribute(
-      'aria-label',
-      'Follow your run'
-    )
+    expect(await mode(page)).toBe('free')
     await page.waitForTimeout(500)
     const after = await heroPos()
-    // 80 px down on screen, no sideways drift.
     expect(after.y - before.y).toBeGreaterThan(65)
     expect(after.y - before.y).toBeLessThan(95)
     expect(Math.abs(after.x - before.x)).toBeLessThan(8)
   })
 
-  test('compass: tap = north-up, tap again = heading-up', async ({
+  test('the north indicator is display-only: tapping it does nothing', async ({
     mockedPage: page,
   }) => {
     test.setTimeout(120_000)
     await startRun(page)
-    // Wait for the loading screen BEFORE running: with no GPS fixes the run
-    // (correctly) drops back to the fixed IDLE view after a few seconds.
-    const overlay = page.locator('.game-loading-overlay')
-    await expect(overlay).toHaveCount(0, { timeout: 60_000 })
-    await page.waitForTimeout(2500)
-    await expect(overlay).toHaveCount(0, { timeout: 60_000 })
     await run(page, 90, 12)
-    await expectRotation(page, -90)
-    const compass = page.getByTestId('map-compass')
-    await compass.click()
-    await expectRotation(page, 0, 2, 5000)
-    // Still there (so it can be turned back), and a new heading does not turn it.
-    await expect(compass).toBeVisible()
-    await run(page, 180, 8)
-    await page.waitForTimeout(1200)
-    expect(near(await mapRotation(page), 0, 2)).toBe(true)
-    await compass.click()
-    await expectRotation(page, -180, 10, 15_000)
+    await expectRotation(page, -90, 8, 15_000)
+    await page.getByTestId('map-compass').click({ force: true })
+    await page.waitForTimeout(800)
+    expect(await mode(page)).toBe('heading')
+    expect(near(await mapRotation(page), -90, 6)).toBe(true)
   })
 
   test('setting off: the map never rotates and there is no compass', async ({
@@ -354,289 +362,13 @@ test.describe('heading-up map rotation', () => {
   }) => {
     test.setTimeout(120_000)
     await startRun(page, { rotate: false })
-    await run(page, 90, 14)
-    await page.waitForTimeout(1500)
+    expect(await mode(page)).toBe('follow')
+    await run(page, 90, 12)
     expect(await mapRotation(page)).toBeCloseTo(0, 0)
     await expect(page.locator('.territory-map-tilt')).not.toHaveClass(
       /is-rotor/
     )
     await expect(page.getByTestId('map-compass')).toHaveCount(0)
-  })
-
-  test('phone-like walk (1 Hz, 1.4 m/s, accuracy 25 m, no course): turns with the walker and follows a 90 degree corner', async ({
-    mockedPage: page,
-  }) => {
-    test.setTimeout(150_000)
-    await startRun(page)
-    // Fixes worse than 20 m and closer than 2.5 s apart never reach the run
-    // recorder - the raw feed is what drives the heading.
-    const walk = { metres: 1.4, speed: 1.4, accuracy: 25, dt: 1000 }
-    await run(page, 90, 30, walk)
-    await expectRotation(page, -90, 30, 20_000)
-    await run(page, 0, 30, walk)
-    await expectRotation(page, 0, 30, 25_000)
-  })
-
-  test('test mode (debug switch on): a slow 0.6 m/s walk turns the map and plays the run animation', async ({
-    mockedPage: page,
-  }) => {
-    test.setTimeout(150_000)
-    await startRun(page, { debug: true })
-    await run(page, 90, 30, { metres: 0.6, speed: 0.6, accuracy: 8, dt: 1000 })
-    await expectRotation(page, -90, 30, 20_000)
-    await expect(page.locator('.territory-map-blaze.is-running')).toBeVisible({
-      timeout: 15_000,
-    })
-    await expect(page.getByTestId('map-debug')).toContainText('TEST MODE')
-  })
-
-  // --- RUN view (heading-up) vs IDLE view (fixed north-up), one shared state ---
-  const FAST = { metres: 3, speed: 3, dt: 1000 } // a run: 3 m/s, a fix per second
-  const STILL = { metres: 0, speed: 0, dt: 1000 }
-  const heroState = (page) =>
-    page.evaluate(() =>
-      document
-        .querySelector('.territory-map-blaze')
-        ?.classList.contains('is-running')
-        ? 'run'
-        : 'idle'
-    )
-
-  for (const mode of ['conquer', 'training', 'pvp']) {
-    test(`${mode}: standing = fixed; running -> RUN view after ~2 s (smooth turn); stopping -> fixed again after ~3 s`, async ({
-      mockedPage: page,
-    }) => {
-      test.setTimeout(150_000)
-      await startRun(page, { mode })
-      await expect(page.locator('.game-loading-overlay')).toHaveCount(0, {
-        timeout: 60_000,
-      })
-      // Standing: fixed, hero idles.
-      await run(page, 90, 4, STILL)
-      await page.waitForTimeout(600)
-      expect(await mapRotation(page)).toBeCloseTo(0, 0)
-      expect(await heroState(page)).toBe('idle')
-      // First second of running: still fixed (needs ~2 s of continuous movement).
-      await push(page, 90, FAST)
-      await page.waitForTimeout(300)
-      expect(await mapRotation(page)).toBeCloseTo(0, 0)
-      expect(await heroState(page)).toBe('idle')
-      // Keep running: RUN view. Sample the turn: smooth, short way, no jump.
-      const seen = []
-      const sampler = setInterval(
-        () =>
-          mapRotation(page)
-            .then((r) => seen.push(r))
-            .catch(() => {}),
-        60
-      )
-      for (let i = 0; i < 6; i += 1) {
-        await push(page, 90, FAST)
-        await page.waitForTimeout(150)
-      }
-      await expectRotation(page, -90, 6, 12_000)
-      clearInterval(sampler)
-      for (let i = 1; i < seen.length; i += 1) {
-        const d = Math.abs(
-          ((((seen[i] - seen[i - 1]) % 360) + 540) % 360) - 180
-        )
-        expect(
-          d,
-          `jump between samples ${seen[i - 1]} -> ${seen[i]}`
-        ).toBeLessThan(60)
-      }
-      await expect.poll(() => heroState(page)).toBe('run')
-      // Stop: 2 s of standing still keeps RUN view (a red light) ...
-      await run(page, 90, 2, STILL)
-      await page.waitForTimeout(500)
-      expect(near(await mapRotation(page), -90, 6)).toBe(true)
-      // ... ~3 s turns the map back to north-up and the hero to idle, and it holds.
-      await run(page, 90, 4, STILL)
-      await expectRotation(page, 0, 4, 8000)
-      await expect.poll(() => heroState(page)).toBe('idle')
-      await page.waitForTimeout(1200)
-      expect(await mapRotation(page)).toBeCloseTo(0, 0)
-    })
-  }
-
-  test('slow jitter around the run threshold never flickers the view', async ({
-    mockedPage: page,
-  }) => {
-    test.setTimeout(120_000)
-    await startRun(page)
-    await expect(page.locator('.game-loading-overlay')).toHaveCount(0, {
-      timeout: 60_000,
-    })
-    const states = new Set()
-    for (let i = 0; i < 24; i += 1) {
-      await push(page, 90, {
-        metres: 1,
-        speed: i % 2 === 0 ? 0.9 : 1.1, // straddles the 1.0 m/s run threshold
-        dt: 1000,
-      })
-      await page.waitForTimeout(120)
-      states.add(await heroState(page))
-    }
-    await page.waitForTimeout(800)
-    expect([...states]).toEqual(['idle'])
-    expect(await mapRotation(page)).toBeCloseTo(0, 0)
-  })
-
-  test('IDLE view: walking slowly keeps the map fixed, the hero idle, and shows the direction cone', async ({
-    mockedPage: page,
-  }) => {
-    test.setTimeout(120_000)
-    await startRun(page)
-    await expect(page.locator('.game-loading-overlay')).toHaveCount(0, {
-      timeout: 60_000,
-    })
-    await run(page, 90, 14, { metres: 14, speed: 0.8, dt: 1000 })
-    await page.waitForTimeout(800)
-    expect(await mapRotation(page)).toBeCloseTo(0, 0)
-    expect(await heroState(page)).toBe('idle')
-    await expect(page.locator('.territory-map-player-icon')).toHaveClass(
-      /is-cone-on/,
-      { timeout: 10_000 }
-    )
-  })
-
-  test('debug panel shows the view (RUN / IDLE), time in state and the reason for the last switch', async ({
-    mockedPage: page,
-  }) => {
-    test.setTimeout(120_000)
-    await startRun(page, { debug: true })
-    await expect(page.locator('.game-loading-overlay')).toHaveCount(0, {
-      timeout: 60_000,
-    })
-    const panel = page.getByTestId('map-debug')
-    await run(page, 90, 2, STILL)
-    await expect(panel).toContainText('IDLE', { timeout: 15_000 })
-    await run(page, 90, 8, FAST)
-    await expect(panel).toContainText('RUN', { timeout: 15_000 })
-    await expect(panel).toContainText('last switch')
-    await expect(panel).toContainText('moving at')
-    await run(page, 90, 6, STILL)
-    await expect(panel).toContainText('below', { timeout: 15_000 })
-  })
-
-  test('debug panel: hidden by default, shows the live heading chain when switched on', async ({
-    mockedPage: page,
-  }) => {
-    test.setTimeout(120_000)
-    await startRun(page)
-    await run(page, 90, 6)
-    await expect(page.getByTestId('map-debug')).toHaveCount(0)
-    await page.evaluate(() => localStorage.setItem('fahhkit_debug_map', '1'))
-    await page.reload()
-    await expect(page.locator('.game-loading-overlay')).toHaveCount(0, {
-      timeout: 60_000,
-    })
-    await run(page, 90, 10, { heading: 90 })
-    const panel = page.getByTestId('map-debug')
-    await expect(panel).toBeVisible({ timeout: 15_000 })
-    await expect(panel).toContainText('rotation: active', { timeout: 15_000 })
-    await expect(panel).toContainText('plugin gave heading')
-    await expect(panel).toContainText('map bearing')
-  })
-
-  test('north-up (setting off): the hero stays upright and a ground cone shows the direction only while moving', async ({
-    mockedPage: page,
-  }) => {
-    test.setTimeout(150_000)
-    await startRun(page, { rotate: false })
-    await run(page, 90, 12, { metres: 14 })
-    const icon = page.locator('.territory-map-player-icon')
-    await expect(icon).toHaveClass(/is-cone-on/, { timeout: 15_000 })
-    await expect
-      .poll(
-        async () =>
-          near(
-            await icon.evaluate((el) =>
-              parseFloat(el.style.getPropertyValue('--cone-deg'))
-            ),
-            90,
-            25
-          ),
-        { timeout: 15_000 }
-      )
-      .toBe(true)
-    // standing: the cone goes away again
-    await expect(icon).not.toHaveClass(/is-cone-on/, { timeout: 15_000 })
-    // the character itself is not turned
-    expect(await mapRotation(page)).toBeCloseTo(0, 0)
-  })
-
-  test('hero stays upright and its feet stay put at map bearings 0 / 90 / 180 / 270', async ({
-    mockedPage: page,
-  }, testInfo) => {
-    test.setTimeout(240_000)
-    await startRun(page)
-    // Probes at the feet anchor and 40 css px "above" the feet, inside the
-    // rotating tree: if the hero is upright the head probe sits straight above
-    // the feet probe on screen, whatever the map bearing; if the feet
-    // anchor were off the GPS point the feet probe would move.
-    const probe = () =>
-      page.evaluate(() => {
-        const body = document.querySelector('.territory-map-blaze-body')
-        if (!body) return null
-        const s = parseFloat(body.style.getPropertyValue('--s')) || 1
-        const mk = (id, x, y) => {
-          let el = body.querySelector('#' + id)
-          if (!el) {
-            el = document.createElement('i')
-            el.id = id
-            el.style.cssText = `position:absolute;width:0;height:0;left:${x}px;top:${y}px`
-            body.appendChild(el)
-          }
-          const r = el.getBoundingClientRect()
-          return { x: r.left, y: r.top }
-        }
-        return {
-          feet: mk('probe-feet', 24 * s, 58 * s),
-          head: mk('probe-head', 24 * s, 58 * s - 40),
-        }
-      })
-    const bearings = [
-      [0, 0],
-      [90, -90],
-      [180, -180],
-      [270, -270],
-    ]
-    let feet0 = null
-    for (const [bearing, rot] of bearings) {
-      await run(page, bearing, bearing === 0 ? 12 : 16)
-      await expectRotation(page, rot, 12, 25_000)
-      await page.waitForTimeout(900)
-      const p = await probe()
-      expect(p, `hero marker present at bearing ${bearing}`).not.toBeNull()
-      // upright: head straight above feet
-      expect(Math.abs(p.head.x - p.feet.x)).toBeLessThan(3)
-      expect(p.feet.y - p.head.y).toBeGreaterThan(30)
-      // anchored: the feet are at the same screen point at every bearing
-      feet0 ??= p.feet
-      expect(Math.abs(p.feet.x - feet0.x)).toBeLessThan(4)
-      expect(Math.abs(p.feet.y - feet0.y)).toBeLessThan(4)
-      if (SHOTS && testInfo.project.name === 'mobile-390') {
-        await shoot(page, `bearing-${String(bearing).padStart(3, '0')}`)
-      }
-    }
-  })
-
-  test('screenshots at bearings 0 and 180', async ({
-    mockedPage: page,
-  }, testInfo) => {
-    test.skip(
-      !SHOTS || testInfo.project.name !== 'mobile-390',
-      'screenshots only'
-    )
-    test.setTimeout(150_000)
-    await startRun(page)
-    await run(page, 0, 12)
-    await page.waitForTimeout(800)
-    await shoot(page, 'bearing-000')
-    await run(page, 180, 16)
-    await expectRotation(page, -180, 10, 20_000)
-    await shoot(page, 'bearing-180')
   })
 })
 

@@ -27,8 +27,9 @@ const DEFAULT_ROUTES = () => ({
   'POST /v1/authenticate': ok({ tokenId: 'mock-token' }),
   'GET /v1/user/find/logged-in': ok(VETERAN.user),
   'GET /v1/territory/profile': ok(VETERAN.territoryProfile),
-  // The game stays locked until the area is confirmed live (useRolloutStatus),
-  // so every mocked player starts in a rolled-out city; rollout specs override.
+  // Territory Capture is locked only when the server says the city is NOT
+  // rolled out, so every mocked player starts in a rolled-out city; rollout
+  // specs (territory-rollout.spec.js) override.
   'GET /v1/rollout-request/status': ok({
     rolledOut: true,
     alreadyRequested: false,

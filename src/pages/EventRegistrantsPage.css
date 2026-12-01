@@ -140,7 +140,7 @@
 }
 
 .registrant-table thead th {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -174,7 +174,7 @@
 
 .registrant-status {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -208,7 +208,7 @@
 
 .registrant-table .btn {
   padding: 4px 12px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.4;
   white-space: nowrap;
   text-align: center;
@@ -295,7 +295,7 @@
 
 .bib-badge {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -468,7 +468,7 @@
 }
 
 .registrant-sort-icon {
-  font-size: 10px;
+  font-size: 12px;
   opacity: 0.45;
 }
 

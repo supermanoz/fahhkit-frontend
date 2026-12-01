@@ -18,6 +18,7 @@
 // endpoint GET /v1/territory/rules, see docs/territory-rules-backend-ask.md),
 // caches them, and falls back to DEFAULT_TERRITORY_RULES when the call fails.
 import polygonClipping from 'polygon-clipping'
+import { formatArea } from '../utils/formatArea'
 
 export const DEFAULT_TERRITORY_RULES = Object.freeze({
   // territory.loop.closure-threshold-meters
@@ -270,8 +271,8 @@ export const LoopRejection = Object.freeze({
   INVALID_GEOMETRY_AFTER_REPAIR: 'INVALID_GEOMETRY_AFTER_REPAIR',
 })
 
-function rejected(reason) {
-  return { ok: false, reason }
+function rejected(reason, extra) {
+  return { ok: false, reason, ...extra }
 }
 
 function buildFromRange(ordered, start, end, closureGapMeters, rules) {
@@ -307,7 +308,8 @@ function buildFromRange(ordered, start, end, closureGapMeters, rules) {
   }
   const perimeterMeters = best.reduce((s, r) => s + ringLength(r), 0)
   if (bestArea < rules.minEnclosedAreaSqMeters) {
-    return rejected(LoopRejection.AREA_TOO_SMALL)
+    // areaSqMeters rides along for UI copy only; the verdict is unchanged.
+    return rejected(LoopRejection.AREA_TOO_SMALL, { areaSqMeters: bestArea })
   }
   return {
     ok: true,
@@ -326,9 +328,9 @@ function buildFromRange(ordered, start, end, closureGapMeters, rules) {
 }
 
 // For each possible loop start, the farthest point that still closes within
-// the threshold (planar distance) is that start's widest candidate;
-// candidates are tried widest-first until one builds a valid territory.
-function findClosingSubRange(ordered, rules) {
+// the threshold (planar distance) is that start's widest candidate; returned
+// widest-first.
+function closingCandidates(ordered, rules) {
   const n = ordered.length
   const minSpan = rules.minPoints
   const planar = toPlanar(ordered, ordered[0])
@@ -345,7 +347,12 @@ function findClosingSubRange(ordered, rules) {
     }
   }
   candidates.sort((a, b) => b[1] - b[0] - (a[1] - a[0])) // stable, widest first
-  for (const [start, end] of candidates) {
+  return candidates
+}
+
+// Candidates are tried widest-first until one builds a valid territory.
+function findClosingSubRange(ordered, rules) {
+  for (const [start, end] of closingCandidates(ordered, rules)) {
     const gap = haversineMeters(ordered[start], ordered[end])
     const result = buildFromRange(ordered, start, end, gap, rules)
     if (result.ok) return result
@@ -388,7 +395,48 @@ export function evaluateTrack(
   const loop = buildLoop(kept, rules)
   return loop.ok
     ? { outcome: 'CLOSED', keptPoints: kept.length, ...loop }
-    : { outcome: loop.reason, keptPoints: kept.length }
+    : {
+        outcome: loop.reason,
+        keptPoints: kept.length,
+        ...(loop.areaSqMeters != null && { areaSqMeters: loop.areaSqMeters }),
+      }
+}
+
+// evaluateTrack plus, for LOOP_NOT_CLOSED, WHY - for UI copy only (the verdict
+// never changes). `subLoop` is null when no part of the track closes within
+// the threshold of itself (the runner genuinely never came back); otherwise
+// the track DOES contain a closing sub-loop the server refused:
+//   { areaSqMeters: <largest such loop> } - it was under the minimum area
+//   { areaSqMeters: null }                - it closed but the shape was unusable
+// A CLOSED result carries `ring` (the exact polygon the server would claim,
+// lat/lng) - the lasso case claims only that, never the lead-in.
+export function diagnoseLoop(points, options = {}) {
+  const rules = options.rules ?? active
+  const result = evaluateTrack(points, { ...options, rules })
+  if (result.outcome !== LoopRejection.LOOP_NOT_CLOSED) return result
+  const kept = filterTeleportingPoints(
+    filterAccuracy(points || [], rules),
+    rules
+  )
+  const candidates = closingCandidates(kept, rules)
+  if (candidates.length === 0) return { ...result, subLoop: null }
+  let largest = null
+  for (const [start, end] of candidates) {
+    const built = buildFromRange(
+      kept,
+      start,
+      end,
+      haversineMeters(kept[start], kept[end]),
+      rules
+    )
+    if (
+      built.areaSqMeters != null &&
+      (largest == null || built.areaSqMeters > largest)
+    ) {
+      largest = built.areaSqMeters
+    }
+  }
+  return { ...result, subLoop: { areaSqMeters: largest } }
 }
 
 // --- consumers' helpers ------------------------------------------------------
@@ -426,6 +474,18 @@ export function closureHint(rules = active) {
   return `Finish within ${Math.round(rules.closureThresholdMeters)} m of where you started.`
 }
 
+// The "what to do" line for a loop that isn't closed. Only points at the start
+// when nothing in the track closes (`subLoop` null, from diagnoseLoop);
+// otherwise the track DID close somewhere on its own path.
+export function openLoopHint(subLoop, rules = active) {
+  const limit = Math.round(rules.closureThresholdMeters)
+  if (!subLoop) return closureHint(rules)
+  if (subLoop.areaSqMeters != null) {
+    return `The loop you closed only encloses about ${formatArea(subLoop.areaSqMeters)}. ${minAreaHint(rules)}`
+  }
+  return `The run needs a loop that closes within ${limit} m of itself.`
+}
+
 export function minAreaHint(rules = active) {
-  return `Territory needs at least ${Math.round(rules.minEnclosedAreaSqMeters).toLocaleString('en-US')} m² inside the loop.`
+  return `Territory needs at least ${formatArea(rules.minEnclosedAreaSqMeters)} inside the loop.`
 }

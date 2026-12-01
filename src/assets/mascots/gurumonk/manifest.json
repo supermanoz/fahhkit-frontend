@@ -37,27 +37,27 @@
     },
     "fly": {
       "file": "gurumonk_fly.webp",
-      "frameWidth": 181,
-      "frameHeight": 362,
-      "cols": 12,
-      "rows": 8,
-      "frames": 93,
-      "fps": 24,
-      "subdiv": 4,
-      "sourceFrames": 24,
+      "frameWidth": 136,
+      "frameHeight": 241,
+      "cols": 16,
+      "rows": 3,
+      "frames": 48,
+      "fps": 16,
+      "subdiv": 1,
+      "sourceFrames": 48,
       "timeline": {
         "intro": {
           "from": 0,
-          "to": 47
+          "to": 31
         },
         "hover": {
-          "from": 48,
-          "to": 76,
+          "from": 32,
+          "to": 37,
           "pingPong": true
         },
         "outro": {
-          "from": 80,
-          "to": 92
+          "from": 38,
+          "to": 47
         }
       }
     }

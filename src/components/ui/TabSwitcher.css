@@ -1,0 +1,19 @@
+.ts {
+  display: flex;
+  gap: var(--space-2, 8px);
+}
+.ts .gbtn {
+  min-width: 0;
+}
+/* The count sits inline after the label, never outlined text. */
+.ts .gbtn-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.ts-badge {
+  flex: none;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+}

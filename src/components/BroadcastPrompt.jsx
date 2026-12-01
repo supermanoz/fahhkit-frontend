@@ -144,12 +144,29 @@ export default function BroadcastPrompt({ notices, onDismiss }) {
         onPointerUp={onPointerUp}
         onPointerCancel={() => (swipe.current = null)}
       >
-        <div className="bcast-banner">
-          <span className="bcast-badge" aria-hidden="true">
+        <div className={`bcast-hero${broadcast.imageUrl ? ' has-image' : ''}`}>
+          {broadcast.imageUrl && (
+            <img
+              decoding="async"
+              className="bcast-image"
+              src={resolveFileUrl(broadcast.imageUrl)}
+              alt=""
+              onError={(e) => {
+                e.currentTarget.style.display = 'none'
+                e.currentTarget.parentElement.classList.remove('has-image')
+              }}
+            />
+          )}
+          <span className="bcast-hero-icon" aria-hidden="true">
             <IconMegaphone />
           </span>
-          <span className="bcast-banner-title">Broadcast</span>
-          {isNew && <span className="bcast-new">NEW</span>}
+          <div className="bcast-kicker">
+            <span className="bcast-kicker-tag">
+              <IconMegaphone />
+              News
+            </span>
+            {isNew && <span className="bcast-new">NEW</span>}
+          </div>
         </div>
         <button
           type="button"
@@ -161,6 +178,7 @@ export default function BroadcastPrompt({ notices, onDismiss }) {
         </button>
 
         <div className="bcast-content" key={broadcast.id}>
+          {when && <p className="bcast-when">{when}</p>}
           {title && (
             <h3 id="bcast-title" className="bcast-title">
               {title}
@@ -173,22 +191,8 @@ export default function BroadcastPrompt({ notices, onDismiss }) {
             tabIndex={0}
             aria-label="Message"
           >
-            {broadcast.imageUrl && (
-              <img
-                decoding="async"
-                className="bcast-image"
-                src={resolveFileUrl(broadcast.imageUrl)}
-                alt=""
-                onLoad={measure}
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none'
-                  measure()
-                }}
-              />
-            )}
             {body && <p className="bcast-body">{linkify(body)}</p>}
           </div>
-          {when && <p className="bcast-when">{when}</p>}
         </div>
 
         {count > 1 && (

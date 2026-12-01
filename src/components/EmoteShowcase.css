@@ -11,6 +11,7 @@
   z-index: 1420;
   display: flex;
   align-items: center;
+  align-items: safe center;
   justify-content: center;
   padding: 24px;
   background: rgba(10, 8, 6, 0.75);
@@ -71,19 +72,39 @@
 
 .emote-showcase-short {
   font-size: 13px;
+  margin: 0;
   /* --red-text, not --game-red-light - this sits directly on the card's
      off-white body (1.46:1 there, fails AA; --red-text clears 5.8:1). */
   color: var(--red-text);
   text-align: center;
+  /* /game paints every <p> with a white-ish text-stroke + shadow meant for
+     dark panels; on this off-white card it turns the red text into a
+     smudge. Same reset .game-confirm-card p gets in GamePage.css. */
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.emote-showcase-card p.game-controls-hint-error {
+  color: var(--red-text);
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  text-align: center;
+  margin: 0;
 }
 
 .emote-showcase-actions {
   width: 100%;
   max-width: 260px;
   margin-top: 6px;
+  display: flex;
+  justify-content: center;
 }
 
-.emote-showcase-actions .btn {
+/* GameButton renders .gbtn (not the old .btn), so the full-width rule must
+   target it or the button hugs its label and sits off-centre. */
+.emote-showcase-actions .gbtn {
   width: 100%;
 }
 
@@ -99,7 +120,7 @@
    it's "this is the current state". Extra class on the selector for
    specificity (0,5,0) to reliably beat that (0,3,0) rule regardless of
    CSS import order, no !important needed. */
-.emote-showcase-actions .btn.emote-showcase-equipped:disabled {
+.emote-showcase-actions .gbtn.emote-showcase-equipped:disabled {
   opacity: 1;
 }
 

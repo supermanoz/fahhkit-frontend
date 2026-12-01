@@ -1,21 +1,24 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { BORDERS, DEFAULT_BORDER_SPEC } from './manifest'
+import { BORDERS } from './manifest'
 
 // ---- the one generated stylesheet ---------------------------------------
 // One @keyframes per border (its idle loop) and one
 // class per border carrying the sheet / still image URLs. Every frame is a
-// discrete step (steps(1)) of background-position over a 600% x 400% box, so
+// discrete step (steps(1)) of background-position over a cols*100% x rows*100% box (the grid comes from the manifest), so
 // the browser animates it - no per-frame JavaScript. Sprites of the same
 // border share one image URL, so one decoded sheet.
 
 const pct = (n) => +n.toFixed(4)
 
-function frameStops(frames) {
-  return frames.map((f, k) => {
-    const col = f % 6
-    const row = Math.floor(f / 6)
-    return `${pct((k * 100) / frames.length)}%{background-position:${pct((col * 100) / 5)}% ${pct((row * 100) / 3)}%}`
-  })
+// background-position of frame f in a cols x rows sheet
+const framePos = (f, cols, rows) =>
+  `${pct(((f % cols) * 100) / Math.max(1, cols - 1))}% ${pct((Math.floor(f / cols) * 100) / Math.max(1, rows - 1))}%`
+
+function frameStops(frames, cols, rows) {
+  return frames.map(
+    (f, k) =>
+      `${pct((k * 100) / frames.length)}%{background-position:${framePos(f, cols, rows)}}`
+  )
 }
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
 
@@ -26,18 +29,15 @@ export function buildBorderCss() {
     const idleFrames = range(b.idleStart, b.idleEnd)
     const idleSecs = pct(idleFrames.length / b.fps)
     out.push(
-      `@keyframes ab-${s}-idle{${frameStops(idleFrames).join('')}100%{background-position:${pct(((b.idleEnd % 6) * 100) / 5)}% ${pct((Math.floor(b.idleEnd / 6) * 100) / 3)}%}}`
+      `@keyframes ab-${s}-idle{${frameStops(idleFrames, b.cols, b.rows).join('')}100%{background-position:${framePos(b.idleEnd, b.cols, b.rows)}}}`
     )
     const dir = b.loop === 'pingpong' ? 'alternate' : 'normal'
     const idleAnim = `ab-${s}-idle ${idleSecs}s steps(1,end) infinite ${dir}`
     out.push(
-      `.ab-sheet-${s}{background-image:url("${b.file}");animation:${idleAnim}}`
+      `.ab-sheet-${s}{background-image:url("${b.file}");background-size:${b.cols * 100}% ${b.rows * 100}%;animation:${idleAnim}}`
     )
     out.push(`.ab-still-${s}{background-image:url("${b.still}")}`)
   }
-  out.push(
-    `.ab-still-${DEFAULT_BORDER_SPEC.slug}{background-image:url("${DEFAULT_BORDER_SPEC.still}")}`
-  )
   return out.join('\n')
 }
 

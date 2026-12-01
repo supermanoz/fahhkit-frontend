@@ -74,7 +74,7 @@ async function drive(result, fixes) {
 }
 
 describe('useRunTracker vehicle detection (native path)', () => {
-  it('warns once (notification header + alert), then discards the run with nothing saved', async () => {
+  it('discards the run the moment a vehicle is detected, with nothing saved', async () => {
     const { result } = renderHook(() => useRunTracker())
     await act(async () => {
       result.current.start(null)
@@ -89,23 +89,10 @@ describe('useRunTracker vehicle detection (native path)', () => {
       ],
       { stepSeconds: 3 }
     )
-    let warned = false
-    for (const fix of fixes) {
-      await drive(result, [fix])
-      if (result.current.vehicleState === VehicleState.VEHICLE && !warned) {
-        warned = true
-        expect(result.current.vehicleWarningDeadline).toBeGreaterThan(
-          Date.now()
-        )
-        expect(alerts.warn).toHaveBeenCalledTimes(1)
-        expect(notif.update).toHaveBeenCalledWith({
-          title: 'Vehicle detected',
-        })
-      }
-    }
+    for (const fix of fixes) await drive(result, [fix])
 
-    expect(warned).toBe(true)
-    expect(alerts.warn).toHaveBeenCalledTimes(1) // one warning per episode
+    // No warning phase: detection discards the run straight away.
+    expect(alerts.warn).not.toHaveBeenCalled()
     expect(alerts.discarded).toHaveBeenCalledTimes(1)
     expect(result.current.vehicleDiscarded).toBe(true)
     expect(result.current.status).toBe('idle')

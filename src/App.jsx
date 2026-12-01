@@ -3,7 +3,6 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import AOS from 'aos'
 import GamePage from './pages/GamePage'
 import GameLegalPage from './pages/GameLegalPage'
-import OfflineOverlay from './components/OfflineOverlay'
 
 // `npm run build:app` (the Capacitor/Android/iOS build) sets this. The native
 // app is the game only: "/" and every website route redirect to /game, and
@@ -33,7 +32,6 @@ export default function App() {
 
   return (
     <>
-      <OfflineOverlay />
       {APP_SHELL ? (
         // /game (incl. its in-game sign in / sign up / forgot password) is
         // the only screen. /payment-status, /login, /shop, ... all land

@@ -38,6 +38,7 @@ import {
   IconUser,
 } from './GameIcons'
 import MapStylePicker from './MapStylePicker'
+import ProfilePhotoCard from './ProfilePhotoCard'
 import NotificationsSection from './NotificationsSection'
 import { mapConfig } from '../config/mapProvider'
 import {
@@ -164,6 +165,8 @@ export default function GameSettings({
   mapStyleId,
   onSelectMapStyle,
   pvp,
+  user,
+  onUserUpdated,
   onEditProfile,
   onHowToPlay,
   onOpenLegal,
@@ -267,6 +270,12 @@ export default function GameSettings({
 
   return (
     <div className="game-menu-panel game-menu-settings game-cards set-page">
+      <ProfilePhotoCard
+        user={user}
+        onUserUpdated={onUserUpdated}
+        toast={toast}
+      />
+
       <SettingsCard id="sound" title="Sound">
         <SliderRow
           title="Music"

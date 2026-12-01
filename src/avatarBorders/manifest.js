@@ -10,7 +10,6 @@
 // animation data.
 
 import manifest from '../assets/avatar-borders/manifest.json'
-import defaultBorderUrl from '../assets/avatar-borders/stills/default-avatar-border.png'
 
 const sheetUrls = import.meta.glob('../assets/avatar-borders/sheets/*.webp', {
   eager: true,
@@ -54,23 +53,6 @@ export const BORDERS = manifest.map((b) => ({
   file: urlOf(sheetUrls, 'sheets', b.file),
   still: urlOf(stillUrls, 'stills', b.still),
 }))
-
-/**
- * The "Default Avatar Border" (the free one): one 640px image, not a sheet.
- * Same geometry fields as a ring, so it is sized by its inner radius too. Its
- * decorations stick out past the ring and are never clipped.
- * @type {Pick<BorderSpec,'slug'|'still'|'frameSize'|'centerX'|'centerY'|'holeRadius'|'outerRadius'|'overlay'>}
- */
-export const DEFAULT_BORDER_SPEC = {
-  slug: 'default-avatar-border',
-  still: defaultBorderUrl,
-  frameSize: 640,
-  centerX: 320,
-  centerY: 320,
-  holeRadius: 184,
-  outerRadius: 320,
-  overlay: false,
-}
 
 /** Rings: the hole sits this much inside the avatar's edge, so the art tucks over the picture's rim. */
 export const HOLE_FIT = 0.97

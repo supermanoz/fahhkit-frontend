@@ -1,15 +1,21 @@
-// Tiny promise wrapper over IndexedDB for the offline run store. Two object
-// stores: `activeRun` (a durable mirror of the in-progress run) and `outbox`
-// (finished runs waiting to upload, keyed by clientRunId). Falls back to an
+// Tiny promise wrapper over IndexedDB for the offline stores: `activeRun` (a
+// durable mirror of the in-progress run), `outbox` (finished runs waiting to
+// upload, keyed by clientRunId) and `tiles` (the map cache). Falls back to an
 // in-memory Map when IndexedDB is unavailable (unit tests, some private modes),
 // so callers never branch on it.
 const DB_NAME = 'fahhkit-offline'
-const DB_VERSION = 1
+const DB_VERSION = 2
 export const STORE_ACTIVE = 'activeRun'
 export const STORE_OUTBOX = 'outbox'
+// Map tiles / styles / glyphs seen by the player (utils/mapCache.js).
+export const STORE_TILES = 'tiles'
 
 export function createMemoryDb() {
-  const stores = { [STORE_ACTIVE]: new Map(), [STORE_OUTBOX]: new Map() }
+  const stores = {
+    [STORE_ACTIVE]: new Map(),
+    [STORE_OUTBOX]: new Map(),
+    [STORE_TILES]: new Map(),
+  }
   const clone = (v) => (v === undefined ? v : structuredClone(v))
   return {
     kind: 'memory',
@@ -37,6 +43,8 @@ function openIdb() {
         db.createObjectStore(STORE_ACTIVE)
       if (!db.objectStoreNames.contains(STORE_OUTBOX))
         db.createObjectStore(STORE_OUTBOX)
+      if (!db.objectStoreNames.contains(STORE_TILES))
+        db.createObjectStore(STORE_TILES)
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)

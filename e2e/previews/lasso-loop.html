@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lasso loop preview</title>
+    <style>
+      html, body, #root { margin: 0; height: 100%; }
+      .lasso-card { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 2000;
+        background: #fff; color: #222; font: 14px/1.4 system-ui; padding: 10px 12px;
+        border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.3); }
+    </style>
+  </head>
+  <body>
+    <!-- Harness for e2e/lasso-loop.spec.js: the REAL TerritoryMap + the real
+         loop diagnosis / copy for a lasso (A -> B lead-in, loop closing at B). -->
+    <div id="root" class="game-page game-root"></div>
+    <script type="module">
+      import React from 'react'
+      import { createRoot } from 'react-dom/client'
+      import '/src/index.css'
+      import TerritoryMap from '/src/components/TerritoryMap.jsx'
+      import { diagnoseLoop, openLoopHint } from '/src/game/territoryRules.js'
+      import { describeRunOutcome } from '/src/utils/runResultMessages.js'
+
+      const LAT0 = 27.7172, LNG0 = 85.324
+      const MLAT = 111320, MLNG = 111320 * Math.cos((LAT0 * Math.PI) / 180)
+      function walk(corners) {
+        const pts = []; let t = 0
+        for (let i = 0; i < corners.length - 1; i++) {
+          const [x1, y1] = corners[i], [x2, y2] = corners[i + 1]
+          const n = Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / 5))
+          for (let k = i === 0 ? 0 : 1; k <= n; k++) {
+            const f = k / n
+            pts.push({ lat: LAT0 + (y1 + (y2 - y1) * f) / MLAT,
+              lng: LNG0 + (x1 + (x2 - x1) * f) / MLNG, timestamp: 1.7e12 + 2000 * t++ })
+          }
+        }
+        return pts
+      }
+      const root = createRoot(document.getElementById('root'))
+      window.__show = (side) => {
+        const pts = walk([[0,0],[100,0],[100,side],[100+side,side],[100+side,0],[100,0]])
+        const d = diagnoseLoop(pts)
+        const centre = { lat: LAT0 + 40 / MLAT, lng: LNG0 + 130 / MLNG }
+        const closed = d.outcome === 'CLOSED'
+        const hint = closed
+          ? `Loop area ${Math.round(d.areaSqMeters)} m² - claimed.`
+          : d.subLoop?.areaSqMeters != null
+            ? describeRunOutcome({ outcome: 'LOOP_NOT_CLOSED' }, { loop: d }).why
+            : "This loop isn't closed — " + openLoopHint(d.subLoop)
+        window.__diag = { outcome: d.outcome, ring: d.ring?.length ?? 0, sub: d.subLoop, hint }
+        root.render(React.createElement(React.Fragment, null,
+          React.createElement(TerritoryMap, {
+            center: centre, playerLocation: pts[pts.length - 1], territories: [],
+            livePath: pts, currentUserId: 'u',
+            reviewRun: { claimRing: d.ring ?? null },
+          }),
+          React.createElement('div', { className: 'lasso-card', 'data-testid': 'hint' }, hint)))
+      }
+      window.__ready = true
+    </script>
+  </body>
+</html>

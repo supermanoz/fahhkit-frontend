@@ -131,11 +131,11 @@
 .dc-hud {
   --dc-hud-size: 38px;
   position: absolute;
-  top: calc(var(--hud-top) + 54px);
+  top: var(--hud-chest-top);
   right: max(18px, env(safe-area-inset-right, 0px));
   z-index: 590;
-  width: 44px;
-  height: 44px;
+  width: var(--hud-chest-h);
+  height: var(--hud-chest-h);
   padding: 0;
   display: grid;
   place-items: center;
@@ -309,7 +309,7 @@
   background: var(--game-ink, #2b2a24);
   color: #fff;
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.3;
   text-align: center;
   white-space: nowrap;

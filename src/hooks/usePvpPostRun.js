@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getRunScore } from '../api/runs'
 import { getChallenge } from '../api/pvp'
+import { getCoins, settle as settleCoins } from '../state/coins'
 import {
   DELAYED_AFTER_MS,
   buildPvpView,
@@ -14,8 +15,10 @@ import {
 //      soon as it is READY); retried quickly with a short backoff
 //   2. the rival      - the socket push (`pushed`, from usePvp) is the fast
 //      path; getChallenge is polled with backoff (3s -> 15s) as the fallback
-//   3. on resolution  - re-read my result (rival's time) and the wallet
-//      (refreshProfile -> the server's balance), once
+//   3. on resolution  - re-read my result (rival's time), then settle the
+//      wallet in the ONE coin store: re-read 0.5 / 1.5 / 3 s until the balance
+//      differs from before the race (the payout can commit just after the
+//      push), or stop at once when the PVP_RESULT mail's balance landed
 // Duplicate pushes/polls are harmless: everything is state, and the popup
 // animates on a phase CHANGE only.
 // `delayed`: my own result still isn't there after DELAYED_AFTER_MS.
@@ -26,6 +29,7 @@ export function usePvpPostRun({
   userId,
   pushed, // latest challenge object the socket delivered, or null
   refreshProfile, // () => Promise<profile>
+  balanceBefore = null, // the wallet before the race resolved
 }) {
   const runId = session?.runId || null
   const challengeId = session?.challengeId || null
@@ -109,6 +113,22 @@ export function usePvpPostRun({
     }
   }, [challengeId, own, resolved])
 
+  const view = useMemo(
+    () =>
+      buildPvpView({
+        own,
+        challenge,
+        userId,
+        opponentName: session?.opponentName || 'Your rival',
+      }),
+    [own, challenge, userId, session?.opponentName]
+  )
+
+  const beforeRef = useRef(balanceBefore)
+  beforeRef.current = balanceBefore
+  const outcomeRef = useRef(view.outcome)
+  outcomeRef.current = view.outcome
+
   // 3. resolved: rival's time + the wallet, once.
   const settledForRef = useRef(null)
   useEffect(() => {
@@ -123,8 +143,19 @@ export function usePvpPostRun({
         // the rival's time just stays blank
       }
       try {
-        const profile = await refreshRef.current?.()
-        if (!stop && profile) setBalanceAfter(profile.fahhcoinBalance ?? null)
+        // Profile (xp / level) and the wallet in parallel. The popup's
+        // "earned" number is the shared store's balance, so it always agrees
+        // with the HUD pill; absolute values, so a duplicate push or mail
+        // can never be counted twice.
+        const [, wallet] = await Promise.all([
+          refreshRef.current?.().catch(() => null),
+          settleCoins({
+            from: beforeRef.current ?? getCoins(),
+            // A loss pays nothing (the stake went at accept): one read.
+            expectChange: outcomeRef.current !== 'lose',
+          }),
+        ])
+        if (!stop && wallet?.balance != null) setBalanceAfter(wallet.balance)
       } catch {
         // wallet row falls back to "updated in your wallet"
       }
@@ -136,17 +167,6 @@ export function usePvpPostRun({
       if (settledForRef.current === runId) settledForRef.current = null
     }
   }, [resolved, runId])
-
-  const view = useMemo(
-    () =>
-      buildPvpView({
-        own,
-        challenge,
-        userId,
-        opponentName: session?.opponentName || 'Your rival',
-      }),
-    [own, challenge, userId, session?.opponentName]
-  )
 
   return { view, delayed, balanceAfter, settled }
 }

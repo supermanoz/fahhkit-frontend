@@ -33,67 +33,122 @@
   animation: bcast-pop 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-/* --- banner ribbon --- */
-.bcast-banner {
+/* --- hero: full-bleed image (or a purple poster) with the NEWS kicker --- */
+.bcast-hero {
+  position: relative;
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 64px 12px 12px;
-  background: linear-gradient(180deg, #a770ee 0%, #8a4fe0 55%, #6a35b8 100%);
+  height: 92px;
+  overflow: hidden;
   border-bottom: 4px solid var(--ink);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35);
+  background:
+    radial-gradient(
+      circle at 85% 20%,
+      rgba(255, 210, 63, 0.35),
+      transparent 45%
+    ),
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.07) 0 10px,
+      transparent 10px 20px
+    ),
+    linear-gradient(160deg, #a770ee 0%, #7a43d0 55%, #4f2792 100%);
 }
 
-.bcast-badge {
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #fbf7ee;
-  border: 3px solid var(--ink);
-  color: var(--icon-dark, #1a1a1a);
-  font-size: 20px;
+.bcast-hero.has-image {
+  height: clamp(120px, 24dvh, 172px);
+}
+
+.bcast-hero.has-image::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.25) 0%,
+    transparent 35%,
+    rgba(0, 0, 0, 0.55) 100%
+  );
+  pointer-events: none;
+}
+
+.bcast-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bcast-hero-icon {
+  position: absolute;
+  right: 84px;
+  top: 50%;
+  translate: 0 -50%;
+  font-size: 64px;
+  color: rgba(255, 255, 255, 0.22);
+  transform: rotate(-12deg);
   animation: bcast-shake 0.6s ease-in-out 0.45s 1 both;
   transform-origin: 50% 70%;
 }
 
-.bcast-badge svg {
+.bcast-hero.has-image .bcast-hero-icon {
+  display: none;
+}
+
+.bcast-hero-icon svg,
+.bcast-kicker-tag svg {
   width: 1em;
   height: 1em;
 }
 
-.bcast-banner-title {
+.bcast-kicker {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bcast-kicker-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 9px;
+  border-radius: 999px;
+  border: 3px solid var(--ink);
+  background: #fbf7ee;
+  color: var(--ink);
   font-family: var(--font-heading);
-  font-size: 22px;
+  font-size: 14px;
   font-weight: 900;
-  line-height: 1.1;
-  color: #fff;
-  -webkit-text-stroke: 1.2px #000;
-  paint-order: stroke fill;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  box-shadow: 0 2px 0 var(--ink);
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
 }
 
 .bcast-new {
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
-  border: 2px solid var(--ink);
+  border: 3px solid var(--ink);
   background: #ffd23f;
   color: var(--ink);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 900;
   letter-spacing: 0.06em;
+  box-shadow: 0 2px 0 var(--ink);
   -webkit-text-stroke-width: 0;
   text-shadow: none;
 }
 
 .bcast-close {
   position: absolute;
-  top: 6px;
+  top: 8px;
   right: 8px;
+  z-index: 2;
 }
 
 /* --- body --- */
@@ -103,7 +158,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 16px 18px 6px;
+  padding: 16px 20px 6px;
   animation: bcast-swap 0.22s ease-out both;
 }
 
@@ -115,26 +170,34 @@
   text-shadow: none;
 }
 
+.bcast-when {
+  order: -1;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #7a43d0;
+}
+
 .bcast-title {
   margin: 0;
+  padding-bottom: 10px;
+  border-bottom: 3px dotted #d9d2c0;
   font-family: var(--font-heading);
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 900;
-  line-height: 1.15;
-  letter-spacing: 0.01em;
-  color: #2b2a24;
+  line-height: 1.1;
+  color: #1f1d18;
   overflow-wrap: anywhere;
 }
 
 .bcast-scroll {
   min-height: 0;
-  max-height: min(34dvh, 260px);
+  max-height: min(30dvh, 240px);
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
 }
 
 .bcast-scroll.has-fade {
@@ -146,18 +209,10 @@
   mask-image: linear-gradient(180deg, #000 calc(100% - 32px), transparent);
 }
 
-.bcast-image {
-  width: 100%;
-  max-height: 180px;
-  object-fit: cover;
-  border-radius: 14px;
-  border: 3px solid var(--ink);
-}
-
 .bcast-body {
   margin: 0;
   font-size: 16px;
-  line-height: 1.5;
+  line-height: 1.55;
   font-weight: 500;
   color: #3a382f;
   white-space: pre-line;
@@ -165,17 +220,11 @@
 }
 
 .bcast-link {
-  color: #710913;
+  color: #6a35b8;
   font-weight: 700;
   text-decoration: underline;
   -webkit-text-stroke-width: 0;
   text-shadow: none;
-}
-
-.bcast-when {
-  margin: 0;
-  font-size: 12px;
-  color: #6b6759;
 }
 
 /* --- pager --- */
@@ -252,15 +301,16 @@
 .bcast-actions {
   flex-shrink: 0;
   display: flex;
-  flex-direction: column;
+  flex-direction: row-reverse;
   gap: 10px;
-  padding: 12px 18px 18px;
+  padding: 12px 20px 20px;
 }
 
 .bcast-open,
 .bcast-got-it {
   box-sizing: border-box;
-  width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 48px;
   display: flex;
   align-items: center;
@@ -273,6 +323,7 @@
 
 /* Secondary button sits on a light fill: dark label, no outline. */
 .bcast-open {
+  flex: 0 0 34%;
   color: #2b2a24;
   -webkit-text-stroke-width: 0;
   text-shadow: none;
@@ -352,7 +403,7 @@
   .bcast-card {
     animation: bcast-scrim-in 0.2s ease-out both;
   }
-  .bcast-badge,
+  .bcast-hero-icon,
   .bcast-got-it,
   .bcast-content {
     animation: none;
@@ -361,13 +412,16 @@
 
 /* Short phones (360x640): tighten so nothing is cut off. */
 @media (max-height: 700px) {
-  .bcast-scroll {
-    max-height: min(28dvh, 200px);
+  .bcast-hero.has-image {
+    height: 104px;
   }
-  .bcast-image {
-    max-height: 120px;
+  .bcast-hero {
+    height: 72px;
+  }
+  .bcast-scroll {
+    max-height: min(26dvh, 180px);
   }
   .bcast-title {
-    font-size: 21px;
+    font-size: 22px;
   }
 }

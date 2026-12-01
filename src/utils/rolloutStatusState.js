@@ -46,12 +46,14 @@ export function rolloutStatusReducer(state, action) {
       return {
         ...initialRolloutState,
         // Still outside after a re-check: a popup the player already
-        // dismissed stays dismissed.
+        // dismissed stays dismissed (once per app open, not per check), and
+        // a "Request sent" confirmation on screen isn't swapped mid-display.
         dismissed:
           state.phase === PHASE.NEEDS_REQUEST ||
           state.phase === PHASE.ALREADY_REQUESTED
             ? state.dismissed
             : false,
+        justRequested: state.justRequested && Boolean(action.alreadyRequested),
         phase: action.alreadyRequested
           ? PHASE.ALREADY_REQUESTED
           : PHASE.NEEDS_REQUEST,
@@ -79,15 +81,24 @@ export function rolloutStatusReducer(state, action) {
       return initialRolloutState
 
     case 'DISMISS':
-      if (state.phase !== PHASE.NEEDS_REQUEST) return state
+      if (
+        state.phase !== PHASE.NEEDS_REQUEST &&
+        state.phase !== PHASE.ALREADY_REQUESTED
+      ) {
+        return state
+      }
       return { ...state, dismissed: true }
 
     case 'REQUEST_START':
       return { ...state, submitting: true, submitError: null }
 
+    // The request is now on file, so from here on this is the
+    // "already requested" state (Territory stays locked, the popup shows its
+    // "Request sent" confirmation and then closes).
     case 'REQUEST_SUCCESS':
       return {
         ...state,
+        phase: PHASE.ALREADY_REQUESTED,
         submitting: false,
         justRequested: true,
         requestCount: action.requestCount ?? state.requestCount,
@@ -107,35 +118,25 @@ export function rolloutStatusReducer(state, action) {
   }
 }
 
-// Derived helper - whether the proactive modal should be visible right now.
+// Derived helper - whether the popup should be visible right now: "Game not
+// rolled out" (with a Request button) or, once a request is on file, "Game not
+// rolled out yet" (no button). Once per app open: closing it sets `dismissed`.
 export function shouldShowRolloutModal(state) {
-  return state.phase === PHASE.NEEDS_REQUEST && !state.dismissed
+  return (
+    (state.phase === PHASE.NEEDS_REQUEST ||
+      state.phase === PHASE.ALREADY_REQUESTED) &&
+    !state.dismissed
+  )
 }
 
-// Derived helper - whether the "already requested" chip should show.
-export function shouldShowRolloutChip(state) {
-  return state.phase === PHASE.ALREADY_REQUESTED
-}
-
-// Derived helper - the game is halted (greyed out, controls disabled) while
+// Derived helper - Territory Capture is locked (shaded, tap -> message) while
 // the player is positively known to be outside a rolled-out area. Unknown
-// (idle/checking/failed) never locks.
+// (idle/checking/failed) never locks. Everything outside Territory Capture
+// stays available either way. Entry points use isTerritoryAvailable
+// (utils/territoryAvailability.js), which reads the same rule.
 export function isRolloutBlocked(state) {
   return (
     state.phase === PHASE.NEEDS_REQUEST ||
     state.phase === PHASE.ALREADY_REQUESTED
-  )
-}
-
-// Derived helper - the player's area has NOT been confirmed as rolled out yet
-// (never checked, check in flight, or the check failed). After a login the
-// game stays locked while this is true (GamePage.jsx): play is only enabled
-// once the server has positively said the area is live. Unlike
-// isRolloutBlocked this is "locked until proven available" (fail-closed).
-export function isRolloutPending(state) {
-  return (
-    state.phase === PHASE.IDLE ||
-    state.phase === PHASE.CHECKING ||
-    state.phase === PHASE.FAILED
   )
 }

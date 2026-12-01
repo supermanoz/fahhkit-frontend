@@ -254,6 +254,44 @@ describe('token refresh (POST /v1/auth/refresh, Bearer = current token)', () => 
   })
 })
 
+describe('offline never ends a session', () => {
+  it('a token past expiry AND the 7-day grace, with no network: kept, request fails as a network error', async () => {
+    const old = jwt(-9 * 24 * 3600_000)
+    client.setToken(old)
+    routes['/v1/auth/refresh'] = NETWORK_DOWN
+    routes['/v1/data'] = NETWORK_DOWN
+    const err = await client.getJson('/v1/data').catch((e) => e)
+    expect(client.isNetworkError(err)).toBe(true)
+    expect(client.getToken()).toBe(old)
+    const redirects = console.warn.mock.calls.filter(([m]) =>
+      String(m).includes('redirect to login')
+    )
+    expect(redirects).toHaveLength(0)
+  })
+
+  it('403 then the refresh cannot be reached (network died): unknown, not dead - even for an old token', async () => {
+    const old = jwt(-9 * 24 * 3600_000)
+    client.setToken(old)
+    routes['/v1/auth/refresh'] = (opts) => {
+      void opts
+      throw new TypeError('Failed to fetch')
+    }
+    routes['/v1/data'] = res(403)
+    await expect(client.getJson('/v1/data')).rejects.toMatchObject({
+      status: 403,
+    })
+    expect(client.getToken()).toBe(old)
+  })
+
+  it('only the server saying 401 to the refresh ends it', async () => {
+    client.setToken(jwt(-9 * 24 * 3600_000))
+    routes['/v1/auth/refresh'] = res(401)
+    routes['/v1/data'] = res(401)
+    await client.getJson('/v1/data').catch(() => {})
+    expect(client.getToken()).toBeNull()
+  })
+})
+
 describe('error body and self-service delete', () => {
   const body = (status, errorCode, errorMessage) => ({
     ok: false,

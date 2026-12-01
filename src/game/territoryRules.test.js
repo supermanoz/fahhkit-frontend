@@ -96,6 +96,6 @@ describe('rules config', () => {
   it('uses the endpoint values when present', async () => {
     await initTerritoryRules(async () => ({ minEnclosedAreaSqMeters: 3000 }))
     expect(getTerritoryRules().minEnclosedAreaSqMeters).toBe(3000)
-    expect(minAreaHint()).toContain('3,000')
+    expect(minAreaHint()).toContain('0.0030 km²')
   })
 })

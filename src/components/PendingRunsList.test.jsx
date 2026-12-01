@@ -24,7 +24,6 @@ const handlers = () => ({
   onRetry: vi.fn(),
   onDelete: vi.fn(),
   onSync: vi.fn(),
-  onExport: vi.fn().mockResolvedValue('shared'),
 })
 
 describe('PendingRunsList', () => {
@@ -38,50 +37,48 @@ describe('PendingRunsList', () => {
     await userEvent.click(screen.getByTestId('pending-sync'))
     expect(h.onSync).toHaveBeenCalledTimes(1)
   })
-  it('deleting a WAITING run needs a confirm; Keep cancels', async () => {
-    const h = handlers()
-    render(<PendingRunsList runs={[rec('a', 'waiting')]} now={NOW} {...h} />)
-    await userEvent.click(screen.getByTestId('pending-delete'))
-    expect(h.onDelete).not.toHaveBeenCalled()
-    expect(screen.getByTestId('pending-confirm').textContent).toMatch(
-      /hasn.t been saved on the server/
+  it('a waiting run is one plain row: no Delete, no Export GPX', () => {
+    render(
+      <PendingRunsList runs={[rec('a', 'waiting')]} now={NOW} {...handlers()} />
     )
-    await userEvent.click(screen.getByText('Keep'))
-    expect(h.onDelete).not.toHaveBeenCalled()
-    await userEvent.click(screen.getByTestId('pending-delete'))
-    await userEvent.click(screen.getByTestId('pending-confirm-delete'))
-    expect(h.onDelete).toHaveBeenCalledWith('a')
+    expect(screen.queryByText('Delete')).toBeNull()
+    expect(screen.queryByText(/Export/)).toBeNull()
+    expect(screen.getByText('Waiting for internet')).toBeTruthy()
   })
-  it('a FAILED run: Retry, Export and Delete (no confirm)', async () => {
+  it('a failed run opens a popup with the reason; Retry and Delete live there', async () => {
     const h = handlers()
     render(
       <PendingRunsList
-        runs={[rec('f', 'failed', {}, { error: { message: 'No' } })]}
+        runs={[rec('f', 'failed', {}, { error: { message: 'Pace too fast' } })]}
         now={NOW}
         {...h}
       />
     )
-    await userEvent.click(screen.getByText('Retry'))
+    expect(screen.queryByText('Retry')).toBeNull()
+    expect(screen.queryByText('Pace too fast')).toBeNull()
+    await userEvent.click(screen.getByTestId('pending-failed-row'))
+    expect(screen.getByTestId('pending-fail-why').textContent).toBe(
+      'Pace too fast'
+    )
+    await userEvent.click(screen.getByTestId('pending-retry'))
     expect(h.onRetry).toHaveBeenCalledWith('f')
+    await userEvent.click(screen.getByTestId('pending-failed-row'))
     await userEvent.click(screen.getByTestId('pending-delete'))
     expect(h.onDelete).toHaveBeenCalledWith('f')
   })
-  it('a too-old failed run cannot be retried but can still be exported', async () => {
-    const h = handlers()
+  it('a too-old failed run can only be deleted', async () => {
     const r = rec(
       'o',
       'failed',
       {},
-      {
-        error: { message: 'Too old', errorCode: 'RUN_TOO_OLD' },
-      }
+      { error: { message: 'Too old', errorCode: 'RUN_TOO_OLD' } }
     )
-    render(<PendingRunsList runs={[r]} now={NOW} {...h} />)
-    expect(screen.queryByText('Retry')).toBeNull()
-    await userEvent.click(screen.getByTestId('pending-export'))
-    expect(h.onExport).toHaveBeenCalledWith(r)
+    render(<PendingRunsList runs={[r]} now={NOW} {...handlers()} />)
+    await userEvent.click(screen.getByTestId('pending-failed-row'))
+    expect(screen.queryByTestId('pending-retry')).toBeNull()
+    expect(screen.getByTestId('pending-delete')).toBeTruthy()
   })
-  it('an uploading run can be neither deleted nor exported', () => {
+  it('an uploading run has nothing to press', () => {
     render(
       <PendingRunsList
         runs={[rec('u', 'uploading')]}
@@ -89,15 +86,7 @@ describe('PendingRunsList', () => {
         {...handlers()}
       />
     )
-    expect(screen.queryByTestId('pending-delete')).toBeNull()
-    expect(screen.queryByTestId('pending-export')).toBeNull()
-  })
-  it('a failed export shows a message instead of failing silently', async () => {
-    const h = handlers()
-    h.onExport.mockRejectedValue(new Error('x'))
-    render(<PendingRunsList runs={[rec('a', 'waiting')]} now={NOW} {...h} />)
-    await userEvent.click(screen.getByTestId('pending-export'))
-    expect((await screen.findByRole('alert')).textContent).toMatch(/export/i)
+    expect(screen.queryByRole('button')).toBeNull()
   })
   it('shows the upload deadline when it is close (14-day limit)', () => {
     render(
@@ -107,7 +96,7 @@ describe('PendingRunsList', () => {
         {...handlers()}
       />
     )
-    expect(screen.getByTestId('pending-run-expiry').textContent).toMatch(
+    expect(screen.getByTestId('pending-run-late').textContent).toMatch(
       /Expires in 2 days/
     )
   })

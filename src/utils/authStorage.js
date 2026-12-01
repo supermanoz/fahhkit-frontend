@@ -9,7 +9,6 @@
 // runs against a session that simply hasn't loaded yet.
 import { Preferences } from '@capacitor/preferences'
 import { isNative } from './geo'
-import { isTokenUsable } from './jwtExpiry'
 
 export const TOKEN_KEY = 'fahhkit_token'
 export const USER_KEY = 'fahhkit_user'
@@ -44,10 +43,7 @@ export function mirrorRemove(key) {
 
 // Restore token/user from Preferences when localStorage has none. Pure of
 // timing concerns so it is unit-testable; the exported hydrate wraps it.
-export async function restoreFromPreferences(
-  prefs = Preferences,
-  now = Date.now()
-) {
+export async function restoreFromPreferences(prefs = Preferences) {
   const stored = lsGet(TOKEN_KEY)
   if (stored) {
     // Normal launch: keep Preferences in step with what the page has.
@@ -57,11 +53,10 @@ export async function restoreFromPreferences(
     return 'local'
   }
   const { value: token } = await prefs.get({ key: TOKEN_KEY })
-  if (!token || !isTokenUsable(token, now)) {
-    // Nothing saved, or the saved session already expired: drop it for good.
-    if (token) await prefs.remove({ key: TOKEN_KEY }).catch(() => {})
-    return 'none'
-  }
+  // Whatever was saved is restored, even a token whose clock says it expired
+  // long ago: the phone may simply have been offline (or in a drawer) and only
+  // the SERVER - a 401 after a refresh attempt - may end a session.
+  if (!token) return 'none'
   lsSet(TOKEN_KEY, token)
   const { value: user } = await prefs.get({ key: USER_KEY })
   if (user) lsSet(USER_KEY, user)

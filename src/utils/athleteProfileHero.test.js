@@ -494,7 +494,7 @@ describe('resolveAthleteProfileHero - backend heroId gap, closed via storeCatalo
 
   it.each([
     ['Nova', 'emote2'],
-    ['Phantom', 'emote10'],
+    ['Phantom', 'emote9'],
   ])(
     "%s's %s resolves for another viewer via the catalog backfill",
     (heroName, emoteName) => {

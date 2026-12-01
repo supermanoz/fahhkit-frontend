@@ -403,3 +403,19 @@
   /* 16px more than before: the title row it gave up. */
   height: clamp(160px, calc(100dvh - 384px), 520px) !important;
 }
+
+/* "N day streak" pop - shows once the backend has counted this run. */
+.run-rewards-main .run-rewards-streak {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 18px;
+  color: #ff9d2e;
+}
+.run-rewards-streak .streak-flame {
+  --sf: 0.75;
+}

@@ -8,10 +8,12 @@ import {
   AuthPasswordInput,
 } from './AuthParts'
 import { FIELD_MESSAGES, MESSAGES } from '../../utils/authErrors'
+import { openExternalChecked } from '../../utils/externalLink'
+import { getForgotPasswordUrl } from '../../utils/siteUrl'
+import ForgotLinkFallback from './ForgotLinkFallback'
 
 export default function GameSignInScreen({
   onSubmit,
-  onForgot,
   onBack,
   onEdit,
   submitting,
@@ -22,6 +24,7 @@ export default function GameSignInScreen({
   const [mobileNumber, setMobileNumber] = useState(initialMobileNumber || '')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState({})
+  const [fallbackUrl, setFallbackUrl] = useState(null)
   const firstFieldRef = useRef(null)
 
   // Focus the first field on entering this screen - part of the spec's
@@ -40,6 +43,13 @@ export default function GameSignInScreen({
       setErrors((prev) => (prev[field] ? { ...prev, [field]: null } : prev))
       onEdit?.()
     }
+  }
+
+  // Account recovery happens on the website only: open its forgot-password
+  // page in the external browser, nothing prefilled, nothing sent from here.
+  async function openForgot() {
+    const url = getForgotPasswordUrl()
+    if (!(await openExternalChecked(url))) setFallbackUrl(url)
   }
 
   function handleSubmit(e) {
@@ -109,9 +119,14 @@ export default function GameSignInScreen({
           />
         </AuthField>
 
-        <button type="button" className="game-auth-link" onClick={onForgot}>
-          Forgot password?
-        </button>
+        <div className="game-auth-forgot">
+          <button type="button" className="game-auth-link" onClick={openForgot}>
+            Forgot password?
+          </button>
+          <p className="game-auth-hint">
+            Reset your password on our website, then come back here and sign in.
+          </p>
+        </div>
 
         <div className="game-auth-actions">
           <GameButton
@@ -126,6 +141,12 @@ export default function GameSignInScreen({
           </GameButton>
         </div>
       </form>
+      {fallbackUrl && (
+        <ForgotLinkFallback
+          url={fallbackUrl}
+          onClose={() => setFallbackUrl(null)}
+        />
+      )}
     </div>
   )
 }

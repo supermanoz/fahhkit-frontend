@@ -12,23 +12,24 @@ import {
 import { getRunMode, getRunModeLabel } from '../utils/runModeLabel'
 import RunResultCard from '../components/RunResultCard'
 import {
-  CHEAT_COPY_NEUTRAL,
   isTerritoryMode,
   postRunModeOf,
   shouldShowRunRewards,
-  showsRejection,
 } from '../utils/postRun'
 import {
   IconCheck,
   IconChevronDown,
   IconClose,
   IconCrosshairs,
+  IconNavArrow,
   IconEnvelope,
   IconFlag,
   IconChevronLeft,
   IconFlagCheckered,
   IconFlagScope,
+  IconClock,
   IconHelmet,
+  IconMap,
   IconMenuOrb,
   IconBolt,
   IconPause,
@@ -51,8 +52,6 @@ import {
   OVER_SPEED_STATUS_LABEL,
   OVER_SPEED_WARNING_COPY,
   OVER_SPEED_WARNING_TITLE,
-  SERVER_REJECTED_TERRITORY_COPY,
-  SERVER_REJECTED_TITLE,
 } from '../constants/runMessages'
 import { describeGpsShortfall } from '../utils/runIssues'
 import AthleteTerritoryProfilePanel from '../components/AthleteTerritoryProfilePanel'
@@ -87,18 +86,22 @@ import { mySide, partyOf, usePvp } from '../hooks/usePvp'
 import { useClubWarWatch } from '../hooks/useClubWarWatch'
 import { ApiError, isNetworkError, resolveFileUrl } from '../api/client'
 import { createRun, getRun, getRuns, getRunScore } from '../api/runs'
-import { runErrorMessage } from '../utils/runErrors'
+import {
+  RUN_ACTION,
+  SLOW_PROCESSING_SECONDS,
+  describeRunOutcome,
+  describeUploadError,
+  uploadErrorText,
+} from '../utils/runResultMessages'
 import { LATE_TERRITORY_COPY, isLateForTerritory } from '../utils/runLate'
 import {
   fetchTerritoryRules,
   findClubLeaderboard,
-  findIndividualLeaderboard,
   findMyParcels,
   findMyTerritoryEvents,
   findParcelsNear,
   getTerritoryProfile,
   getTopClubsNational,
-  getTopIndividualsLocal,
 } from '../api/territory'
 import { findClubs, getMyClub, inviteToClub } from '../api/club'
 import {
@@ -118,7 +121,6 @@ import {
 } from '../utils/emotes'
 import EmoteGlyph from '../components/EmoteGlyph'
 import { ToastProvider, useToast } from '../game/ui/Toast'
-import ProfileAvatar from '../components/ProfileAvatar'
 import {
   LoadFailed,
   ColorShelfSkeleton,
@@ -147,7 +149,6 @@ import {
   toggleRouteVisibility,
 } from '../api/routes'
 import RoutePopup from '../components/RoutePopup'
-import RouteListRow from '../components/RouteListRow'
 import {
   DeleteRouteConfirm,
   JoinClubToShare,
@@ -175,8 +176,8 @@ import {
   toDisplayParcel,
 } from '../utils/territoryGame'
 import {
-  closureHint,
-  evaluateTrack,
+  diagnoseLoop,
+  openLoopHint,
   getTerritoryRules,
   initTerritoryRules,
   isLoopOpen,
@@ -185,10 +186,8 @@ import {
   subscribeTerritoryRules,
 } from '../game/territoryRules'
 import {
-  MIN_DISTANCE_FOR_PACE_METERS,
   MIN_VALID_RUN_DISTANCE_METERS,
   MIN_VALID_RUN_DURATION_SECONDS,
-  calculatePaceMinPerKm,
   formatDistance,
   formatDuration,
   formatPace,
@@ -214,6 +213,7 @@ import {
   getHero as getHeroManifest,
 } from '../utils/heroManifest'
 import HeroSprite from '../components/HeroSprite'
+import GuruMonk from '../components/mascot/GuruMonk'
 import HeroStage from '../components/HeroStage'
 import LevelBar from '../components/LevelBar'
 import { normalizeProgress } from '../utils/normalizeProfile'
@@ -243,8 +243,9 @@ import {
   setMyBorderOptimistic,
   syncMyBorderFromOwned,
 } from '../avatarBorders/myBorder'
+import { isDefaultBorderName } from '../avatarBorders/slug'
 import EmoteShowcase from '../components/EmoteShowcase'
-import MedalGrid from '../components/MedalGrid'
+import MyMedalShelf from '../medals/MyMedalShelf'
 import ChallengePrompt from '../components/ChallengePrompt'
 import BroadcastPrompt from '../components/BroadcastPrompt'
 import GameTour from '../components/GameTour'
@@ -270,6 +271,7 @@ import {
 import { mailData } from '../utils/mailDetails'
 import { useWelcomeBonus } from '../hooks/useWelcomeBonus'
 import { useLeaderboardPages } from '../hooks/useLeaderboardPages'
+import { useIndividualLeaderboard } from '../hooks/useIndividualLeaderboard'
 import { rangeLabel } from '../utils/leaderboardPaging'
 import WelcomeBonusModal from '../components/WelcomeBonusModal'
 import { popupBlockedBy } from '../utils/popupQueue'
@@ -284,10 +286,16 @@ import {
   visiblePlayOptions,
 } from '../utils/playOptions'
 import { SHOW_ICON_LABELS } from '../config/iconLabels'
+import { useRotateWhileRunning } from '../utils/mapRotationSetting'
+import { requestCompassPermission } from '../utils/compassHeading'
 import DailyRewardModal from '../components/DailyRewardModal'
 import QuestsPanel from '../components/QuestsPanel'
 import ShieldHub, { CoinRollup } from '../components/ShieldHub'
 import ApplyShieldPicker from '../components/ApplyShieldPicker'
+import ProfileAvatar from '../components/ProfileAvatar'
+import RouteListRow from '../components/RouteListRow'
+import NicknameCard from '../components/NicknameCard'
+import PendingRunsList from '../components/PendingRunsList'
 import { LiveShieldBadge } from '../components/ShieldBadge'
 import {
   isShieldItem,
@@ -296,9 +304,10 @@ import {
 } from '../utils/shield'
 import { DailyHudChest } from '../components/DailyChest'
 import RunRewardsModal from '../components/RunRewardsModal'
+import StreakBadge from '../components/StreakBadge'
+import { streakOf } from '../utils/streak'
 import ClubBadge from '../components/ClubBadge'
 import ClubTrophyIcon from '../components/ClubTrophyIcon'
-import NicknameCard from '../components/NicknameCard'
 import { getDisplayName, playerNameOf } from '../utils/playerName'
 import { findPlayerByNickname } from '../api/user'
 import { formatCoins, formatNumber } from '../utils/format'
@@ -362,6 +371,7 @@ import { formatArea } from '../utils/formatArea'
 import { blurActiveField } from '../utils/blurActiveField'
 import ConnectionBanner from '../components/ConnectionBanner'
 import { useIsOnline } from '../utils/connectivity'
+import { useOldestStaleAt } from '../utils/offlineCache'
 import { useRunSync } from '../hooks/useRunSync'
 import {
   enqueueRun,
@@ -379,6 +389,8 @@ import OfflineRunSavedModal from '../components/OfflineRunSavedModal'
 import IndoorRunScreen from '../components/IndoorRunScreen'
 import TrainingStartSheet from '../components/TrainingStartSheet'
 import StepsPermissionPrompt from '../components/StepsPermissionPrompt'
+import MotionAccessPrompt from '../components/MotionAccessPrompt'
+import { ensureMotionAccess } from '../utils/motionAccess'
 import { useIndoorRun } from '../hooks/useIndoorRun'
 import { TRAINING_KIND } from '../utils/trainingKind'
 import { isIndoorSummary, rememberIndoorRun } from '../utils/indoorRuns'
@@ -390,8 +402,6 @@ import {
   markAskedForSteps,
   shouldShowStepsPrePrompt,
 } from '../utils/stepsPermission'
-import PendingRunsList from '../components/PendingRunsList'
-import { exportGpxFile } from '../utils/exportGpx'
 import { OFFLINE_BLOCKED_TABS } from '../utils/offlineFeatures'
 import {
   formatLastUpdated,
@@ -493,87 +503,16 @@ const ALL_PLAY_OPTIONS = [
 // PvP is hidden unless SHOW_PVP_ENTRY (config/features.js); the rest re-centre.
 const PLAY_OPTIONS = visiblePlayOptions(ALL_PLAY_OPTIONS, SHOW_PVP_ENTRY)
 
-// Territory processing runs asynchronously on the server after POST /v1/run
-// returns (see TerritoryRunCompletionListener) — there's no endpoint to ask
-// "what happened to run X" directly, so this polls for any territory event
-// that lands after the submit timestamp and gives up after ~15s. Loop
-// geometry that never closes produces no event at all (a normal outcome,
-// not an error), so a timeout here isn't necessarily bad news.
-const RESULT_POLL_ATTEMPTS = 6
+// Run scoring happens asynchronously on the server after POST /v1/run
+// returns. The result arrives by socket push (onRunProcessed) and can always
+// be asked for (GET score-breakdown). While waiting, the popup says "Scoring
+// your run..."; after SLOW_PROCESSING_SECONDS it says the run is saved and we
+// will notify the player, and polling carries on quietly in the background
+// until the result arrives (then the result popup + a toast open by
+// themselves). All wording lives in utils/runResultMessages.js.
 const RESULT_POLL_DELAY_MS = 2500
-
-// How the server processed a run (RunScoreBreakdownResponse, pushed over the
-// socket - see useGameSocket). SUCCESS still goes through the territory-event
-// summary below; these are the "no territory, here's why" cases, which used
-// to just look like a silent timeout.
-// Built per call so every number comes from the shared rules (server values).
-function runRejectionCopy(key) {
-  const rules = getTerritoryRules()
-  const copy = {
-    CHEAT_DETECTED: {
-      title: SERVER_REJECTED_TITLE,
-      message: SERVER_REJECTED_TERRITORY_COPY,
-    },
-    NOT_ENOUGH_POINTS: {
-      title: 'GPS lost the plot 📡',
-      message: `Not enough location fixes came through to draw your loop (at least ${rules.minPoints} are needed). Keep the game open while you run and try again.`,
-    },
-    LOOP_NOT_CLOSED: {
-      title: 'So close, loop-wise 🔁',
-      message: `Your route never made it back near the start. ${closureHint(rules)} That seals the territory.`,
-    },
-    AREA_TOO_SMALL: {
-      title: 'Cozy, but tiny 🏠',
-      message: `That loop didn't enclose enough ground. ${minAreaHint(rules)} Go bigger.`,
-    },
-    INVALID_GEOMETRY_AFTER_REPAIR: {
-      title: 'That shape broke geometry 🥨',
-      message:
-        'Your route crossed itself too many times to make a valid territory. A cleaner loop will do it.',
-    },
-  }
-  return copy[key]
-}
-
-function describeRunRejection(outcome) {
-  if (
-    !outcome ||
-    outcome.outcome === 'SUCCESS' ||
-    outcome.outcome === 'SUCCESS_NO_CAPTURE'
-  ) {
-    return null
-  }
-  // No loop was ever attempted here - same as a Club War/Boss Fight run,
-  // scored on pace + base effort alone - but unlike that case, the player
-  // can ask for it (see handleRequestRollout below). Surfaced via its own
-  // flag rather than runRejectionCopy since the result toast needs to
-  // render a live Request Rollout button here, not just static copy.
-  if (outcome.outcome === 'TERRITORY_NOT_ROLLED_OUT') {
-    return {
-      title: 'Not live here yet 🚧',
-      message:
-        "Territory capture isn't rolled out in your area yet, so this run scored on pace and effort alone, same as a Club War. PvP and Club Wars work everywhere - and you can ask for your area below.",
-      isRolloutRejection: true,
-    }
-  }
-  // Uploaded 48 h+ after it ended: XP and score count, territory never does.
-  if (outcome.outcome === 'LATE_NO_TERRITORY') {
-    return {
-      title: LATE_TERRITORY_COPY.title,
-      message: LATE_TERRITORY_COPY.message,
-    }
-  }
-  const key =
-    outcome.outcome === 'CHEAT_DETECTED'
-      ? 'CHEAT_DETECTED'
-      : outcome.rejectionReason || 'LOOP_NOT_CLOSED'
-  return (
-    runRejectionCopy(key) || {
-      title: 'No territory this time',
-      message: outcome.message || 'This run did not count as territory.',
-    }
-  )
-}
+const BACKGROUND_POLL_DELAY_MS = 8000
+const BACKGROUND_POLL_MAX_MS = 15 * 60 * 1000
 
 // Shop sub-sections (tab row under the wallet). Map style used to live
 // here too - it's a Settings row now (see MapStylePicker), not tied to
@@ -602,6 +541,13 @@ const SHOP_SECTIONS = [
   { id: 'trail', label: 'Trail', Icon: IconRunning },
   { id: 'border', label: 'Avatar Borders', Icon: IconUser },
   { id: 'shield', label: 'Shield', Icon: IconShield },
+]
+
+// Me tab sub-sections (icon row, same look as the Shop's).
+const ME_SECTIONS = [
+  { id: 'profile', label: 'Profile', Icon: IconUser },
+  { id: 'routes', label: 'Routes', Icon: IconMap },
+  { id: 'history', label: 'History', Icon: IconClock },
 ]
 
 const PVP_ALERT_COPY = {
@@ -723,7 +669,13 @@ function GamePageInner() {
   // toast instead of opening (see utils/offlineFeatures.js).
   const offline = !useIsOnline()
   const needsInternet = () =>
-    toast.push('Needs internet', { type: 'info', duration: 2500 })
+    toast.push("You're offline - this needs an internet connection", {
+      type: 'info',
+      duration: 3000,
+    })
+  // When the territory / leaderboard on screen is a saved copy, not live.
+  const territoryStaleAt = useOldestStaleAt(['near', 'parcels'])
+  const leaderboardStaleAt = useOldestStaleAt(['lb_ind', 'lb_club'])
   const navigate = useNavigate()
   const { user, isAuthed, loading: userLoading, replaceUser } = useCurrentUser()
   const auth = useAuthFlow()
@@ -758,43 +710,43 @@ function GamePageInner() {
     await auth.signOut()
     window.location.reload()
   }
-  // The live "Distance" stat during a run - throttled to refresh once every
-  // 5s instead of on every render (tracker.elapsedSeconds ticks every
-  // second, which would otherwise redraw this on every tick even though
-  // the real distance only actually changes when a new GPS fix comes in).
-  // A ref (not the tracker value itself) inside the interval closure so it
-  // always reads the latest distance rather than the one captured when the
-  // interval was created. Pace/Time stay tied to tracker's real-time
-  // values - only this one display number is deliberately calmer.
-  const trackerDistanceRef = useRef(0)
-  trackerDistanceRef.current = tracker.distance
-  const [displayedDistance, setDisplayedDistance] = useState(0)
-  useEffect(() => {
-    if (tracker.status !== 'tracking') {
-      setDisplayedDistance(0)
-      return
-    }
-    setDisplayedDistance(trackerDistanceRef.current)
-    const interval = setInterval(() => {
-      setDisplayedDistance(trackerDistanceRef.current)
-    }, 5000)
-    return () => clearInterval(interval)
-  }, [tracker.status])
-  // Google Maps' own run-mode location control - the locate FAB toggles
-  // 'free' (map doesn't follow) <-> 'follow' (centers on the player, north
-  // always stays up - the map never rotates or tilts; see TerritoryMap.jsx).
-  // Defaults to 'follow' the instant any run starts tracking (Conquer, PvP,
-  // Club War or a guided route alike - see the tracker.status effect below)
-  // and back to 'free' once it stops; a manual pinch/drag drops straight to
-  // 'free' too (Google Maps' own "free look" behavior) - see handleUserPan
-  // and the locate FAB below.
+  // The run card's Distance and current Pace refresh together every 5 s from
+  // one snapshot (useRunTracker's liveDistance/livePace). Time stays live.
+  const displayedDistance =
+    tracker.status === 'tracking' ? tracker.liveDistance : 0
+  // Google Maps' own run-mode location control. Three modes:
+  //   'heading' centred on the player, turned to the way they face
+  //             (hooks/useHeading). The default when a run starts.
+  //   'free'    the map does not follow: only a manual pan / pinch lands here
+  //             and the button then reads "Recenter"
+  //   'follow'  centred on the player, north up (via the north indicator)
+  // Tapping the button only ever RECENTERS: from free it returns to the last
+  // mode, in heading it just recenters (the map style never changes), and
+  // from north-up follow it goes back to heading-up. Heading-up is only
+  // available when the feature / setting is on; otherwise it is follow.
+  const headingUpAvailable = useRotateWhileRunning()
   const [mapMode, setMapMode] = useState('free')
+  const lastFollowModeRef = useRef('heading')
   const handleUserPan = useCallback(() => setMapMode('free'), [])
   useEffect(() => {
-    setMapMode(tracker.status === 'tracking' ? 'follow' : 'free')
-  }, [tracker.status])
-  function toggleFollow() {
-    setMapMode((current) => (current === 'follow' ? 'free' : 'follow'))
+    if (mapMode !== 'free') lastFollowModeRef.current = mapMode
+  }, [mapMode])
+  useEffect(() => {
+    setMapMode(
+      tracker.status === 'tracking'
+        ? headingUpAvailable
+          ? 'heading'
+          : 'follow'
+        : 'free'
+    )
+  }, [tracker.status, headingUpAvailable])
+  function recenterMap() {
+    if (headingUpAvailable) requestCompassPermission() // iOS web: from a tap
+    setMapMode((current) => {
+      if (!headingUpAvailable) return 'follow'
+      if (current === 'free') return lastFollowModeRef.current
+      return 'heading'
+    })
   }
   const [center, setCenter] = useState(DEFAULT_CENTER)
   const [locating, setLocating] = useState(true)
@@ -1026,6 +978,8 @@ function GamePageInner() {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [tracker.status, menuOpen])
   const [menuTab, setMenuTab] = useState('me')
+  // Me tab sub-sections (same idea as the Shop's shopSection).
+  const [meSection, setMeSection] = useState('profile')
   // Run Conquest terms/privacy overlay opened from Settings ('terms'|'privacy').
   const [legalDoc, setLegalDoc] = useState(null)
   // 'main' shows RADIAL_ITEMS; 'play' swaps them for PLAY_OPTIONS.
@@ -1357,6 +1311,14 @@ function GamePageInner() {
     () => (confirmAction === 'loop' ? isLoopOpen(tracker.path) : false),
     [confirmAction, tracker.path]
   )
+  // Why it's open (never came back vs. closed-but-too-small), for the popup copy.
+  const liveSubLoop = useMemo(
+    () =>
+      confirmAction === 'loop'
+        ? (diagnoseLoop(tracker.path).subLoop ?? null)
+        : null,
+    [confirmAction, tracker.path]
+  )
   const endClickedRef = useRef(false)
   // End: a Conquer run whose loop isn't closed gets the "Loop not closed yet"
   // popup INSTEAD of "End this run?" (one popup, never two).
@@ -1404,7 +1366,7 @@ function GamePageInner() {
     setGpsErrorDismissed(false)
     setStatsOnly(true)
     setConfirmAction(null)
-    setMapMode('follow')
+    setMapMode(headingUpAvailable ? 'heading' : 'follow')
   }
 
   // The step-counter permission is asked ONLY when a run starts (or Indoor is
@@ -1429,12 +1391,44 @@ function GamePageInner() {
     next?.()
   }
 
+  // Motion access is mandatory for a run: ask first (from the tap), and while
+  // it is missing keep the run from starting and ask again.
+  const [motionPrompt, setMotionPrompt] = useState(null) // null | { denied, busy }
+  const motionNextRef = useRef(null)
+  async function requireMotionThen(next) {
+    const result = await ensureMotionAccess()
+    if (result !== 'denied') {
+      next()
+      return
+    }
+    motionNextRef.current = next
+    setMotionPrompt({ denied: true, busy: false })
+  }
+  async function retryMotionAccess() {
+    setMotionPrompt((p) => ({ ...p, busy: true }))
+    const result = await ensureMotionAccess()
+    if (result !== 'denied') {
+      const next = motionNextRef.current
+      motionNextRef.current = null
+      setMotionPrompt(null)
+      next?.()
+      return
+    }
+    setMotionPrompt({ denied: true, busy: false })
+  }
+  function cancelMotionPrompt() {
+    motionNextRef.current = null
+    setMotionPrompt(null)
+  }
+
   function beginCountdownThenStart(startFn) {
     resetForRunStart()
-    askStepsThen(() => {
-      pendingStartRef.current = startFn
-      setStartCountdown(3)
-    })
+    requireMotionThen(() =>
+      askStepsThen(() => {
+        pendingStartRef.current = startFn
+        setStartCountdown(3)
+      })
+    )
   }
 
   // Indoor Training: no countdown, no GPS - straight to the timer.
@@ -1826,25 +1820,44 @@ function GamePageInner() {
   // Mode of the run being watched (utils/postRun.js) - decides whether a
   // server outcome may show territory wording at all.
   const watchedModeRef = useRef(null)
+  const watchedLoopRef = useRef(null)
   const settledRunIdRef = useRef(null)
 
+  // Runs whose popup went "taking longer than usual": their result is
+  // announced with a toast when it finally lands.
+  const slowRunIdRef = useRef(null)
+  function announceIfSlow(runId) {
+    if (slowRunIdRef.current !== runId) return
+    slowRunIdRef.current = null
+    toast.push('Your run has been scored', { type: 'success', duration: 4500 })
+  }
+
+  // A finished (READY) server outcome -> the result popup. SUCCESS is left to
+  // the territory-event summary (area numbers); every other outcome, in every
+  // mode, gets its own plain-language result. Non-territory modes only open a
+  // popup for a cheat flag or a "scored, no territory" outcome.
   function showRunOutcome(outcome) {
-    // Only a Conquer run is judged on territory: Training / PvP / Club War
-    // never open a "loop not closed" style popup (a cheat flag still does,
-    // with copy that doesn't talk about territory).
     const mode = watchedModeRef.current
-    if (!showsRejection(mode, outcome)) return false
-    const rejection = describeRunRejection(outcome)
-    if (!rejection) return false
+    const kind = outcome?.outcome
+    if (!kind || kind === 'SUCCESS') return false
+    if (
+      !isTerritoryMode(mode) &&
+      kind !== 'CHEAT_DETECTED' &&
+      kind !== 'NON_TERRITORY_SCORED'
+    ) {
+      return false
+    }
     settledRunIdRef.current = outcome.runId
     setRunResult({
-      phase: 'rejected',
-      ...(isTerritoryMode(mode) ? rejection : CHEAT_COPY_NEUTRAL),
+      phase: 'outcome',
+      model: describeRunOutcome(outcome, {
+        mode: outcome.mode ?? mode,
+        loop: watchedLoopRef.current,
+      }),
     })
-    // Still worth checking for XP - a rejected loop (didn't close, or a
-    // rival contested it) still earns the run's effort-based distance XP;
-    // only CHEAT_DETECTED skips XP entirely, which this naturally shows as
-    // a zero diff (see refreshProfileAfterRun).
+    announceIfSlow(outcome.runId)
+    // Still worth checking for XP - a run without territory still earns its
+    // effort-based XP; only CHEAT_DETECTED skips it (a zero diff).
     refreshProfileAfterRun()
     return true
   }
@@ -2533,6 +2546,9 @@ function GamePageInner() {
   }, [playerMoving])
 
   const [xpReward, setXpReward] = useState(null)
+  // { count } when the streak went up after the run just finished - a small
+  // "N day streak" pop on the result popup.
+  const [streakUp, setStreakUp] = useState(null)
   // Post-run sequence bookkeeping: the run whose reward lookup has finished,
   // and the run whose rewards/image step the player already dismissed (so it
   // can never re-open for the same run).
@@ -2551,7 +2567,12 @@ function GamePageInner() {
   // rollout-blocking -> welcome bonus -> first-time walkthrough -> daily reward
   // (utils/popupQueue.js). None of them ever interrupts a run, the post-run
   // screens, the intro or a notice.
+  // Signed in but no nickname yet: a blocking prompt (no close) comes first.
+  const needsNickname = Boolean(
+    isAuthed && user && !user.nickname?.trim() && gameReady
+  )
   const popupBase =
+    needsNickname ||
     tracker.status === 'tracking' ||
     Boolean(tracker.pendingRun) ||
     startCountdown != null ||
@@ -2738,12 +2759,29 @@ function GamePageInner() {
   // race/war run just logged) to drive the XP reward popup. Cleared after
   // use, and on a failed submit, so it never pairs with some later run.
   const runXpBeforeRef = useRef(null)
+  // The backend bumps the streak asynchronously, so if the first read after
+  // a run hasn't moved yet, look once more ~2s later. A streak that didn't
+  // change (a second run the same day) just ends up with no pop.
+  function checkStreakUp(beforeStreak, after, runId, retry = true) {
+    const now = streakOf(after?.streakCount)
+    if (now > beforeStreak) {
+      setStreakUp({ count: now, runId })
+      return
+    }
+    if (!retry) return
+    setTimeout(async () => {
+      const again = await refreshProfile()
+      if (again) checkStreakUp(beforeStreak, again, runId, false)
+    }, STREAK_RETRY_MS)
+  }
+
   async function refreshProfileAfterRun() {
     const runId = watchedRunIdRef.current
     const before = runXpBeforeRef.current
     runXpBeforeRef.current = null
     try {
       const after = await refreshProfile()
+      if (before) checkStreakUp(before.streak, after, runId)
       if (!before || !after) return
       if (after.xp > before.xp || after.level > before.level) {
         setXpReward({
@@ -2829,6 +2867,8 @@ function GamePageInner() {
       if (now - lastForegroundSyncRef.current < FOREGROUND_SYNC_MIN_GAP_MS)
         return
       lastForegroundSyncRef.current = now
+      // Fresh streak (and everything else on the profile) after a day away.
+      refreshProfile()
       if (!mailTabOpen) refreshMail()
       recheckNotices()
     }
@@ -2859,6 +2899,24 @@ function GamePageInner() {
     loadMyRouteOverlays()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locating, isAuthed])
+
+  // Connection came back: the saved copies on screen (profile, territory,
+  // items, quests) are replaced with live ones. Queued runs are uploaded by
+  // useRunSync, which then refreshes again with each run's real result.
+  const wasOfflineRef = useRef(false)
+  useEffect(() => {
+    if (offline) {
+      wasOfflineRef.current = true
+      return
+    }
+    if (!wasOfflineRef.current || locating || !isAuthed) return
+    wasOfflineRef.current = false
+    refreshProfile()
+    refreshNearbyParcels()
+    refreshOwnedItems()
+    quests.refetch?.({ fresh: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offline, locating, isAuthed])
 
   // Background music, looped for as long as the game is open - starts the
   // instant loading finishes (gameReady), not on first user input, and
@@ -2984,34 +3042,32 @@ function GamePageInner() {
     }
   }, [tracker.status, tracker.distance])
 
-  // Leaderboard: 20 rows per page (hooks/useLeaderboardPages.js). Global is
-  // paged by the server; District / Country only have a `limit`, so they are
-  // fetched once and sliced here. Re-opens / tab / scope switches start at
-  // page 1.
-  const leaderboardSource = useMemo(() => {
-    if (leaderboardMode === 'individual') {
-      return individualScope === 'city'
+  // Clubs: 20 rows per page (hooks/useLeaderboardPages.js). World is paged by
+  // the server; Country only has a `limit`, so it is fetched once and sliced
+  // here. Individuals are one top-100 list (hooks/useIndividualLeaderboard.js).
+  const leaderboardSource = useMemo(
+    () =>
+      clubScope === 'national'
         ? {
-            key: 'individual:city',
+            key: 'club:national',
             kind: 'client',
-            fetchAll: (limit) => getTopIndividualsLocal(limit),
+            fetchAll: (limit) => getTopClubsNational(limit),
           }
         : {
-            key: 'individual:global',
+            key: 'club:global',
             kind: 'server',
-            fetchPage: findIndividualLeaderboard,
-          }
-    }
-    return clubScope === 'national'
-      ? {
-          key: 'club:national',
-          kind: 'client',
-          fetchAll: (limit) => getTopClubsNational(limit),
-        }
-      : { key: 'club:global', kind: 'server', fetchPage: findClubLeaderboard }
-  }, [leaderboardMode, individualScope, clubScope])
+            fetchPage: findClubLeaderboard,
+          },
+    [clubScope]
+  )
+  const leaderboardOpen = menuOpen && menuTab === 'leaderboard'
   const lb = useLeaderboardPages(leaderboardSource, {
-    active: menuOpen && menuTab === 'leaderboard',
+    active: leaderboardOpen && leaderboardMode === 'club',
+  })
+  const indiv = useIndividualLeaderboard({
+    active: leaderboardOpen && leaderboardMode === 'individual',
+    scope: individualScope,
+    userId: user?.id,
   })
   const leaderboardPager = {
     page: lb.page,
@@ -3024,19 +3080,29 @@ function GamePageInner() {
     onNext: lb.next,
     onRetry: lb.retry,
   }
-  // The player's own pinned row. Rank comes from the rows loaded so far (the
-  // API has no "my rank"); not in any loaded page -> unknown (a dash, never a
-  // made-up number).
-  const myPlayerRow = lb.loadedRows.find((e) => e.userId === user?.id)
+  // The player's own docked row. Rank comes from the top 100 when I'm in it,
+  // else (World only) from the cached top-1000 lookup; not found there ->
+  // "Unranked". City has no lookup: not in its top 100 -> a dash.
+  const myPlayerRow = indiv.myTopEntry || indiv.lookup.entry
   const myClubRow = profile?.clubName
     ? lb.loadedRows.find((e) => e.clubName === profile.clubName)
     : null
-  const leaderboardScopeLabel = lb.loadedRows[0]
+  const leaderboardScopeLabel =
+    leaderboardMode === 'individual' ? indiv.rows[0] : lb.loadedRows[0]
+  const myRankLoading = indiv.lookup.status === 'loading'
+  const myRankUnranked =
+    individualScope === 'global' &&
+    !myPlayerRow &&
+    !myRankLoading &&
+    !indiv.loading &&
+    !indiv.error
   const leaderboardMe =
     leaderboardMode === 'individual'
       ? user
         ? {
             rank: myPlayerRow?.rank ?? null,
+            rankLoading: myRankLoading || (indiv.loading && !myPlayerRow),
+            rankText: myRankUnranked ? 'Unranked' : undefined,
             name: playerNameOf(user),
             player: user,
             avatarSrc: resolveFileUrl(user.profilePictureUrl),
@@ -3083,8 +3149,8 @@ function GamePageInner() {
   // New page -> back to the top (the menu sheet is the scroller).
   useEffect(() => {
     menuSheetRef.current?.scrollTo?.({ top: 0 })
-  }, [lb.page, leaderboardSource.key])
-  // Mode / scope switches just change the source; the hook resets to page 1.
+  }, [lb.page, leaderboardSource.key, individualScope, leaderboardMode])
+  // Mode / scope switches just change the source; the hooks reload.
   const switchLeaderboardMode = setLeaderboardMode
   const switchIndividualScope = setIndividualScope
   const switchClubScope = setClubScope
@@ -3274,6 +3340,12 @@ function GamePageInner() {
   // so a second tap before either resolves can't open a second tab/popup.
   async function handleContinueToShop() {
     if (!buyRedirectBundle || buyRedirecting) return
+    if (offline) {
+      setBuyRedirectError(
+        "You're offline - buying coins needs an internet connection."
+      )
+      return
+    }
     setBuyRedirecting(true)
     setBuyRedirectError(null)
     try {
@@ -3563,7 +3635,7 @@ function GamePageInner() {
   }
 
   // First tap just plants the start - every tap after that snaps the new
-  // stretch to a road via OSRM (see utils/routeSnapping.js) before it's
+  // stretch to a walking path via OSRM foot (see utils/routeSnapping.js) before it's
   // added, so the saved route is a real path, not a straight line through
   // buildings.
   async function handleDrawMapClick(point) {
@@ -3577,14 +3649,11 @@ function GamePageInner() {
     const previous = routeDraftWaypoints[routeDraftWaypoints.length - 1]
     setRouteSnapBusy(true)
     try {
-      const { points, snapped, disabled } = await snapSegment(previous, point)
+      // Walking path, or a straight line when none is found / offline - the
+      // fallback is normal, not an error, so nothing is reported.
+      const { points } = await snapSegment(previous, point)
       setRouteDraftWaypoints((prev) => [...prev, point])
       setRouteDraftSegments((prev) => [...prev, points])
-      if (!snapped && !disabled) {
-        setRouteDraftError(
-          "Couldn't snap that stretch to a road — drew a straight line instead."
-        )
-      }
     } finally {
       setRouteSnapBusy(false)
     }
@@ -3737,6 +3806,14 @@ function GamePageInner() {
   // and guided route runs (see beginCountdownThenStart).
   function handleStartRun() {
     if (!requireTerritory()) return
+    // Up front, before the run: a Conquer run only claims land if it reaches
+    // the server within 48 h of ending.
+    if (offline) {
+      toast.push(`You're offline. ${LATE_TERRITORY_COPY.queuedWarning}`, {
+        type: 'info',
+        duration: 5000,
+      })
+    }
     beginCountdownThenStart(() =>
       tracker.start(null, { heroId: activeHeroId ?? null })
     )
@@ -3953,7 +4030,7 @@ function GamePageInner() {
         isMine
           ? user?.profilePictureUrl
           : parcel.ownerProfilePictureUrl ||
-              lb.loadedRows.find((e) => e.userId === parcel.ownerId)
+              indiv.rows.find((e) => e.userId === parcel.ownerId)
                 ?.profilePictureUrl ||
               cachedPicture
       ) || null
@@ -4250,6 +4327,11 @@ function GamePageInner() {
     // only the territory-capture one.
     watchedRunIdRef.current = created.id
     watchedModeRef.current = postRunModeOf(run)
+    // The client's own read of the submitted track, so a "loop not closed"
+    // result can say whether the lasso closed but was too small.
+    watchedLoopRef.current = run.points?.length
+      ? diagnoseLoop(run.points, { rules: getTerritoryRules() })
+      : null
     settledRunIdRef.current = null
     setCompletedRun({
       id: created.id,
@@ -4289,7 +4371,10 @@ function GamePageInner() {
       // ever - RunRewardsModal already renders nothing score-related in
       // that case.
       const early = runOutcomesRef.current[created.id]
-      if (early) setRunScoreBreakdown(early)
+      if (early) {
+        setRunScoreBreakdown(early)
+        showRunOutcome(early)
+      }
       // A race/war run's XP is awarded by the same async processing a
       // conquer run's territory check waits on, but there's no
       // poll/socket signal for these modes to know when it's landed - a
@@ -4303,9 +4388,8 @@ function GamePageInner() {
       // territory result that will never come.
       settledRunIdRef.current = created.id
       setRunResult({
-        phase: 'rejected',
-        title: LATE_TERRITORY_COPY.title,
-        message: LATE_TERRITORY_COPY.message,
+        phase: 'outcome',
+        model: describeRunOutcome({ outcome: 'LATE_NO_TERRITORY' }),
       })
       setTimeout(refreshProfileAfterRun, 3000)
     } else {
@@ -4390,7 +4474,11 @@ function GamePageInner() {
       return
     }
     runXpBeforeRef.current = profile
-      ? { level: profile.level, xp: profile.xp }
+      ? {
+          level: profile.level,
+          xp: profile.xp,
+          streak: streakOf(profile.streakCount),
+        }
       : null
     presentSubmittedRun(
       {
@@ -4411,6 +4499,21 @@ function GamePageInner() {
     )
   }
 
+  // A problem found on the phone before anything was sent (GPS too weak, run
+  // too short): same card as a server answer, never a dead end.
+  function localRunIssue(title, why, todo = 'Try again outdoors.') {
+    return {
+      kind: 'LOCAL_RUN_ISSUE',
+      tone: 'warning',
+      title,
+      why,
+      todo,
+      details: null,
+      actions: [RUN_ACTION.DISCARD, RUN_ACTION.OK],
+      retryable: false,
+    }
+  }
+
   async function attemptSubmit(pendingRun) {
     // Lost to the phone's GPS (not the player): say so, neutrally, with a
     // way to try again - never the "warm-up" or any fraud wording.
@@ -4419,21 +4522,27 @@ function GamePageInner() {
         ? describeGpsShortfall(pendingRun)
         : null
     if (gpsIssue) {
-      setSaveError({ title: gpsIssue.title, message: gpsIssue.message })
+      setSaveError(localRunIssue(gpsIssue.title, gpsIssue.message, ''))
       return
     }
     if (pendingRun.distance < MIN_VALID_RUN_DISTANCE_METERS) {
-      setSaveError({
-        title: "That's a warm-up, not a run 😅",
-        message: `Only ${formatMeters(pendingRun.distance)} covered — runs need at least ${MIN_VALID_RUN_DISTANCE_METERS}m to count. Shake it off and go again.`,
-      })
+      setSaveError(
+        localRunIssue(
+          "That's a warm-up, not a run",
+          `Only ${formatMeters(pendingRun.distance)} covered; ${MIN_VALID_RUN_DISTANCE_METERS} m needed.`,
+          'Go again when ready.'
+        )
+      )
       return
     }
     if (pendingRun.duration < MIN_VALID_RUN_DURATION_SECONDS) {
-      setSaveError({
-        title: "That's a warm-up, not a run 😅",
-        message: `Only ${formatDuration(pendingRun.duration)} on the clock — runs need at least ${MIN_VALID_RUN_DURATION_SECONDS}s to count. Shake it off and go again.`,
-      })
+      setSaveError(
+        localRunIssue(
+          "That's a warm-up, not a run",
+          `Only ${formatDuration(pendingRun.duration)} recorded; ${MIN_VALID_RUN_DURATION_SECONDS} s needed.`,
+          'Go again when you are ready.'
+        )
+      )
       return
     }
     const isPvpRun = Boolean(pendingRun.challengeId)
@@ -4457,9 +4566,14 @@ function GamePageInner() {
     setSaving(true)
     setSaveError(null)
     setRunScoreBreakdown(null)
+    setStreakUp(null)
     const submittedAt = new Date()
     runXpBeforeRef.current = profile
-      ? { level: profile.level, xp: profile.xp }
+      ? {
+          level: profile.level,
+          xp: profile.xp,
+          streak: streakOf(profile.streakCount),
+        }
       : null
     try {
       // clientRunId is stable per recorded run (created at run start and
@@ -4485,10 +4599,7 @@ function GamePageInner() {
             ? {
                 ...s,
                 status: 'error',
-                error:
-                  err instanceof ApiError
-                    ? err.message
-                    : 'Could not reach the server.',
+                error: uploadErrorText(err),
               }
             : s
         )
@@ -4497,13 +4608,7 @@ function GamePageInner() {
       }
       // Deliberately not clearing the pending run - it stays saved (see
       // useRunTracker) so "Retry Save" works even after closing the app.
-      setSaveError({
-        title: "Couldn't save that run",
-        message:
-          err instanceof ApiError
-            ? runErrorMessage(err)
-            : 'Could not save this run. Please try again.',
-      })
+      setSaveError(describeUploadError(err))
       setSaving(false)
     } finally {
       pvpSubmitInFlightRef.current = false
@@ -4513,45 +4618,69 @@ function GamePageInner() {
   async function pollForTerritoryResult(submittedAt, runId) {
     watchedRunIdRef.current = runId
     settledRunIdRef.current = null
+    slowRunIdRef.current = null
     setRunResult({ phase: 'processing' })
     const early = runOutcomesRef.current[runId]
     if (early) {
       setRunScoreBreakdown(early)
       if (showRunOutcome(early)) return
     }
-    for (let attempt = 0; attempt < RESULT_POLL_ATTEMPTS; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, RESULT_POLL_DELAY_MS))
-      // The socket already told us it's a no-territory run - stop polling.
-      if (settledRunIdRef.current === runId) return
+    const startedAt = Date.now()
+    const gone = () =>
+      settledRunIdRef.current === runId || watchedRunIdRef.current !== runId
+    // One look at the server. true = the result is on screen, stop.
+    async function checkOnce() {
       // The run's OWN result first (no device-vs-server clock comparison): a
-      // finished rejection or a FAILED processing settles it right away.
+      // finished outcome or a FAILED processing settles it right away.
       try {
         const score = await getRunScore(runId)
-        if (settledRunIdRef.current === runId) return
+        if (gone()) return true
         if (score?.status === 'FAILED') {
           settledRunIdRef.current = runId
           setRunResult({ phase: 'failed' })
-          return
+          announceIfSlow(runId)
+          return true
         }
         if (score?.status === 'READY' && score.breakdown) {
           setRunScoreBreakdown(score.breakdown)
-          if (showRunOutcome(score.breakdown)) return
+          if (showRunOutcome(score.breakdown)) return true
+          if (score.breakdown.outcome === 'SUCCESS') {
+            // The territory events (below) carry the area numbers; if they
+            // are not there yet the plain success result still shows.
+            if (await showTerritoryEvents()) return true
+            settledRunIdRef.current = runId
+            setRunResult({
+              phase: 'outcome',
+              model: describeRunOutcome(score.breakdown, {
+                loop: watchedLoopRef.current,
+              }),
+            })
+            announceIfSlow(runId)
+            refreshProfileAfterRun()
+            refreshNearbyParcels()
+            return true
+          }
         }
       } catch {
         // fall back to the territory-event check below
       }
+      return showTerritoryEvents()
+    }
+    async function showTerritoryEvents() {
       try {
         const page = await findMyTerritoryEvents(1, 5)
-        // A single run can produce more than one event in the same pass —
+        // A single run can produce more than one event in the same pass -
         // e.g. capturing a smaller rival parcel AND claiming the remainder
-        // of the loop as new ground — so this collects every event from
-        // this run, not just the newest one, rather than silently dropping
-        // half the result.
+        // of the loop as new ground - so this collects every event from
+        // this run, not just the newest one.
         const fresh = (page?.content || []).filter(
           (event) => new Date(event.occurredAt) >= submittedAt
         )
         if (fresh.length > 0) {
+          if (gone()) return true
+          settledRunIdRef.current = runId
           setRunResult({ phase: 'done', events: fresh })
+          announceIfSlow(runId)
           // Share image "Area captured": only when the server reported ONE
           // area for this run (areas are never summed on the client).
           const runAreas = summarizeRunEvents(fresh).areas
@@ -4562,34 +4691,34 @@ function GamePageInner() {
           }
           refreshProfileAfterRun()
           refreshNearbyParcels()
-          return
+          return true
         }
       } catch {
-        // A transient failure here shouldn't cut the wait short - just try again.
+        // A transient failure here shouldn't cut the wait short.
       }
+      return false
     }
-    if (settledRunIdRef.current === runId) return
-    // No territory event and no push: ask the server how scoring went. FAILED
-    // = processing gave up after its retries; READY = it did finish (the push
-    // was missed) and carries the outcome.
-    try {
-      const score = await getRunScore(runId)
-      if (settledRunIdRef.current === runId) return
-      if (score?.status === 'FAILED') {
-        settledRunIdRef.current = runId
-        setRunResult({ phase: 'failed' })
-        return
+    let slow = false
+    for (;;) {
+      const elapsed = Date.now() - startedAt
+      if (elapsed >= BACKGROUND_POLL_MAX_MS) break
+      if (!slow && elapsed >= SLOW_PROCESSING_SECONDS * 1000) {
+        slow = true
+        slowRunIdRef.current = runId
+        // "Taking longer than usual" - the run is saved, we will notify.
+        setRunResult((r) => (r?.phase === 'processing' ? { phase: 'slow' } : r))
       }
-      if (score?.status === 'READY' && score.breakdown) {
-        setRunScoreBreakdown(score.breakdown)
-        if (showRunOutcome(score.breakdown)) return
-      }
-    } catch {
-      // Unreachable now: fall through to the plain "still checking" state.
+      await new Promise((resolve) =>
+        setTimeout(
+          resolve,
+          slow ? BACKGROUND_POLL_DELAY_MS : RESULT_POLL_DELAY_MS
+        )
+      )
+      if (gone()) return
+      if (await checkOnce()) return
     }
-    setRunResult({ phase: 'timeout' })
-    refreshProfileAfterRun()
-    refreshNearbyParcels()
+    // Stopped asking after 15 minutes; the socket push (watched above) and the
+    // run history still show the result whenever it lands.
   }
 
   async function handlePurchase(item) {
@@ -4794,7 +4923,10 @@ function GamePageInner() {
     [storeCatalog]
   )
   const borderItems = useMemo(
-    () => storeCatalog.filter((i) => i.category === 'AVATAR_BORDER'),
+    () =>
+      storeCatalog.filter(
+        (i) => i.category === 'AVATAR_BORDER' && !isDefaultBorderName(i.name)
+      ),
     [storeCatalog]
   )
   const handleSelectBorder = useCallback((item) => {
@@ -4894,7 +5026,7 @@ function GamePageInner() {
     () =>
       pendingRun
         ? {
-            result: evaluateTrack(pendingRun.points, {
+            result: diagnoseLoop(pendingRun.points, {
               // the server derives avg pace from the submitted distance/duration
               avgPaceMinutesPerKm:
                 pendingRun.distance > 0 && pendingRun.duration
@@ -4909,30 +5041,40 @@ function GamePageInner() {
         : null,
     [pendingRun, territoryRules]
   )
+  // Server would refuse this loop for size/shape even though it closes.
+  // A lasso: the track never ends near its start but a loop on its own path
+  // closes (server: `subLoop`). Too small -> same "too small" wording as any
+  // other thin loop, with that loop's own area.
+  const draftSubLoop = draftEval?.open
+    ? (draftEval.result.subLoop ?? null)
+    : null
+  const draftSubLoopArea = draftSubLoop?.areaSqMeters ?? null
   // Area / perimeter the server will store when the loop is valid; otherwise
   // a plain estimate of the drawn shape.
   const draftArea =
+    draftSubLoopArea ??
     draftEval?.result.areaSqMeters ??
     (pendingRun ? polygonAreaSqMeters(pendingRun.points) : 0)
   const draftPerimeter =
     draftEval?.result.perimeterMeters ??
     (pendingRun ? loopPerimeterMeters(pendingRun.points) : 0)
-  // Server would refuse this loop for size/shape even though it closes.
   const draftThinReason =
-    draftEval && !draftEval.open
-      ? [
-          LoopRejection.NOT_ENOUGH_POINTS,
-          LoopRejection.AREA_TOO_SMALL,
-          LoopRejection.INVALID_GEOMETRY_AFTER_REPAIR,
-        ].includes(draftEval.result.outcome)
-        ? draftEval.result.outcome
+    draftSubLoopArea != null
+      ? LoopRejection.AREA_TOO_SMALL
+      : draftEval && !draftEval.open
+        ? [
+            LoopRejection.NOT_ENOUGH_POINTS,
+            LoopRejection.AREA_TOO_SMALL,
+            LoopRejection.INVALID_GEOMETRY_AFTER_REPAIR,
+          ].includes(draftEval.result.outcome)
+          ? draftEval.result.outcome
+          : null
         : null
-      : null
   const draftLooksThin = Boolean(draftThinReason)
   // Same rule the server applies (closure distance, or a closing sub-loop) -
   // flagged right when the run ends rather than discovered after the server
   // quietly doesn't count it as territory.
-  const draftLoopOpen = Boolean(draftEval?.open)
+  const draftLoopOpen = Boolean(draftEval?.open) && draftSubLoopArea == null
   // Territory UI for the finished-but-unsubmitted run: Conquer only.
   const pendingIsTerritory = pendingRun
     ? isTerritoryMode(postRunModeOf(pendingRun))
@@ -5433,12 +5575,11 @@ function GamePageInner() {
           heroEmoteAsset={hudEmoteAsset}
           heroEmotePaused={menuOpen || !gameReady || introPlaying}
           playerMoving={heroRunning}
-          runView={runView.mode}
           movingSlowly={runView.slow}
           isFollowing={isFollowing}
           isTracking={tracker.status === 'tracking'}
           onUserPan={handleUserPan}
-          onRequestFollow={() => setMapMode('follow')}
+          headingUp={mapMode === 'heading'}
           isLoopRun={liveRunIsConquer}
           drawActive={routeDraftMode}
           onDrawPoint={handleDrawMapClick}
@@ -5453,6 +5594,11 @@ function GamePageInner() {
           // a route is being previewed or actually run, not just while
           // drawing one.
           routeAnchorPoint={viewingRoute?.points?.[0] || null}
+          reviewRun={
+            pendingRun && pendingIsTerritory
+              ? { claimRing: draftEval?.result.ring ?? null }
+              : null
+          }
           onParcelClick={handleParcelClick}
           onMapReady={handleMapReady}
         />
@@ -5582,6 +5728,16 @@ function GamePageInner() {
         <TrainingStartSheet
           onStart={startTrainingOfKind}
           onClose={() => setTrainingSheetOpen(false)}
+        />
+      )}
+      {motionPrompt && (
+        <MotionAccessPrompt
+          denied={motionPrompt.denied}
+          busy={motionPrompt.busy}
+          native={isNative}
+          onAllow={retryMotionAccess}
+          onOpenSettings={() => openAppSettings().catch(() => {})}
+          onCancel={cancelMotionPrompt}
         />
       )}
       {stepsPromptOpen && (
@@ -5816,7 +5972,9 @@ function GamePageInner() {
           index={tour.index}
           count={tour.steps.length}
           paused={tour.paused}
-          speaker={<HeroSprite size={72} hero={activeHeroName} />}
+          speaker={
+            <GuruMonk animation="idle" height={96} className="game-tour-monk" />
+          }
           onNext={tour.next}
           onBack={tour.back}
           onSkip={tour.skip}
@@ -5831,14 +5989,17 @@ function GamePageInner() {
       <ConnectionBanner
         enabled={gameReady && !introPlaying}
         waiting={pendingCount(runSync.runs)}
+        territoryUpdatedAt={territoryStaleAt}
         onOpen={() => {
           // Tap the pill: straight to the pending-runs list in the Me tab.
           setMenuTab('me')
+          setMeSection('history')
           setMenuOpen(true)
         }}
       />
       <OfflineRunSavedModal
         run={offlineSavedRun}
+        queued={Math.max(1, pendingCount(runSync.runs))}
         onClose={() => setOfflineSavedRun(null)}
       />
       <GameModal
@@ -5861,6 +6022,14 @@ function GamePageInner() {
             Sign out anyway
           </GameButton>
         </GameActions>
+      </GameModal>
+      <GameModal
+        open={needsNickname && tracker.status !== 'tracking'}
+        tone="info"
+        title="Welcome, runner!"
+        className="nickname-modal"
+      >
+        <NicknameCard onSaved={replaceUser} />
       </GameModal>
       <AnimatePresence>
         <WelcomeBonusModal
@@ -6116,27 +6285,33 @@ function GamePageInner() {
       />
 
       {/* Google Maps' own run-mode location control, shown as soon as the
-          run starts tracking - toggles Free/Follow (see toggleFollow),
-          sitting where the menu FAB would be since that's hidden while
-          tracking anyway. North always stays up either way - the map never
-          rotates (see TerritoryMap.jsx). */}
+          run starts tracking. Reads "Heading" (arrow) while heading-up and
+          "Recenter" (crosshairs) after a manual pan; a tap only recenters
+          (see recenterMap). */}
       {tracker.status === 'tracking' && (
         <button
           type="button"
-          className="game-locate-btn"
+          className={`game-locate-btn${mapMode === 'free' ? '' : ' is-active'}`}
           aria-label={
-            mapMode === 'follow' ? 'Switch to free look' : 'Follow your run'
+            mapMode === 'free'
+              ? 'Recenter on your run'
+              : mapMode === 'heading'
+                ? 'Heading-up: tap to recenter'
+                : 'North up: tap to turn the map with you'
           }
           data-label={
             SHOW_ICON_LABELS
-              ? mapMode === 'follow'
-                ? 'Following'
-                : 'Follow'
+              ? mapMode === 'free'
+                ? 'Recenter'
+                : mapMode === 'heading'
+                  ? 'Heading'
+                  : 'North up'
               : undefined
           }
-          onClick={toggleFollow}
+          data-mode={mapMode}
+          onClick={recenterMap}
         >
-          <IconCrosshairs />
+          {mapMode === 'heading' ? <IconNavArrow /> : <IconCrosshairs />}
         </button>
       )}
 
@@ -6199,15 +6374,7 @@ function GamePageInner() {
                   </span>
                   <span className="game-stat">
                     <span className="game-stat-value">
-                      {formatPace(
-                        tracker.movingSeconds < 30 ||
-                          tracker.distance < MIN_DISTANCE_FOR_PACE_METERS
-                          ? null
-                          : calculatePaceMinPerKm(
-                              tracker.distance,
-                              tracker.movingSeconds
-                            )
-                      ).replace(' /km', '')}
+                      {formatPace(tracker.livePace).replace(' /km', '')}
                     </span>
                     <span className="game-stat-label">min/km</span>
                   </span>
@@ -6409,8 +6576,9 @@ function GamePageInner() {
             )}
             {!pendingIsTerritory ? null : draftLoopOpen ? (
               <p className="game-controls-hint game-controls-hint-warn">
-                This loop isn&apos;t closed — {closureHint(territoryRules)} Your
-                capture might not count otherwise.
+                This loop isn&apos;t closed —{' '}
+                {openLoopHint(draftSubLoop, territoryRules)} Your capture might
+                not count otherwise.
               </p>
             ) : (
               draftLooksThin && (
@@ -6519,8 +6687,9 @@ function GamePageInner() {
           {formatDuration(tracker.elapsedSeconds)}
         </p>
         <p className="game-end-run-summary">
-          Close your loop to capture territory. {closureHint(territoryRules)} If
-          you end now, no territory will be claimed.
+          Close your loop to capture territory.{' '}
+          {openLoopHint(liveSubLoop, territoryRules)} If you end now, no
+          territory will be claimed.
         </p>
         <GameActions>
           <GameButton onClick={() => setConfirmAction(null)}>
@@ -6583,35 +6752,42 @@ function GamePageInner() {
       <AnimatePresence>
         {saveError && (
           <motion.div
-            className="game-popup-layer is-bottom"
+            className="game-popup-layer"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
           >
             <motion.div
-              className="game-claim-toast glass-card"
-              initial={{ opacity: 0, y: 40, scale: 0.9 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 20, scale: 0.9 }}
+              className="run-result-motion"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
             >
-              <h3>{saveError.title}</h3>
-              <p>{saveError.message}</p>
-              <div className="game-highlight-toast-actions">
-                {pendingRun && (
-                  <GameButton
-                    onClick={() => attemptSubmit(pendingRun)}
-                    disabled={saving}
-                  >
-                    Retry Save
-                  </GameButton>
-                )}
-                <GameButton
-                  variant="neutral"
-                  onClick={() => setSaveError(null)}
-                >
-                  Dismiss
-                </GameButton>
-              </div>
+              {/* Upload / save problem: same card as a server result, with
+                  Try again (only when it can work), Discard, OK. */}
+              <RunResultCard
+                runResult={{
+                  phase: 'outcome',
+                  model: {
+                    ...saveError,
+                    actions: saveError.actions.filter(
+                      (a) =>
+                        pendingRun ||
+                        (a !== RUN_ACTION.RETRY && a !== RUN_ACTION.DISCARD)
+                    ),
+                  },
+                }}
+                run={null}
+                onClose={() => setSaveError(null)}
+                onRetry={() => {
+                  setSaveError(null)
+                  attemptSubmit(pendingRun)
+                }}
+                onDiscard={() => {
+                  setSaveError(null)
+                  discardDraft()
+                }}
+              />
             </motion.div>
           </motion.div>
         )}
@@ -6677,7 +6853,7 @@ function GamePageInner() {
                 }
                 onClose={() => {
                   setRunResult(null)
-                  if (runResult.phase === 'rejected') {
+                  if (runResult.model?.isRolloutRejection) {
                     setRolloutRequestResult(null)
                     setRolloutRequestError(null)
                   }
@@ -6725,6 +6901,7 @@ function GamePageInner() {
             run={completedRun}
             heroFallback={{ id: activeHeroId ?? null, name: activeHeroName }}
             xpReward={xpReward}
+            streakUp={streakUp}
             scoreBreakdown={runScoreBreakdown}
             onDismiss={() => {
               // Both are checked in the gate above - dismissing must
@@ -6732,6 +6909,7 @@ function GamePageInner() {
               // leave runScoreBreakdown truthy and the modal would just
               // re-show itself on the very next render.
               setXpReward(null)
+              setStreakUp(null)
               setRunScoreBreakdown(null)
               setPostRunDismissedId(completedRun.id)
             }}
@@ -7264,20 +7442,46 @@ function GamePageInner() {
                       </p>
                     )}
 
-                    {lb.error && lb.rows.length === 0 ? (
+                    {leaderboardStaleAt != null && (
+                      <p
+                        className="game-leaderboard-notice"
+                        data-testid="leaderboard-stale"
+                      >
+                        Old copy, updated{' '}
+                        {formatLastUpdated(leaderboardStaleAt)} - you&apos;re
+                        offline, so ranks may have changed.
+                      </p>
+                    )}
+                    {(leaderboardMode === 'individual' ? indiv : lb).error &&
+                    (leaderboardMode === 'individual' ? indiv : lb).rows
+                      .length === 0 ? (
                       <div className="game-menu-empty">
-                        <p>{lb.error.message}</p>
+                        <p>
+                          {
+                            (leaderboardMode === 'individual' ? indiv : lb)
+                              .error.message
+                          }
+                        </p>
                         <GameButton
                           size="sm"
                           variant="neutral"
-                          onClick={lb.retry}
+                          onClick={
+                            leaderboardMode === 'individual'
+                              ? indiv.retry
+                              : lb.retry
+                          }
                         >
                           Retry
                         </GameButton>
                       </div>
-                    ) : lb.initialLoading ? (
+                    ) : (
+                        leaderboardMode === 'individual'
+                          ? indiv.loading
+                          : lb.initialLoading
+                      ) ? (
                       <LeaderboardSkeleton />
-                    ) : lb.rows.length === 0 ? (
+                    ) : (leaderboardMode === 'individual' ? indiv : lb).rows
+                        .length === 0 ? (
                       <p className="game-menu-empty">
                         {leaderboardMode === 'individual'
                           ? individualScope === 'city'
@@ -7290,10 +7494,7 @@ function GamePageInner() {
                     ) : leaderboardMode === 'individual' ? (
                       <LeaderboardPodium
                         nameLabel="Runner"
-                        page={lb.page}
-                        pager={leaderboardPager}
-
-                        entries={lb.rows.map((entry) => ({
+                        entries={indiv.rows.map((entry) => ({
                           key: entry.userId,
                           rank: entry.rank,
                           // The row itself: the avatar reads its border from it.
@@ -7441,340 +7642,382 @@ function GamePageInner() {
                 )}
                 {meGateView || (
                   <>
-                    <div className="game-menu-hero">
-                      {showHeroTurntable ? (
-                        // Plays the equipped emote in place of the idle
-                        // turntable when one's equipped and its art actually
-                        // resolves (see equippedEmoteItem/equippedEmoteAsset
-                        // above) - same spot, same size, just a different
-                        // sprite/pace (EmoteGlyph plays through the same
-                        // shared pace as HeroSprite's idle turntable now - see
-                        // utils/spriteTiming.js). Falls
-                        // back to the idle turntable otherwise, same as before.
-                        // No stage behind the flat avatar-picture fallback below
-                        // - that's not a hero playing anything, just a profile
-                        // photo/local avatar icon.
-                        <HeroStage
-                          hero={activeHeroName}
-                          className="game-menu-hero-stage"
+                    <div className="game-menu-subtabs game-shop-tabs game-me-tabs">
+                      {ME_SECTIONS.map(({ id, label, Icon }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          className={`game-menu-subtab ${meSection === id ? 'active' : ''}`}
+                          aria-pressed={meSection === id}
+                          title={label}
+                          aria-label={label}
+                          onClick={() => setMeSection(id)}
                         >
-                          {(h) =>
-                            equippedEmoteItem && equippedEmoteAsset ? (
-                              <EmoteGlyph
-                                heroName={activeHeroName}
-                                emoteName={equippedEmoteItem.name}
-                                size={h || 260}
-                                active
-                              />
-                            ) : (
-                              <HeroSprite
-                                size={h || 260}
-                                hero={activeHeroName}
-                              />
-                            )
-                          }
-                        </HeroStage>
-                      ) : (
-                        <img
-                          loading="lazy"
-                          decoding="async"
-                          className="game-menu-hero-img"
-                          src={avatarSrc}
-                          alt=""
-                          onError={(e) => {
-                            // avatarSrc can point at a server-hosted asset
-                            // (equipped Hero / profile picture) that can fail to
-                            // load - fall back to a bundled local image that
-                            // can't 404 instead of leaving a broken-image glyph.
-                            e.currentTarget.onerror = null
-                            e.currentTarget.src =
-                              currentAvatar?.src || defaultAvatarImage
-                          }}
-                        />
-                      )}
+                          <Icon />
+                        </button>
+                      ))}
                     </div>
-                    {/* XP bar, then the profile picture, then name and stats -
+                    {meSection === 'profile' && (
+                      <>
+                        <div className="game-menu-hero">
+                          {showHeroTurntable ? (
+                            // Plays the equipped emote in place of the idle
+                            // turntable when one's equipped and its art actually
+                            // resolves (see equippedEmoteItem/equippedEmoteAsset
+                            // above) - same spot, same size, just a different
+                            // sprite/pace (EmoteGlyph plays through the same
+                            // shared pace as HeroSprite's idle turntable now - see
+                            // utils/spriteTiming.js). Falls
+                            // back to the idle turntable otherwise, same as before.
+                            // No stage behind the flat avatar-picture fallback below
+                            // - that's not a hero playing anything, just a profile
+                            // photo/local avatar icon.
+                            <HeroStage
+                              hero={activeHeroName}
+                              className="game-menu-hero-stage"
+                            >
+                              {(h) =>
+                                equippedEmoteItem && equippedEmoteAsset ? (
+                                  <EmoteGlyph
+                                    heroName={activeHeroName}
+                                    emoteName={equippedEmoteItem.name}
+                                    size={h || 260}
+                                    active
+                                  />
+                                ) : (
+                                  <HeroSprite
+                                    size={h || 260}
+                                    hero={activeHeroName}
+                                  />
+                                )
+                              }
+                            </HeroStage>
+                          ) : (
+                            <img
+                              loading="lazy"
+                              decoding="async"
+                              className="game-menu-hero-img"
+                              src={avatarSrc}
+                              alt=""
+                              onError={(e) => {
+                                // avatarSrc can point at a server-hosted asset
+                                // (equipped Hero / profile picture) that can fail to
+                                // load - fall back to a bundled local image that
+                                // can't 404 instead of leaving a broken-image glyph.
+                                e.currentTarget.onerror = null
+                                e.currentTarget.src =
+                                  currentAvatar?.src || defaultAvatarImage
+                              }}
+                            />
+                          )}
+                        </div>
+                        {/* XP bar, then the profile picture, then name and stats -
                     same order as another player's profile. */}
-                    <div className="game-level-hud">
-                      <LevelBar
-                        level={hudProgress.level}
-                        xp={hudProgress.xp}
-                        showXp
-                      />
-                    </div>
-                    <ProfileAvatar
-                      mine
-                      src={resolveFileUrl(user?.profilePictureUrl)}
-                      name={playerNameOf(user)}
-                      level={profile?.level}
-                      loading={userLoading || !profile}
-                    />
-                    {playerNameOf(user) && (
-                      <p className="game-menu-player-name">
-                        {playerNameOf(user)}
-                      </p>
+                        <div className="game-level-hud">
+                          <LevelBar
+                            level={hudProgress.level}
+                            xp={hudProgress.xp}
+                            showXp
+                          />
+                        </div>
+                        <ProfileAvatar
+                          mine
+                          src={resolveFileUrl(user?.profilePictureUrl)}
+                          name={playerNameOf(user)}
+                          level={profile?.level}
+                          loading={userLoading || !profile}
+                        />
+                        {playerNameOf(user) && (
+                          <p className="game-menu-player-name game-menu-player-name-row">
+                            <span className="game-menu-player-name-text">
+                              {playerNameOf(user)}
+                            </span>
+                            <StreakBadge
+                              count={profile?.streakCount ?? user?.streakCount}
+                            />
+                          </p>
+                        )}
+                        {user && !user.nickname?.trim() && (
+                          <NicknameCard onSaved={replaceUser} />
+                        )}
+                        {equippedPhrase && (
+                          <p className="game-menu-phrase">
+                            “{equippedPhrase.storeItem.name}”
+                          </p>
+                        )}
+                        <div className="game-menu-summary">
+                          <span className="game-menu-summary-value">
+                            <AreaText value={profile?.totalAreaSqMeters} />
+                          </span>
+                          {profile?.clubName && (
+                            <span className="game-menu-summary-label game-menu-summary-club">
+                              <ClubBadge name={profile.clubName} size={24} />
+                              {profile.clubName}
+                            </span>
+                          )}
+                        </div>
+                        <MyMedalShelf />
+                      </>
                     )}
-                    {user && !user.nickname?.trim() && (
-                      <NicknameCard onSaved={replaceUser} />
-                    )}
-                    {equippedPhrase && (
-                      <p className="game-menu-phrase">
-                        “{equippedPhrase.storeItem.name}”
-                      </p>
-                    )}
-                    <div className="game-menu-summary">
-                      <span className="game-menu-summary-value">
-                        <AreaText value={profile?.totalAreaSqMeters} />
-                      </span>
-                      {profile?.clubName && (
-                        <span className="game-menu-summary-label game-menu-summary-club">
-                          <ClubBadge name={profile.clubName} size={24} />
-                          {profile.clubName}
-                        </span>
-                      )}
-                    </div>
                     <div className="game-cards">
-                      <MedalGrid
-                        catalog={storeCatalog}
-                        ownedItems={ownedItems}
-                        seasonMedals={profile?.medals}
-                        loading={storeCatalog.length === 0 && !storeError}
-                      />
-                      <section className="game-me-section">
-                        <p className="game-menu-section-title">
-                          My Territories
-                        </p>
-                        {myTerritories.length === 0 ? (
-                          <p className="game-menu-empty">
-                            Finish a GPS run that closes a loop to see territory
-                            here.
+                      {meSection === 'profile' && (
+                        <section className="game-me-section">
+                          <p className="game-menu-section-title">
+                            My Territories
                           </p>
-                        ) : (
-                          <>
-                            <ul className="game-menu-list">
-                              {visibleMyTerritories.map((t) => (
-                                <li key={t.id}>
-                                  <button
-                                    type="button"
-                                    className="game-menu-list-row"
-                                    onClick={() => handleViewMyParcel(t)}
-                                  >
-                                    <AreaText
-                                      className="game-menu-list-area"
-                                      value={t.area}
-                                    />
-                                    <span className="game-menu-list-meta">
-                                      score {formatRunScore(t.currentScore)}
-                                    </span>
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                            {myTerritoriesTotalPages > 1 && (
-                              <div className="game-route-pager">
-                                <GameButton
-                                  variant="neutral"
-                                  size="sm"
-                                  aria-label="Show previous territories"
-                                  disabled={myTerritoriesPage <= 1}
-                                  onClick={() =>
-                                    setMyTerritoriesPage((p) => p - 1)
-                                  }
-                                >
-                                  ◀
-                                </GameButton>
-                                <span className="game-route-pager-label">
-                                  Page {myTerritoriesPage} of{' '}
-                                  {myTerritoriesTotalPages}
-                                </span>
-                                <GameButton
-                                  variant="neutral"
-                                  size="sm"
-                                  aria-label="Show more territories"
-                                  disabled={
-                                    myTerritoriesPage >= myTerritoriesTotalPages
-                                  }
-                                  onClick={() =>
-                                    setMyTerritoriesPage((p) => p + 1)
-                                  }
-                                >
-                                  ▶
-                                </GameButton>
-                              </div>
-                            )}
-                          </>
-                        )}
-                      </section>
-
-                      <section className="game-me-section">
-                        <p className="game-menu-section-title">My Routes</p>
-                        <GameButton
-                          size="sm"
-                          className="game-me-draw-route-btn"
-                          onClick={handleStartDrawRoute}
-                        >
-                          + Draw New Route
-                        </GameButton>
-                        {myRoutesError && (
-                          <p className="game-controls-hint game-controls-hint-error">
-                            {myRoutesError}
-                          </p>
-                        )}
-                        {myRoutes.length === 0 ? (
-                          <p className="game-menu-empty">
-                            Draw a route on the map to see it here.
-                          </p>
-                        ) : (
-                          <>
-                            <ul className="game-menu-list">
-                              {myRoutes.map((r) => (
-                                <RouteListRow
-                                  key={r.id}
-                                  route={r}
-                                  clubName={profile?.clubName}
-                                  opening={loadingRouteId === r.id}
-                                  shareBusy={routeVisibilityBusyId === r.id}
-                                  deleteBusy={
-                                    routeDeleteBusy &&
-                                    routeToDelete?.id === r.id
-                                  }
-                                  onOpen={() => handleViewRoute(r.id)}
-                                  onToggleShare={() =>
-                                    handleToggleRouteVisibility(r)
-                                  }
-                                  onDelete={() => handleAskDeleteRoute(r)}
-                                />
-                              ))}
-                            </ul>
-                            {myRoutesTotalPages > 1 && (
-                              <div className="game-route-pager">
-                                <GameButton
-                                  variant="neutral"
-                                  size="sm"
-                                  disabled={myRoutesPage <= 1}
-                                  onClick={() => loadMyRoutes(myRoutesPage - 1)}
-                                >
-                                  Prev
-                                </GameButton>
-                                <span className="game-route-pager-label">
-                                  Page {myRoutesPage} of {myRoutesTotalPages}
-                                </span>
-                                <GameButton
-                                  variant="neutral"
-                                  size="sm"
-                                  disabled={myRoutesPage >= myRoutesTotalPages}
-                                  onClick={() => loadMyRoutes(myRoutesPage + 1)}
-                                >
-                                  Next
-                                </GameButton>
-                              </div>
-                            )}
-                          </>
-                        )}
-                      </section>
-
-                      <PendingRunsList
-                        runs={runSync.runs}
-                        onRetry={async (id) => {
-                          await retryOutboxRun(id)
-                          runSync.flush()
-                        }}
-                        onDelete={(id) => removeOutboxRun(id)}
-                        onSync={() => runSync.flush()}
-                        onExport={exportGpxFile}
-                      />
-
-                      <section className="game-me-section" ref={myRunsListRef}>
-                        <p className="game-menu-section-title">History</p>
-                        {myRunsError ? (
-                          <div className="game-me-history-error">
-                            <p className="game-controls-hint game-controls-hint-error">
-                              {myRunsError}
+                          {myTerritories.length === 0 ? (
+                            <p className="game-menu-empty">
+                              Finish a GPS run that closes a loop to see
+                              territory here.
                             </p>
-                            <GameButton
-                              variant="neutral"
-                              size="sm"
-                              onClick={() => loadMyRunsPage(myRunsPage)}
-                            >
-                              Retry
-                            </GameButton>
-                          </div>
-                        ) : myRunsLoading && myRuns.length === 0 ? (
-                          <ul
-                            className="game-me-history-list"
-                            aria-hidden="true"
-                          >
-                            {Array.from({ length: MY_RUNS_PAGE_SIZE }).map(
-                              (_, i) => (
-                                <li
-                                  key={i}
-                                  className="game-me-history-row game-me-history-skeleton"
-                                />
-                              )
-                            )}
-                          </ul>
-                        ) : myRuns.length === 0 ? (
-                          <p className="game-menu-empty">
-                            Finish a GPS run to see its map here.
-                          </p>
-                        ) : (
-                          <>
-                            <ul
-                              className="game-me-history-list"
-                              aria-busy={myRunsLoading}
-                            >
-                              {myRuns.map((r) => (
-                                <li key={r.id}>
-                                  <button
-                                    type="button"
-                                    className="game-me-history-row"
-                                    onClick={() => handleViewRun(r.id)}
-                                    disabled={loadingRunId === r.id}
+                          ) : (
+                            <>
+                              <ul className="game-menu-list">
+                                {visibleMyTerritories.map((t) => (
+                                  <li key={t.id}>
+                                    <button
+                                      type="button"
+                                      className="game-menu-list-row"
+                                      onClick={() => handleViewMyParcel(t)}
+                                    >
+                                      <AreaText
+                                        className="game-menu-list-area"
+                                        value={t.area}
+                                      />
+                                      <span className="game-menu-list-meta">
+                                        score {formatRunScore(t.currentScore)}
+                                      </span>
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                              {myTerritoriesTotalPages > 1 && (
+                                <div className="game-route-pager">
+                                  <GameButton
+                                    variant="neutral"
+                                    size="sm"
+                                    aria-label="Show previous territories"
+                                    disabled={myTerritoriesPage <= 1}
+                                    onClick={() =>
+                                      setMyTerritoriesPage((p) => p - 1)
+                                    }
                                   >
-                                    <span className="game-me-history-area">
-                                      {formatDistance(r.distance)} ·{' '}
-                                      {formatDuration(r.duration)}
-                                    </span>
-                                    <span className="game-me-history-meta">
-                                      {loadingRunId === r.id
-                                        ? 'Loading…'
-                                        : `${isIndoorSummary(r) ? 'Indoor · ' : ''}${formatRunDate(r.startedAt)}`}
-                                    </span>
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                            {myRunsTotalPages > 1 && (
-                              <div className="game-me-history-pager">
-                                <button
-                                  type="button"
-                                  className="game-me-history-pager-btn"
-                                  aria-label="Previous page"
-                                  disabled={myRunsPage <= 1 || myRunsLoading}
-                                  onClick={() => goToMyRunsPage(myRunsPage - 1)}
+                                    ◀
+                                  </GameButton>
+                                  <span className="game-route-pager-label">
+                                    Page {myTerritoriesPage} of{' '}
+                                    {myTerritoriesTotalPages}
+                                  </span>
+                                  <GameButton
+                                    variant="neutral"
+                                    size="sm"
+                                    aria-label="Show more territories"
+                                    disabled={
+                                      myTerritoriesPage >=
+                                      myTerritoriesTotalPages
+                                    }
+                                    onClick={() =>
+                                      setMyTerritoriesPage((p) => p + 1)
+                                    }
+                                  >
+                                    ▶
+                                  </GameButton>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </section>
+                      )}
+
+                      {meSection === 'routes' && (
+                        <section className="game-me-section">
+                          <p className="game-menu-section-title">My Routes</p>
+                          <GameButton
+                            size="sm"
+                            className="game-me-draw-route-btn"
+                            onClick={handleStartDrawRoute}
+                          >
+                            + Draw New Route
+                          </GameButton>
+                          {myRoutesError && (
+                            <p className="game-controls-hint game-controls-hint-error">
+                              {myRoutesError}
+                            </p>
+                          )}
+                          {myRoutes.length === 0 ? (
+                            <p className="game-menu-empty">
+                              Draw a route on the map to see it here.
+                            </p>
+                          ) : (
+                            <>
+                              <ul className="game-menu-list">
+                                {myRoutes.map((r) => (
+                                  <RouteListRow
+                                    key={r.id}
+                                    route={r}
+                                    clubName={profile?.clubName}
+                                    opening={loadingRouteId === r.id}
+                                    shareBusy={routeVisibilityBusyId === r.id}
+                                    deleteBusy={
+                                      routeDeleteBusy &&
+                                      routeToDelete?.id === r.id
+                                    }
+                                    onOpen={() => handleViewRoute(r.id)}
+                                    onToggleShare={() =>
+                                      handleToggleRouteVisibility(r)
+                                    }
+                                    onDelete={() => handleAskDeleteRoute(r)}
+                                  />
+                                ))}
+                              </ul>
+                              {myRoutesTotalPages > 1 && (
+                                <div className="game-route-pager">
+                                  <GameButton
+                                    variant="neutral"
+                                    size="sm"
+                                    disabled={myRoutesPage <= 1}
+                                    onClick={() =>
+                                      loadMyRoutes(myRoutesPage - 1)
+                                    }
+                                  >
+                                    Prev
+                                  </GameButton>
+                                  <span className="game-route-pager-label">
+                                    Page {myRoutesPage} of {myRoutesTotalPages}
+                                  </span>
+                                  <GameButton
+                                    variant="neutral"
+                                    size="sm"
+                                    disabled={
+                                      myRoutesPage >= myRoutesTotalPages
+                                    }
+                                    onClick={() =>
+                                      loadMyRoutes(myRoutesPage + 1)
+                                    }
+                                  >
+                                    Next
+                                  </GameButton>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </section>
+                      )}
+
+                      {meSection === 'history' && (
+                        <>
+                          <PendingRunsList
+                            runs={runSync.runs}
+                            onRetry={async (id) => {
+                              await retryOutboxRun(id)
+                              runSync.flush()
+                            }}
+                            onDelete={(id) => removeOutboxRun(id)}
+                            onSync={() => runSync.flush()}
+                          />
+
+                          <section
+                            className="game-me-section"
+                            ref={myRunsListRef}
+                          >
+                            <p className="game-menu-section-title">History</p>
+                            {myRunsError ? (
+                              <div className="game-me-history-error">
+                                <p className="game-controls-hint game-controls-hint-error">
+                                  {myRunsError}
+                                </p>
+                                <GameButton
+                                  variant="neutral"
+                                  size="sm"
+                                  onClick={() => loadMyRunsPage(myRunsPage)}
                                 >
-                                  Prev
-                                </button>
-                                <span className="game-me-history-pager-label">
-                                  Page {myRunsPage} of {myRunsTotalPages}
-                                </span>
-                                <button
-                                  type="button"
-                                  className="game-me-history-pager-btn"
-                                  aria-label="Next page"
-                                  disabled={
-                                    myRunsPage >= myRunsTotalPages ||
-                                    myRunsLoading
-                                  }
-                                  onClick={() => goToMyRunsPage(myRunsPage + 1)}
-                                >
-                                  Next
-                                </button>
+                                  Retry
+                                </GameButton>
                               </div>
+                            ) : myRunsLoading && myRuns.length === 0 ? (
+                              <ul
+                                className="game-me-history-list"
+                                aria-hidden="true"
+                              >
+                                {Array.from({ length: MY_RUNS_PAGE_SIZE }).map(
+                                  (_, i) => (
+                                    <li
+                                      key={i}
+                                      className="game-me-history-row game-me-history-skeleton"
+                                    />
+                                  )
+                                )}
+                              </ul>
+                            ) : myRuns.length === 0 ? (
+                              <p className="game-menu-empty">
+                                Finish a GPS run to see its map here.
+                              </p>
+                            ) : (
+                              <>
+                                <ul
+                                  className="game-me-history-list"
+                                  aria-busy={myRunsLoading}
+                                >
+                                  {myRuns.map((r) => (
+                                    <li key={r.id}>
+                                      <button
+                                        type="button"
+                                        className="game-me-history-row"
+                                        onClick={() => handleViewRun(r.id)}
+                                        disabled={loadingRunId === r.id}
+                                      >
+                                        <span className="game-me-history-area">
+                                          {formatDistance(r.distance)} ·{' '}
+                                          {formatDuration(r.duration)}
+                                        </span>
+                                        <span className="game-me-history-meta">
+                                          {loadingRunId === r.id
+                                            ? 'Loading…'
+                                            : `${isIndoorSummary(r) ? 'Indoor · ' : ''}${formatRunDate(r.startedAt)}`}
+                                        </span>
+                                      </button>
+                                    </li>
+                                  ))}
+                                </ul>
+                                {myRunsTotalPages > 1 && (
+                                  <div className="game-me-history-pager">
+                                    <button
+                                      type="button"
+                                      className="game-me-history-pager-btn"
+                                      aria-label="Previous page"
+                                      disabled={
+                                        myRunsPage <= 1 || myRunsLoading
+                                      }
+                                      onClick={() =>
+                                        goToMyRunsPage(myRunsPage - 1)
+                                      }
+                                    >
+                                      Prev
+                                    </button>
+                                    <span className="game-me-history-pager-label">
+                                      Page {myRunsPage} of {myRunsTotalPages}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="game-me-history-pager-btn"
+                                      aria-label="Next page"
+                                      disabled={
+                                        myRunsPage >= myRunsTotalPages ||
+                                        myRunsLoading
+                                      }
+                                      onClick={() =>
+                                        goToMyRunsPage(myRunsPage + 1)
+                                      }
+                                    >
+                                      Next
+                                    </button>
+                                  </div>
+                                )}
+                              </>
                             )}
-                          </>
-                        )}
-                      </section>
+                          </section>
+                        </>
+                      )}
                     </div>
                   </>
                 )}
@@ -7789,6 +8032,8 @@ function GamePageInner() {
                 mapStyleId={mapStyleId}
                 onSelectMapStyle={handleChooseMapStyle}
                 pvp={pvp}
+                user={user}
+                onUserUpdated={replaceUser}
                 onEditProfile={() => {
                   // Website page: the system browser natively (not a game
                   // route there), the in-app route on the web.
@@ -8017,7 +8262,6 @@ function GamePageInner() {
                 <IconFlag />
               </span>
               <span className="tf-text">
-                <span className="tf-caption">Viewing territory</span>
                 <span className="tf-name">
                   {territoryFocus.name === 'Your' ? 'You' : territoryFocus.name}
                 </span>
@@ -8273,11 +8517,13 @@ function GamePageInner() {
                   <strong>Heads up — your loop&apos;s still open</strong>
                 </p>
                 <p>
-                  You finished away from where you started —{' '}
-                  {closureHint(territoryRules)} Otherwise this run might not
-                  close out as territory. It&apos;ll still be saved to your run
-                  history either way - submit now, or head back out and close
-                  the loop first.
+                  {draftSubLoop
+                    ? "Your route didn't close into a usable loop — "
+                    : 'You finished away from where you started — '}
+                  {openLoopHint(draftSubLoop, territoryRules)} Otherwise this
+                  run might not close out as territory. It&apos;ll still be
+                  saved to your run history either way - submit now, or head
+                  back out and close the loop first.
                 </p>
                 <div className="game-confirm-actions">
                   <GameButton onClick={() => setLoopWarningDismissed(true)}>
@@ -8801,6 +9047,8 @@ function GamePageInner() {
 
 // Minimum gap between foreground catch-up syncs (see syncOnForeground).
 const FOREGROUND_SYNC_MIN_GAP_MS = 20000
+// Second look at the streak after a run: the backend updates it async.
+const STREAK_RETRY_MS = 2000
 
 export default function GamePage() {
   return (

@@ -7,18 +7,17 @@ import {
 
 describe('what needs internet', () => {
   it('server-backed tabs are blocked offline', () => {
-    for (const t of ['leaderboard', 'club', 'shop', 'mail', 'race'])
+    for (const t of ['club', 'shop', 'mail', 'race'])
       expect(needsInternet(t)).toBe(true)
     expect([...OFFLINE_BLOCKED_TABS].sort()).toEqual([
       'club',
-      'leaderboard',
       'mail',
       'race',
       'shop',
     ])
   })
   it('recording and your own data stay available offline', () => {
-    for (const t of ['me', 'settings', 'training', 'conquer'])
+    for (const t of ['me', 'settings', 'training', 'conquer', 'leaderboard'])
       expect(needsInternet(t)).toBe(false)
   })
   it('only opponent modes are blocked from starting', () => {

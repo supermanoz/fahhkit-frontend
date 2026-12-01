@@ -11,6 +11,22 @@
      sits: the inset plus the original 16px margin. */
   --safe-top: env(safe-area-inset-top, 0px);
   --hud-top: calc(var(--safe-top) + 16px);
+  /* Bottom edge of the top HUD row (level badge / coin pill / chest are all
+     50px tall, see .game-hud). Floating panels that sit under the HUD anchor
+     to this, never to a magic number. */
+  --hud-row-h: 50px;
+  --hud-bottom: calc(var(--hud-top) + var(--hud-row-h));
+  /* Daily chest: sits 4px under the HUD row, 44px tall, its countdown badge
+     hangs 11px below it. --hud-clear = lowest HUD pixel on either side. */
+  --hud-chest-top: calc(var(--hud-bottom) + 4px);
+  --hud-chest-h: 44px;
+  --hud-chest-clear: calc(var(--hud-chest-top) + var(--hud-chest-h) + 12px);
+  --hud-clear: var(--hud-bottom);
+  /* Height-adaptive spacing (Shop + hero detail). Both are exactly the old
+     fixed values up to a 700px-tall viewport, then grow ~5-6% of the extra
+     height, so 360x640 / 375x667 are unchanged and tall phones fill out. */
+  --space-fluid: clamp(8px, calc(8px + (100dvh - 700px) * 0.05), 20px);
+  --space-fluid-lg: clamp(16px, calc(16px + (100dvh - 700px) * 0.06), 32px);
   /* Bottom safe area: the iOS home indicator (env()). Android's navigation
      bar is not overlaid by this app (SafeAreaPlugin.java reports only the
      top), so it is 0 there, and 0 on the web. --native-safe-bottom is just a

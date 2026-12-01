@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useIsOnline } from '../utils/connectivity'
+import { formatLastUpdated } from '../utils/profileCache'
 import {
   getStorageProblem,
   subscribeStorageProblem,
@@ -50,6 +51,7 @@ function CheckIcon() {
 export default function ConnectionBanner({
   enabled = true,
   waiting = 0,
+  territoryUpdatedAt = null,
   onOpen,
 }) {
   const online = useIsOnline()
@@ -126,7 +128,9 @@ export default function ConnectionBanner({
       </AnimatePresence>
       {isOffline && (
         <div className="conn-map-chip" data-testid="map-offline-chip">
-          Map tiles may not load offline
+          {territoryUpdatedAt != null
+            ? `Territory may be out of date - updated ${formatLastUpdated(territoryUpdatedAt)}`
+            : 'Offline - territory may be out of date'}
         </div>
       )}
     </div>

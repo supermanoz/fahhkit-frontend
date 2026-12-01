@@ -1,4 +1,4 @@
-import { HEADING_CONFIG, estimateSpeed } from './headingTracker'
+import { SPEED_CONFIG as HEADING_CONFIG, estimateSpeed } from './speedEstimate'
 
 // ONE movement state for a tracked run, read by BOTH the hero (run vs idle
 // animation) and the map (heading-up vs fixed north-up), so they can never

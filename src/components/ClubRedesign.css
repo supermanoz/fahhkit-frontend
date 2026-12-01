@@ -126,7 +126,7 @@
 }
 .club-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .club-stat {
@@ -134,7 +134,7 @@
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 8px 6px;
+  padding: 8px 8px;
   border-radius: 12px;
   background: var(--row);
   border: 2px solid var(--border-soft);
@@ -151,7 +151,8 @@
   font-family: var(--font-body);
   font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
   text-transform: uppercase;
   color: var(--text-muted-dark);
   -webkit-text-stroke-width: 0;
@@ -207,7 +208,7 @@
   background: var(--shop-accent);
   color: #fff;
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   vertical-align: middle;
   -webkit-text-stroke-width: 0;
@@ -537,4 +538,80 @@
   color: var(--text-title-dark);
   -webkit-text-stroke-width: 0;
   text-shadow: none;
+}
+
+/* --- My-club header: just the name, big, centred against the badge --------- */
+.club-page .club-banner-top {
+  align-items: center;
+}
+.game-root .club-page .club-banner-name {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.15;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.club-page .club-banner-top .club-banner-info {
+  justify-content: center;
+  flex: 1 1 auto;
+}
+
+/* Treasury number: coin + digits, same pairing as the HUD / shop prices. */
+.club-stat-value.club-stat-coin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.club-coin {
+  background: none;
+  border: 0;
+}
+
+/* --- Inputs: never clip the value, placeholder or caret --------------------- */
+.club-page .game-club-input,
+.club-page .game-auth-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 11px 14px;
+  font-size: 16px; /* >= 16px: no iOS focus zoom */
+  line-height: 1.35;
+  overflow: visible;
+  text-overflow: clip;
+}
+.club-page textarea.game-club-input {
+  line-height: 1.4;
+}
+.club-page .game-club-input::placeholder,
+.club-page .game-auth-input::placeholder {
+  opacity: 1;
+}
+
+/* Input + button rows: input takes the row; the button joins it only if it
+   fits, otherwise it drops below at full width. */
+.club-page .club-donate,
+.club-page .club-search {
+  flex-wrap: wrap;
+}
+.club-page .club-donate .game-club-input,
+.club-page .club-search .game-club-input,
+.club-page .club-invite-form .game-club-input {
+  flex: 1 1 150px;
+  width: auto;
+}
+.club-page .club-donate .club-form-btn,
+.club-page .club-search .club-form-btn {
+  flex: 1 1 auto;
+}
+.club-page .club-invite-form {
+  align-items: stretch;
+}
+.club-page .club-nearby-btn {
+  align-self: stretch;
+  margin-top: 8px;
 }

@@ -994,26 +994,11 @@ function drawMinimalRouteCard(
     padding: Math.min(boxW, boxH) * 0.08,
   }).map((p) => ({ x: p.x + boxX, y: p.y + boxTop }))
   if (projected.length < 2) return
-  const lw = width * 0.01
-  const cap = normalizeCapture(capture, projected.length)
-  if (cap)
-    drawDimRoute(ctx, projected, { color: ROUTE_NEON, lineWidth: lw * 0.75 })
-  const loop = cap ? projected.slice(cap.start, cap.end + 1) : projected
-  const trace = () => tracePath(ctx, loop)
-  ctx.save()
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-  ctx.strokeStyle = ROUTE_NEON
-  ctx.shadowColor = ROUTE_NEON
-  ctx.shadowBlur = lw * 5 * (ctx.getTransform ? ctx.getTransform().a || 1 : 1)
-  ctx.lineWidth = lw
-  trace()
-  ctx.stroke()
-  ctx.shadowBlur = 0
-  ctx.shadowColor = 'transparent'
-  trace()
-  ctx.stroke()
-  ctx.restore()
+  // Same neon tube as the other cards (bloom + glow + hot core).
+  drawNeonRoutePath(ctx, projected, {
+    lineWidth: Math.max(width * 0.01, 4),
+    capture,
+  })
 }
 
 export async function drawShareCard(

@@ -1,12 +1,13 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { IconClose, IconFlag, IconTrophy } from './GameIcons'
+import { IconClose, IconFlag } from './GameIcons'
 import { motion } from 'framer-motion'
 import HeroSprite from './HeroSprite'
 import HeroStage from './HeroStage'
 import EmoteGlyph from './EmoteGlyph'
 import ProfileAvatar from './ProfileAvatar'
 import LevelBar from './LevelBar'
+import StreakBadge from './StreakBadge'
 import ClubBadge from './ClubBadge'
 import { playerName } from '../utils/playerName'
 import { getTerritoryProfileByUserId } from '../api/territory'
@@ -21,6 +22,7 @@ import defaultAvatarImage from '../assets/avatars/blaze.png'
 import './AthleteTerritoryProfilePanel.css'
 import GameButton from './ui/GameButton'
 import TerritoryHistory from './TerritoryHistory'
+import MedalShelf from '../medals/MedalShelf'
 import { LoadFailed } from './ScreenSkeletons'
 import { canInviteToMyClub } from '../utils/clubPermissions'
 
@@ -296,8 +298,11 @@ export default function AthleteTerritoryProfilePanel({
           loading={!profile}
         />
 
-        <p className="game-menu-player-name">
-          {fullName === 'You' ? 'You' : playerName(nickname, fullName)}
+        <p className="game-menu-player-name game-menu-player-name-row">
+          <span className="game-menu-player-name-text">
+            {fullName === 'You' ? 'You' : playerName(nickname, fullName)}
+          </span>
+          <StreakBadge count={profile?.streakCount} />
         </p>
 
         {!profile ? (
@@ -345,6 +350,8 @@ export default function AthleteTerritoryProfilePanel({
                 </span>
               )}
             </div>
+
+            {!error && <MedalShelf medals={profile.showcasedMedals} />}
 
             {profile.clubName && (
               <div
@@ -439,26 +446,6 @@ export default function AthleteTerritoryProfilePanel({
                   </p>
                 )}
               </div>
-            )}
-
-            {SHOW_FLAGS_AND_MEDALS && !error && profile.medals?.length > 0 && (
-              <>
-                <p className="game-menu-section-title">
-                  <IconTrophy /> Medals
-                </p>
-                <ul className="game-menu-list">
-                  {profile.medals.map((medal) => (
-                    <li key={medal.id}>
-                      <span className="game-menu-list-area">
-                        Season {medal.seasonNumber} · #{medal.rankPosition}
-                      </span>
-                      <span className="game-menu-list-meta">
-                        {medal.medalType === 'CLUB' ? 'Club' : 'Individual'}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </>
             )}
           </>
         )}

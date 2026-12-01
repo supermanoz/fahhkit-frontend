@@ -1,0 +1,173 @@
+/* Route popup + route list rows: same light panel language as the territory
+   popup (TerritoryPopup.css) - off-white panel, ink border, chunky bottom
+   edge, dark body text. Shared pill = .ss-badge (ShieldSheet.css). */
+.game-highlight-toast.rp-card {
+  --rp-ink: var(--game-ink, #2b2a24);
+  --rp-muted: #5c5848;
+  width: min(100%, 380px);
+  box-sizing: border-box;
+  padding: 14px 14px 16px;
+  text-align: left;
+  color: var(--text-body-dark, #3a382f);
+  font-family: var(--font-body);
+  background: linear-gradient(180deg, #ffffff 0%, var(--row, #f6f5ef) 100%);
+  border: 3px solid var(--rp-ink);
+  border-radius: 22px;
+  box-shadow:
+    0 0 0 4px #4d9bff,
+    0 0 0 7px var(--rp-ink),
+    0 9px 0 7px var(--rp-ink),
+    0 20px 28px rgba(0, 0, 0, 0.4);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-bottom: 14px;
+  max-height: calc(
+    100dvh - max(16px, var(--safe-top)) -
+      max(26px, calc(env(safe-area-inset-bottom) + 18px)) - 30px
+  );
+}
+.rp-header {
+  position: relative;
+  padding-right: 52px; /* the close button */
+  min-width: 0;
+}
+.rp-title {
+  min-width: 0;
+}
+.rp-card .rp-caption {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--rp-muted);
+}
+.rp-card .rp-title h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 24px;
+  line-height: 1.1;
+  color: var(--rp-ink);
+  overflow-wrap: anywhere;
+}
+.rp-owner {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--rp-muted);
+  overflow-wrap: anywhere;
+}
+.game-highlight-toast.rp-card .rp-close {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 44px;
+  min-height: 44px;
+}
+.rp-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+  min-width: 0;
+}
+.rp-pills .ss-badge {
+  min-width: 0;
+  max-width: 100%;
+}
+.rp-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rp-pill-vis.is-club {
+  background: #d4f0c8;
+  color: #1f5a16;
+}
+.rp-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+.rp-actions .gbtn {
+  min-height: 48px;
+}
+.rp-card .rp-error {
+  margin: 10px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #a3320f;
+}
+
+/* Backdrop + phones: card anchored to the bottom, above the home indicator. */
+.game-popup-layer:has(> .rp-card) {
+  pointer-events: auto;
+  background: rgba(10, 14, 36, 0.35);
+}
+@media (max-width: 640px) {
+  .game-popup-layer:has(> .rp-card) {
+    align-items: flex-end;
+    padding-bottom: max(26px, calc(env(safe-area-inset-bottom) + 18px));
+  }
+}
+
+/* ---- Me > My Routes rows ---- */
+.game-menu-list > li.rp-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+.rp-row-view {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  cursor: pointer;
+}
+.rp-row-view:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.rp-row-name {
+  display: block;
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--text-title);
+  overflow-wrap: anywhere;
+}
+.rp-row .rp-pills {
+  margin-top: 6px;
+}
+.rp-row-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.rp-row-actions .gbtn {
+  min-width: 0;
+  width: 100%;
+  min-height: 40px;
+  padding-inline: 6px;
+}
+.rp-row-error {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #a3320f;
+}
+
+/* ---- Delete confirm + "join a club" prompt ---- */
+.rp-confirm-text {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.rp-confirm-error {
+  color: #a3320f;
+  font-weight: 700;
+}

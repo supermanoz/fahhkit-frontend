@@ -39,6 +39,33 @@ export function openExternal(url, event, { app = false } = {}) {
   })
 }
 
+// Same as openExternal but reports whether the page could be opened, so the
+// caller can show a fallback (the link + what to do) when it could not.
+// Resolves true/false, never rejects. No silent location.href retry here: an
+// in-WebView navigation would replace the game, which is worse than the
+// fallback popup.
+export async function openExternalChecked(url) {
+  if (!url || !isSafeExternalUrl(url)) return false
+  if (!isNative) {
+    try {
+      // 'noopener' makes window.open return null even on success, so open
+      // normally (null = blocked) and cut the opener link by hand.
+      const w = window.open(url, '_blank')
+      if (!w) return false
+      w.opener = null
+      return true
+    } catch {
+      return false
+    }
+  }
+  try {
+    await Browser.open({ url })
+    return true
+  } catch {
+    return false
+  }
+}
+
 // mailto: links. On the web the plain <a href="mailto:..."> already opens the
 // default mail client. In the native app the click is turned into a
 // top-level navigation to the mailto: URL, which Capacitor's bridge hands to

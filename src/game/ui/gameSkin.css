@@ -39,6 +39,7 @@
   z-index: 1400;
   display: flex;
   align-items: center;
+  align-items: safe center;
   justify-content: center;
   padding: 36px 18px 18px;
   background: rgba(10, 14, 36, 0.66);
@@ -237,7 +238,7 @@
   text-shadow: none;
   font-family: var(--font-body);
   font-weight: 800;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ink-navy-soft);

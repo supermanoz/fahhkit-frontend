@@ -1,4 +1,5 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
+import StreakBadge from './StreakBadge'
 import CoinAmount from './CoinAmount'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import { useEffect, useRef, useState } from 'react'
@@ -771,6 +772,7 @@ export default function PvpPanel({
                     <span className="pvp-rival-info">
                       <span className="pvp-rival-name pvp-display">
                         {playerNameOf(p)}
+                        <StreakBadge count={p.streakCount} size="sm" />
                       </span>
                       <span className="pvp-rival-meta">
                         <span className="pvp-level pvp-num">

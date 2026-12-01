@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { getUser } from '../api/client'
 import { USER_KEY } from '../utils/authStorage'
 import { BORDERS } from './manifest'
-import { DEFAULT_BORDER, NO_BORDER } from './slug'
+import { NO_BORDER } from './slug'
 
 // THE one small shared store for avatar borders:
 //   - users:   userId -> border slug, filled from any response that carries a
@@ -95,7 +95,7 @@ export function mockBorderFor(userId) {
   for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0
   // Slot 0 = no border, so the mock also shows plain avatars.
   const pick = h % (BORDERS.length + 1)
-  return pick === 0 ? DEFAULT_BORDER : BORDERS[pick - 1].slug
+  return pick === 0 ? NO_BORDER : BORDERS[pick - 1].slug
 }
 
 // The border known for a player id: me -> my equipped one, else the cache,

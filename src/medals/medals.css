@@ -1,0 +1,197 @@
+.medal-sprite {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+}
+.medal-sprite-layer {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+.medal-sprite-sheet {
+  background-size: 600% 400%;
+  background-position: 0 0;
+}
+.medal-sprite-icon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--gold-500, #ff7a29);
+}
+.medal-sprite-icon svg {
+  width: 70%;
+  height: 70%;
+}
+
+/* ---- shelf ---- */
+.medal-shelf {
+  width: 100%;
+  margin: 10px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.medal-shelf-row {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+.medal-shelf-item {
+  flex: 1 1 0;
+  max-width: 72px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 2px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.medal-shelf-cap {
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--ink, #2b2a24);
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+  display: flex;
+  flex-direction: column;
+}
+.medal-shelf-manage {
+  align-self: center;
+}
+
+/* ---- popup ---- */
+.medal-popup {
+  color: var(--ink, #2b2a24);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+.medal-popup-name {
+  font-weight: 900;
+  font-size: 18px;
+  margin: 4px 0 0;
+}
+.medal-popup-season {
+  font-weight: 800;
+  font-size: 13px;
+  margin: 0;
+  color: var(--ink, #2b2a24);
+  opacity: 0.7;
+}
+.medal-popup-how {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+
+/* ---- picker ---- */
+.medal-picker-count {
+  color: var(--ink, #2b2a24);
+  font-weight: 900;
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+.medal-picker-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  max-height: 46vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.medal-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 2px solid var(--border-soft, #cfcbbc);
+  background: var(--row, #f6f5ef);
+}
+.medal-picker-row.is-selected {
+  border-color: var(--green-500, #4fc85e);
+}
+.medal-picker-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.medal-picker-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.medal-picker-name {
+  font-weight: 800;
+  font-size: 14px;
+}
+.medal-picker-sub {
+  font-size: 12px;
+  color: var(--ink, #2b2a24);
+  opacity: 0.7;
+}
+.medal-picker-order {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 900;
+  background: var(--green-500, #4fc85e);
+  color: #fff;
+}
+.medal-picker-arrows {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+.medal-picker-arrows button {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 2px solid var(--panel-border, #8a8574);
+  background: var(--white, #fff);
+  font-weight: 900;
+  cursor: pointer;
+}
+.medal-picker-arrows button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.medal-picker-error {
+  color: var(--red-text, #a82218);
+  font-weight: 700;
+  font-size: 13px;
+  margin: 0 0 8px;
+}
+
+/* ---- leaderboard chip ---- */
+.lb-medal-mini {
+  display: inline-block;
+  vertical-align: -3px;
+  margin-left: 4px;
+}

@@ -44,12 +44,12 @@
   background-size: 100% 100%;
 }
 .ab-sheet {
-  /* 6 columns x 4 rows; position per frame is set by the keyframes. */
-  background-size: 600% 400%;
+  /* background-size (cols x rows) and the per-frame position come from the
+     generated per-border stylesheet (animation.js). */
   will-change: background-position;
 }
 
-/* A fixed image border (the "Default Avatar Border" / an unknown name). */
+/* A fixed image border (an unknown name with an assetUrl). */
 .ab-static {
   position: absolute;
   inset: -12%;

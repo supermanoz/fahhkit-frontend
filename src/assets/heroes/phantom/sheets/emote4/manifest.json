@@ -1,22 +1,22 @@
 {
-  "frameCount": 114,
-  "frameWidth": 254,
-  "frameHeight": 408,
+  "frameCount": 113,
+  "frameWidth": 304,
+  "frameHeight": 457,
   "sheets": [
     {
       "file": "sheet0.webp",
-      "cols": 23,
-      "rows": 5,
-      "frames": 114
+      "cols": 21,
+      "rows": 6,
+      "frames": 113
     }
   ],
   "poster": "poster.webp",
   "trim": {
     "x": 11,
     "y": 11,
-    "w": 232,
-    "h": 386
+    "w": 282,
+    "h": 436
   },
-  "sheetFrameWidth": 177,
-  "sheetFrameHeight": 295
+  "sheetFrameWidth": 193,
+  "sheetFrameHeight": 298
 }

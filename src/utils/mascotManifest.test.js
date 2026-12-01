@@ -52,17 +52,19 @@ describe('guru monk assets', () => {
         expect(seg.frameMs).toBeUndefined() // pace comes from `fps` only
       }
     })
-    it(`${name}: 24 fps (frameMs 41.67) like the hero sheets, frames = source x subdiv`, () => {
+    it(`${name}: pace comes from fps, frames = source x subdiv`, () => {
+      if (name === 'fly') {
+        // hand-made 48-frame meditate sheet, played as is at 16fps
+        expect(a.fps).toBe(16)
+        expect(a.subdiv).toBe(1)
+        expect(a.frames).toBe(48)
+        return
+      }
+      // idle sheets: 24 fps like the hero sheets, loops get subdiv-1
+      // in-betweens after every source frame (incl. the wrap to frame 0)
       expect(a.fps).toBe(24)
-      expect(1000 / a.fps).toBeCloseTo(41.667, 2)
       expect(a.subdiv).toBe(4)
-      // loops get subdiv-1 in-betweens after every source frame (incl. the
-      // wrap to frame 0); the one-shot fly stops on its last source frame
-      const expected =
-        name === 'fly'
-          ? (a.sourceFrames - 1) * a.subdiv + 1
-          : a.sourceFrames * a.subdiv
-      expect(a.frames).toBe(expected)
+      expect(a.frames).toBe(a.sourceFrames * a.subdiv)
     })
   }
   it('keeps the unbundled originals in assets-src/', () => {
@@ -84,31 +86,28 @@ describe('mascot timelines', () => {
   const fly = manifest.animations.fly.timeline
   const FPS = manifest.animations.fly.fps
   const STEP = 1000 / FPS
+  const IDLE_STEP = 1000 / 24
   const at = (ms, leave = null) => timelineFrame(fly, FPS, ms, leave)
 
-  it('fly: intro 0-47 once, hover 48-76 ping-pong, outro 80-92 once', () => {
-    expect(fly.intro).toEqual({ from: 0, to: 47 })
-    expect(fly.hover).toEqual({ from: 48, to: 76, pingPong: true })
-    expect(fly.outro).toEqual({ from: 80, to: 92 })
-    // every source pose (k*4) is where the old frame k was
-    expect(manifest.animations.fly.subdiv * 12).toBe(48)
-    // intro plays EVERY frame in order, 48 frames = 2s at 24fps
-    const intro = Array.from({ length: 48 }, (_, i) => at(i * STEP))
-    expect(intro).toEqual(Array.from({ length: 48 }, (_, i) => i))
-    expect(at(48 * STEP)).toBe(48) // first hover frame, no jump
-    // hover: 48..76..48 ping-pong, no repeated end frames, then repeats
-    const hover = Array.from({ length: 57 }, (_, i) => at((48 + i) * STEP))
-    const up = Array.from({ length: 29 }, (_, i) => 48 + i)
-    const down = Array.from({ length: 27 }, (_, i) => 75 - i)
-    expect(hover.slice(0, 56)).toEqual([...up, ...down])
-    expect(hover[56]).toBe(48) // wraps with no jump
-    expect(at(1e7)).toBeGreaterThanOrEqual(48)
-    expect(at(1e7)).toBeLessThanOrEqual(76)
-    expect(at(1e7, 0)).toBe(80)
-    expect(at(1e7, 1e6)).toBe(92) // outro holds its last frame
+  it('fly: intro 0-31 once, hover 32-37 ping-pong, outro 38-47 once', () => {
+    expect(fly.intro).toEqual({ from: 0, to: 31 })
+    expect(fly.hover).toEqual({ from: 32, to: 37, pingPong: true })
+    expect(fly.outro).toEqual({ from: 38, to: 47 })
+    // intro plays EVERY frame in order
+    const intro = Array.from({ length: 32 }, (_, i) => at(i * STEP))
+    expect(intro).toEqual(Array.from({ length: 32 }, (_, i) => i))
+    expect(at(32 * STEP)).toBe(32) // first hover frame, no jump
+    // hover: 32..37..32 ping-pong, no repeated end frames, then repeats
+    const hover = Array.from({ length: 11 }, (_, i) => at((32 + i) * STEP))
+    expect(hover.slice(0, 10)).toEqual([32, 33, 34, 35, 36, 37, 36, 35, 34, 33])
+    expect(hover[10]).toBe(32) // wraps with no jump
+    expect(at(1e7)).toBeGreaterThanOrEqual(32)
+    expect(at(1e7)).toBeLessThanOrEqual(37)
+    expect(at(1e7, 0)).toBe(38)
+    expect(at(1e7, 1e6)).toBe(47) // outro holds its last frame
   })
 
-  it('60Hz rAF timestamps: every frame shown in order, held 2 or 3 vsyncs, 24 changes/s', () => {
+  it('60Hz rAF timestamps: every frame shown in order, held 3 or 4 vsyncs, 16 changes/s', () => {
     const vsync = 1000 / 60
     const shown = []
     for (let i = 0; i < 120; i++) shown.push(at(i * vsync)) // 2s of intro
@@ -126,9 +125,9 @@ describe('mascot timelines', () => {
         run = 1
       }
     }
-    for (const h of holds) expect([2, 3]).toContain(h)
+    for (const h of holds) expect([3, 4]).toContain(h)
     const changes = shown.filter((f, i) => i && f !== shown[i - 1]).length
-    expect(changes).toBeGreaterThanOrEqual(47) // 48 frames in 2s
+    expect(changes).toBeGreaterThanOrEqual(31) // 32 frames in 2s
   })
 
   it('120Hz: still every frame, never doubled, same frame at the same time', () => {
@@ -139,12 +138,12 @@ describe('mascot timelines', () => {
       expect([0, 1]).toContain(f - prev)
       prev = f
     }
-    expect(at(1000)).toBe(24)
+    expect(at(1000)).toBe(16)
   })
 
   it('idle loops over every frame at 24fps', () => {
     const n = manifest.animations.idle.frames
-    expect(segmentFrame({ from: 0, to: n - 1 }, 24, n * STEP)).toBe(0)
-    expect(segmentFrame({ from: 0, to: n - 1 }, 24, STEP)).toBe(1)
+    expect(segmentFrame({ from: 0, to: n - 1 }, 24, n * IDLE_STEP)).toBe(0)
+    expect(segmentFrame({ from: 0, to: n - 1 }, 24, IDLE_STEP)).toBe(1)
   })
 })

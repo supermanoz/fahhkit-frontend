@@ -86,3 +86,18 @@ describe('runOutbox', () => {
     expect(pendingCount(await listOutbox('u1'))).toBe(1)
   })
 })
+
+describe('send order', () => {
+  it('lists by when the run ENDED, not when it was queued', async () => {
+    const mk = (id, createdAt, endedAt) => ({
+      ...rec(id, createdAt),
+      summary: { endedAt },
+    })
+    await enqueueRun(mk('later-run-queued-first', 1, '2026-03-02T10:00:00Z'))
+    await enqueueRun(mk('earlier-run-queued-last', 2, '2026-03-01T10:00:00Z'))
+    expect((await listOutbox('u1')).map((r) => r.clientRunId)).toEqual([
+      'earlier-run-queued-last',
+      'later-run-queued-first',
+    ])
+  })
+})

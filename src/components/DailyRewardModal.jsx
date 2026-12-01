@@ -14,6 +14,8 @@ import {
 } from '../utils/dailyRewardState'
 import './DailyRewardModal.css'
 import GameButton from './ui/GameButton'
+import TabSwitcher from './ui/TabSwitcher'
+import { StreakFlame } from './StreakBadge'
 
 const FLY_COINS = 8
 const FLY_START_MS = 700 // tile flip/burst first, then the coins leave
@@ -121,6 +123,12 @@ export default function DailyRewardModal({
   onRetry,
   onSkipAnim,
   onAnimDone,
+  // The sheet has two tabs when `questsTab` is given: "Daily Reward" (this
+  // file's original content, unchanged) and "Quests" (the node passed in).
+  tab = 'daily',
+  onTabChange,
+  questsTab = null,
+  questsBadge = null,
 }) {
   const reduced = useReducedMotion()
   const { status, phase, result, error, skew, anim } = state
@@ -254,6 +262,12 @@ export default function DailyRewardModal({
   const ready = Boolean(status)
   const loading = !ready && phase !== 'error'
   const canClaim = ready && status.claimable && !claimed
+  const hasTabs = Boolean(questsTab)
+  const isDaily = !hasTabs || tab !== 'quests'
+  const tabs = [
+    { id: 'daily', label: 'Daily Reward' },
+    { id: 'quests', label: 'Quests', badge: questsBadge },
+  ]
 
   return (
     <AnimatePresence>
@@ -289,7 +303,9 @@ export default function DailyRewardModal({
             }}
           >
             <div className="dr-banner">
-              <span className="dr-banner-text">Daily Reward</span>
+              <span className="dr-banner-text">
+                {isDaily ? 'Daily Reward' : 'Daily Quests'}
+              </span>
             </div>
             <button
               type="button"
@@ -300,208 +316,251 @@ export default function DailyRewardModal({
               <IconClose />
             </button>
 
-            <div className="dr-head">
-              <span className="dr-streak" data-testid="daily-streak">
-                <span className="dr-flame" aria-hidden="true">
-                  <i className="dr-flame-a" />
-                  <i className="dr-flame-b" />
-                </span>
-                {ready ? `${status.streak}-day streak` : 'Daily streak'}
-              </span>
-              <div className="dr-pills">
-                {granted?.xp > 0 && (
-                  <span className="dr-pill dr-pill-xp" data-testid="daily-xp">
-                    +{xpShown} XP
-                  </span>
-                )}
-                <span
-                  ref={pillRef}
-                  className="dr-pill"
-                  data-testid="daily-balance"
-                  aria-label={`${shown} Fahhcoin`}
-                >
-                  <motion.span
-                    key={bump}
-                    className="dr-pill-in"
-                    initial={bump && !reduced ? { scale: 1.25 } : false}
-                    animate={{ scale: 1 }}
-                    transition={{ type: 'spring', damping: 8, stiffness: 400 }}
-                  >
-                    {formatCoins(shown)}
-                    <span className="game-coin" aria-hidden="true" />
-                  </motion.span>
-                </span>
-              </div>
-            </div>
-
-            {loading && (
-              <div className="dr-state" role="status">
-                Loading your reward…
-              </div>
-            )}
-            {phase === 'error' && !ready && (
-              <div className="dr-state dr-error" role="alert">
-                <p>{error || 'Could not load your daily reward.'}</p>
-                <GameButton variant="neutral" size="sm" onClick={onRetry}>
-                  Try again
-                </GameButton>
-              </div>
-            )}
-
-            {ready && (
-              <div className="dr-grid">
-                {rewards.slice(0, 6).map((r, i) => (
-                  <Tile
-                    key={r.day}
-                    reward={r}
-                    index={i}
-                    state={tileState(status, r.day)}
-                    flipped={claimed && r.day === today}
-                    reduced={reduced}
-                  />
-                ))}
-                {rewards[6] && (
-                  <Tile
-                    reward={rewards[6]}
-                    index={6}
-                    state={tileState(status, 7)}
-                    flipped={claimed && today === 7}
-                    reduced={reduced}
-                  />
-                )}
-              </div>
-            )}
-
-            {/* coins flying tile -> balance pill */}
-            {fly && playing && !reduced && (
-              <div className="dr-fly" aria-hidden="true">
-                {Array.from({
-                  length: Math.min(FLY_COINS, granted.coins || 1),
-                }).map((_, i) => {
-                  const { from, to } = fly
-                  const mx = (from.x + to.x) / 2 + (i % 2 ? 40 : -40)
-                  const my = Math.min(from.y, to.y) - 60
-                  return (
-                    <motion.span
-                      key={i}
-                      className="game-coin dr-fly-coin"
-                      initial={{ x: from.x, y: from.y, opacity: 0, scale: 0.4 }}
-                      animate={{
-                        x: [from.x, mx, to.x],
-                        y: [from.y, my, to.y],
-                        opacity: [0, 1, 1, 0],
-                        scale: [0.4, 1.2, 0.8],
-                      }}
-                      transition={{
-                        delay: FLY_START_MS / 1000 + (i * FLY_STEP_MS) / 1000,
-                        duration: FLY_TRAVEL_MS / 1000,
-                        times: [0, 0.45, 1],
-                        ease: 'easeInOut',
-                      }}
-                    />
-                  )
-                })}
-                {granted.coins > 0 && (
-                  <motion.span
-                    className="dr-float"
-                    initial={{ opacity: 0, x: fly.to.x, y: fly.to.y + 16 }}
-                    animate={{
-                      opacity: [0, 1, 1, 0],
-                      y: [fly.to.y + 16, fly.to.y + 40, fly.to.y + 70],
-                    }}
-                    transition={{
-                      delay: (FLY_START_MS + FLY_TRAVEL_MS) / 1000,
-                      duration: 1.1,
-                    }}
-                  >
-                    +{formatCoins(granted.coins)}
-                  </motion.span>
-                )}
-              </div>
-            )}
-
-            {granted?.item && (
-              <motion.div
-                className="dr-reveal"
-                data-testid="daily-item-reveal"
-                initial={
-                  reduced ? false : { scale: 0.4, opacity: 0, rotate: -6 }
-                }
-                animate={{ scale: 1, opacity: 1, rotate: 0 }}
-                transition={{
-                  delay: reduced ? 0 : 1.6,
-                  type: 'spring',
-                  damping: 10,
-                  stiffness: 260,
+            {hasTabs && (
+              <TabSwitcher
+                tabs={tabs}
+                value={isDaily ? 'daily' : 'quests'}
+                onChange={(id) => {
+                  if (playing) onSkipAnim?.() // leaving mid-celebration skips it
+                  onTabChange?.(id)
                 }}
-              >
-                <ItemArt item={granted.item} className="dr-reveal-art" />
-                <span>
-                  <small>New item unlocked</small>
-                  <strong>{granted.item.name}</strong>
-                </span>
-              </motion.div>
-            )}
-            {granted && !granted.item && (
-              <motion.div
-                className="dr-got"
-                data-testid="daily-granted"
-                initial={reduced ? false : { opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: reduced ? 0 : 0.5 }}
-              >
-                You got <RewardBits reward={granted} />
-              </motion.div>
-            )}
-            {granted?.item && (
-              <span className="dr-sr" data-testid="daily-granted">
-                You got {granted.item.name}
-              </span>
+                ariaLabel="Rewards"
+                idPrefix="dr"
+                className="dr-tabs"
+              />
             )}
 
-            {ready && error && !claimed && (
-              <p
-                className="dr-inline-error"
-                role="alert"
-                data-testid="daily-error"
+            {!isDaily && (
+              <div
+                role="tabpanel"
+                id="dr-panel-quests"
+                aria-labelledby="dr-tab-quests"
               >
-                {error}
-              </p>
-            )}
-
-            {canClaim && (
-              <GameButton
-                size="lg"
-                fullWidth
-                className="dr-claim"
-                loading={claiming}
-                onClick={onClaim}
-              >
-                {error ? 'Try again' : 'Claim'}
-              </GameButton>
-            )}
-            {ready && !canClaim && !claimed && (
-              <GameButton
-                size="lg"
-                fullWidth
-                className="dr-claim"
-                disabled
-                data-testid="daily-claim-disabled"
-              >
-                Claim
-              </GameButton>
-            )}
-            {ready && !canClaim && (
-              <div className="dr-wait" data-testid="daily-wait">
-                <span className="dr-wait-label">Come back in 24h</span>
-                {waitUntil && (
-                  <span className="dr-timer" data-testid="daily-countdown">
-                    {formatCountdown(remaining)}
-                  </span>
-                )}
+                {questsTab}
               </div>
             )}
-            {playing && <p className="dr-skip">Tap to skip</p>}
+
+            {isDaily && (
+              <div
+                className="dr-tabpanel"
+                role={hasTabs ? 'tabpanel' : undefined}
+                id={hasTabs ? 'dr-panel-daily' : undefined}
+                aria-labelledby={hasTabs ? 'dr-tab-daily' : undefined}
+              >
+                <div className="dr-head">
+                  <span className="dr-streak" data-testid="daily-streak">
+                    <StreakFlame />
+                    {ready ? `${status.streak}-day streak` : 'Daily streak'}
+                  </span>
+                  <div className="dr-pills">
+                    {granted?.xp > 0 && (
+                      <span
+                        className="dr-pill dr-pill-xp"
+                        data-testid="daily-xp"
+                      >
+                        +{xpShown} XP
+                      </span>
+                    )}
+                    <span
+                      ref={pillRef}
+                      className="dr-pill"
+                      data-testid="daily-balance"
+                      aria-label={`${shown} Fahhcoin`}
+                    >
+                      <motion.span
+                        key={bump}
+                        className="dr-pill-in"
+                        initial={bump && !reduced ? { scale: 1.25 } : false}
+                        animate={{ scale: 1 }}
+                        transition={{
+                          type: 'spring',
+                          damping: 8,
+                          stiffness: 400,
+                        }}
+                      >
+                        {formatCoins(shown)}
+                        <span className="game-coin" aria-hidden="true" />
+                      </motion.span>
+                    </span>
+                  </div>
+                </div>
+
+                {loading && (
+                  <div className="dr-state" role="status">
+                    Loading your reward…
+                  </div>
+                )}
+                {phase === 'error' && !ready && (
+                  <div className="dr-state dr-error" role="alert">
+                    <p>{error || 'Could not load your daily reward.'}</p>
+                    <GameButton variant="neutral" size="sm" onClick={onRetry}>
+                      Try again
+                    </GameButton>
+                  </div>
+                )}
+
+                {ready && (
+                  <div className="dr-grid">
+                    {rewards.slice(0, 6).map((r, i) => (
+                      <Tile
+                        key={r.day}
+                        reward={r}
+                        index={i}
+                        state={tileState(status, r.day)}
+                        flipped={claimed && r.day === today}
+                        reduced={reduced}
+                      />
+                    ))}
+                    {rewards[6] && (
+                      <Tile
+                        reward={rewards[6]}
+                        index={6}
+                        state={tileState(status, 7)}
+                        flipped={claimed && today === 7}
+                        reduced={reduced}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {/* coins flying tile -> balance pill */}
+                {fly && playing && !reduced && (
+                  <div className="dr-fly" aria-hidden="true">
+                    {Array.from({
+                      length: Math.min(FLY_COINS, granted.coins || 1),
+                    }).map((_, i) => {
+                      const { from, to } = fly
+                      const mx = (from.x + to.x) / 2 + (i % 2 ? 40 : -40)
+                      const my = Math.min(from.y, to.y) - 60
+                      return (
+                        <motion.span
+                          key={i}
+                          className="game-coin dr-fly-coin"
+                          initial={{
+                            x: from.x,
+                            y: from.y,
+                            opacity: 0,
+                            scale: 0.4,
+                          }}
+                          animate={{
+                            x: [from.x, mx, to.x],
+                            y: [from.y, my, to.y],
+                            opacity: [0, 1, 1, 0],
+                            scale: [0.4, 1.2, 0.8],
+                          }}
+                          transition={{
+                            delay:
+                              FLY_START_MS / 1000 + (i * FLY_STEP_MS) / 1000,
+                            duration: FLY_TRAVEL_MS / 1000,
+                            times: [0, 0.45, 1],
+                            ease: 'easeInOut',
+                          }}
+                        />
+                      )
+                    })}
+                    {granted.coins > 0 && (
+                      <motion.span
+                        className="dr-float"
+                        initial={{ opacity: 0, x: fly.to.x, y: fly.to.y + 16 }}
+                        animate={{
+                          opacity: [0, 1, 1, 0],
+                          y: [fly.to.y + 16, fly.to.y + 40, fly.to.y + 70],
+                        }}
+                        transition={{
+                          delay: (FLY_START_MS + FLY_TRAVEL_MS) / 1000,
+                          duration: 1.1,
+                        }}
+                      >
+                        +{formatCoins(granted.coins)}
+                      </motion.span>
+                    )}
+                  </div>
+                )}
+
+                {granted?.item && (
+                  <motion.div
+                    className="dr-reveal"
+                    data-testid="daily-item-reveal"
+                    initial={
+                      reduced ? false : { scale: 0.4, opacity: 0, rotate: -6 }
+                    }
+                    animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                    transition={{
+                      delay: reduced ? 0 : 1.6,
+                      type: 'spring',
+                      damping: 10,
+                      stiffness: 260,
+                    }}
+                  >
+                    <ItemArt item={granted.item} className="dr-reveal-art" />
+                    <span>
+                      <small>New item unlocked</small>
+                      <strong>{granted.item.name}</strong>
+                    </span>
+                  </motion.div>
+                )}
+                {granted && !granted.item && (
+                  <motion.div
+                    className="dr-got"
+                    data-testid="daily-granted"
+                    initial={reduced ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: reduced ? 0 : 0.5 }}
+                  >
+                    You got <RewardBits reward={granted} />
+                  </motion.div>
+                )}
+                {granted?.item && (
+                  <span className="dr-sr" data-testid="daily-granted">
+                    You got {granted.item.name}
+                  </span>
+                )}
+
+                {ready && error && !claimed && (
+                  <p
+                    className="dr-inline-error"
+                    role="alert"
+                    data-testid="daily-error"
+                  >
+                    {error}
+                  </p>
+                )}
+
+                {canClaim && (
+                  <GameButton
+                    size="lg"
+                    fullWidth
+                    className="dr-claim"
+                    loading={claiming}
+                    onClick={onClaim}
+                  >
+                    {error ? 'Try again' : 'Claim'}
+                  </GameButton>
+                )}
+                {ready && !canClaim && !claimed && (
+                  <GameButton
+                    size="lg"
+                    fullWidth
+                    className="dr-claim"
+                    disabled
+                    data-testid="daily-claim-disabled"
+                  >
+                    Claim
+                  </GameButton>
+                )}
+                {ready && !canClaim && (
+                  <div className="dr-wait" data-testid="daily-wait">
+                    <span className="dr-wait-label">Come back in 24h</span>
+                    {waitUntil && (
+                      <span className="dr-timer" data-testid="daily-countdown">
+                        {formatCountdown(remaining)}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {playing && <p className="dr-skip">Tap to skip</p>}
+              </div>
+            )}
           </motion.div>
         </motion.div>
       )}

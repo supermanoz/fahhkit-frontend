@@ -1,3 +1,4 @@
+import { formatArea as sharedFormatArea } from './formatArea'
 import { getDisplayName } from './playerName'
 
 // Structured facts of an event mail (MailResponse.data, see docs/mail-backend.md)
@@ -52,15 +53,11 @@ export function formatSeconds(s) {
   const sec = String(t % 60).padStart(2, '0')
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
 }
-// 163845 -> "163,845 m²"; above 100,000 m² -> "16.4 ha".
-export function formatArea(v) {
+// 163845 -> "0.164 km²" (shared formatter); no row when there is no area.
+const area = (v, signed) => {
   const n = num(v)
-  if (n == null || n <= 0) return null
-  return n > 100000
-    ? `${(n / 10000).toLocaleString('en-US', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} ha`
-    : `${fmt(Math.round(n))} m²`
+  return n == null || n <= 0 ? null : sharedFormatArea(n, { signed })
 }
-const area = formatArea
 // The name the game shows for someone the server named by full name.
 const shown = (v) => text(getDisplayName(typeof v === 'string' ? v : null))
 const positive = (v) => {
@@ -144,11 +141,11 @@ export function mailFacts(item) {
       add('Trophies', signed(d.trophyChange))
       break
     case 'TERRITORY_CAPTURED':
-      add('Area', area(d.areaSqm))
+      add('Area', area(d.areaSqm, true))
       break
     case 'TERRITORY_LOST':
       add('Taken by', shown(d.byUserName))
-      add('Area', area(d.areaSqm))
+      add('Area', area(d.areaSqm, true))
       break
     case 'LEVEL_UP':
       add('New level', positive(d.newLevel))
@@ -168,13 +165,15 @@ export function mailFacts(item) {
 }
 
 // The mail text the player reads: the server's own sentence, with every area
-// shown readably ("163,845 m²" / "16.4 ha", not "163845 m²") and the full
+// shown readably ("0.164 km²", not "163845 m²") and the full
 // names the server writes into it shown the way the game names people
 // (nickname, else first name).
 export function mailDisplayBody(item) {
   let body = typeof item?.body === 'string' ? item.body : ''
   if (!body) return body
-  body = body.replace(/(\d+(?:\.\d+)?)\s*m²/g, (m, n) => formatArea(n) || m)
+  body = body.replace(/(\d+(?:\.\d+)?)\s*m²/g, (m, n) =>
+    sharedFormatArea(Number(n))
+  )
   const d = mailData(item)
   for (const key of ['opponentName', 'byUserName']) {
     const full = text(d[key])

@@ -2,8 +2,8 @@
 // mode, so a non-territory mode can never show a territory message.
 //
 //   Training   -> "Run submitted!"       (never checks territory)
-//   Conquer    -> "Run submitted!" + "Checking your territory..." while the
-//                 server evaluates the loop, then the real result
+//   Conquer    -> "Scoring your run..." while the server evaluates the run,
+//                 then the real result (utils/runResultMessages.js)
 //   PvP        -> "Run submitted!" + waiting-for-rival / result note
 //   Club War   -> "Run submitted!" + war points note
 //
@@ -72,9 +72,6 @@ export function submittedCopy(mode, { warPoints = null } = {}) {
       return { title: 'Run submitted!', note: null }
   }
 }
-
-// The territory "still checking" line - Conquer only.
-export const TERRITORY_CHECKING = 'Checking your territory…'
 
 // Should a server outcome open the rejection popup for this mode? Conquer
 // shows every reason. Every other mode hides the territory reasons ("loop not

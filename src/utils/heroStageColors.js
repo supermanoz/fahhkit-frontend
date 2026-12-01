@@ -12,7 +12,7 @@ const AUTO_COLORS = {
   comet: { stageHue: 225, stageColor: '#536ebf' },
   cyclone: { stageHue: 14, stageColor: '#bf6f56' },
   nova: { stageHue: 266, stageColor: '#8252bf' },
-  phantom: { stageHue: 195, stageColor: '#47a2bf' },
+  phantom: { stageHue: 195, stageColor: '#339dbf' },
   pulse: { stageHue: 114, stageColor: '#56bf49' },
 }
 

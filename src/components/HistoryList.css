@@ -27,7 +27,7 @@
 
 .history-item-type {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -51,7 +51,7 @@
 }
 
 .history-item-meta dt {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.03em;
   color: var(--muted);
@@ -89,7 +89,7 @@
 }
 
 .history-item-run-stats dt {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.03em;
   color: var(--muted);
@@ -123,7 +123,7 @@
 
 .history-item-status,
 .history-item-payment {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;

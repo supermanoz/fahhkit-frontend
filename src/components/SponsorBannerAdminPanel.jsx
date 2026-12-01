@@ -16,6 +16,7 @@ const EMPTY_FORM = {
   seasonNumber: '',
   imageUrl: '',
   socialLink1: '',
+  description: '',
   active: true,
 }
 
@@ -26,6 +27,7 @@ function partnerToForm(p) {
     seasonNumber: String(p.seasonNumber ?? ''),
     imageUrl: p.imageUrl || '',
     socialLink1: p.socialLink1 || '',
+    description: p.description || '',
     active: Boolean(p.active),
   }
 }
@@ -38,6 +40,7 @@ function toCreatePayload(form) {
     seasonNumber: Number(form.seasonNumber),
     imageUrl: form.imageUrl.trim() || null,
     socialLink1: form.socialLink1.trim() || null,
+    description: form.description.trim(),
     active: form.active,
   }
 }
@@ -53,13 +56,15 @@ function toUpdatePayload(form) {
     name: form.name.trim(),
     imageUrl: form.imageUrl.trim() || null,
     socialLink1: form.socialLink1.trim() || null,
+    // "" (not null) so clearing it actually clears - the backend ignores null.
+    description: form.description.trim(),
     active: form.active,
   }
 }
 
 // Shared create/edit form - same field set either way, only the fields the
 // leaderboard banner actually uses (see SponsorBannerCarousel.jsx; the
-// Partner entity also has phone/socialLink2-5/description, left off this
+// Partner entity also has phone/socialLink2-5, left off this
 // form since nothing here reads them). Email/season are shown but disabled
 // once editing an existing partner - PartnerUpdateRequest can't change
 // them (see toUpdatePayload above), so letting someone type a new value in
@@ -154,6 +159,16 @@ function PartnerForm({
           onChange={(e) => onChange({ ...form, socialLink1: e.target.value })}
         />
       </div>
+      <div className="field full">
+        <label>
+          Description <span className="opt">(optional)</span>
+        </label>
+        <textarea
+          rows={3}
+          value={form.description}
+          onChange={(e) => onChange({ ...form, description: e.target.value })}
+        />
+      </div>
       <label className="sponsor-admin-checkbox">
         <input
           type="checkbox"
@@ -207,6 +222,7 @@ function PartnerRow({ partner, expanded, onToggle, onSaved }) {
     try {
       const updated = await updatePartner({
         partnerId: partner.id,
+        description: partner.description || '',
         active: !partner.active,
       })
       onSaved(updated)

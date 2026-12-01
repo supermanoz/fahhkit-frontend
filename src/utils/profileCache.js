@@ -1,3 +1,5 @@
+import { normalizeProfile } from './normalizeProfile'
+
 // Stale-while-revalidate copy of the player's territory profile (level, XP,
 // coins...) so the HUD and Me tab still show the last known numbers offline,
 // labelled "last updated". Per account; never trusted for anything but display.
@@ -12,12 +14,21 @@ export function saveCachedProfile(userId, profile, now = Date.now()) {
   }
 }
 
-export function loadCachedProfile(userId) {
+const sameLocalDay = (a, b) =>
+  typeof a === 'number' &&
+  new Date(a).toDateString() === new Date(b).toDateString()
+
+export function loadCachedProfile(userId, now = Date.now()) {
   if (!userId) return null
   try {
     const raw = localStorage.getItem(KEY(userId))
     const parsed = raw ? JSON.parse(raw) : null
-    return parsed?.profile ? parsed : null
+    if (!parsed?.profile) return null
+    const profile = normalizeProfile(parsed.profile)
+    // A streak is "as of today": from an earlier day it may already be broken
+    // (or longer), so a cached one is dropped rather than shown stale.
+    if (!sameLocalDay(parsed.at, now)) delete profile.streakCount
+    return { ...parsed, profile }
   } catch {
     return null
   }

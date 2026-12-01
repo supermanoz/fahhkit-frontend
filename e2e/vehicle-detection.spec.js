@@ -41,6 +41,7 @@ async function tapTraining(page) {
   await page.locator('.game-menu-btn').click()
   await page.getByRole('button', { name: 'Play', exact: true }).click()
   await page.getByRole('button', { name: 'Training', exact: true }).click()
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
 }
 
 test.describe('Vehicle detection', () => {
@@ -51,7 +52,7 @@ test.describe('Vehicle detection', () => {
     test.skip(test.info().project.name !== 'mobile-390', '390px only')
   })
 
-  test('walk, then a car: warning banner, then the run is discarded', async ({
+  test('walk, then a car: the run is discarded at once', async ({
     mockedPage: page,
     context,
   }) => {
@@ -99,24 +100,10 @@ test.describe('Vehicle detection', () => {
 
     // Hop in a car (15 m/s ~ 54 km/h).
     await page.evaluate(() => (window.__gps.speed = 15))
-    await expect(page.getByTestId('vehicle-warning')).toBeVisible({
-      timeout: 20_000,
-    })
-    await page.evaluate(() => (window.__gps.paused = true)) // freeze for the shot
-    await expect(page.getByTestId('vehicle-warning')).toContainText(
-      "Your speed is above running pace. Slow down or this run won't count."
-    )
-    await expect(page.getByTestId('vehicle-warning')).toContainText(
-      /Discarding in \d+s/
-    )
-    await expect(page.locator('.game-run-card-status')).toHaveText('Too fast')
-    await page.screenshot({ path: `${SHOT_DIR}/1-warning-banner.png` })
-
-    // Keep driving: the warning runs out and the run is thrown away.
-    await page.evaluate(() => (window.__gps.paused = false))
     const discarded = page.getByTestId('vehicle-discarded')
     await expect(discarded).toBeVisible({ timeout: 20_000 })
-    await expect(discarded).toContainText('Run not counted: speed too high')
+    await page.evaluate(() => (window.__gps.paused = true))
+    await expect(discarded).toContainText('Vehicle detected')
     await expect(page.locator('.game-run-card')).toHaveCount(0)
     await page.screenshot({ path: `${SHOT_DIR}/2-run-discarded.png` })
 

@@ -77,7 +77,7 @@ const manifest = { mascot: 'gurumonk', animations: {} }
 const SUBDIV = 4
 const FPS = 24
 
-for (const key of ['idle', 'idle2', 'fly']) {
+for (const key of ['idle', 'idle2']) {
   const meta = JSON.parse(
     fs.readFileSync(path.join(SRC, 'x4', `gurumonk_${key}_x4.json`), 'utf8')
   )
@@ -100,25 +100,40 @@ for (const key of ['idle', 'idle2', 'fly']) {
   }
 }
 
-// Playback (named once; application logic that lives with the art). Source
-// frame ranges, found by inspecting the frames, times SUBDIV:
-//   idle / idle2: loop over every frame (the last fades back into the first).
-//   fly:  source 0-11  stand, hands together, squat, settle seated, glow
-//                      ring appears -> intro, once       (frames 0-47)
-//         source 12-19 hovering with the glow, bobs up and back down
-//                      -> ping-pong loop while open      (frames 48-76)
-//         source 20-23 lands, hands together, stands up
-//                      -> outro, once, on dismiss        (frames 80-92)
+// fly = the hand-made meditate sheet (assets-src/gurumonk/gurumonk_fly.png,
+// 16x3 grid of 136x241, 48 frames, already smooth: no interpolation, 16fps).
+{
+  const { data, W, H } = await load('gurumonk_fly.png')
+  featherCells(data, W, 136, 241, 16, 3)
+  await save(data, W, H, 'gurumonk_fly.webp')
+  manifest.animations.fly = {
+    file: 'gurumonk_fly.webp',
+    frameWidth: 136,
+    frameHeight: 241,
+    cols: 16,
+    rows: 3,
+    frames: 48,
+    fps: 16,
+    subdiv: 1,
+    sourceFrames: 48,
+    // 0-31 stands, hands together, sits, the cloud grows -> intro, once
+    // 32-37 floats on the cloud, bobbing -> ping-pong loop while open
+    // 38-47 hands together, cloud gone, stands up -> outro, once, on dismiss
+    timeline: {
+      intro: { from: 0, to: 31 },
+      hover: { from: 32, to: 37, pingPong: true },
+      outro: { from: 38, to: 47 },
+    },
+  }
+}
+
+// Playback of idle / idle2: loop over every frame (the last fades back into
+// the first).
 manifest.animations.idle.timeline = {
   loop: { from: 0, to: manifest.animations.idle.frames - 1 },
 }
 manifest.animations.idle2.timeline = {
   loop: { from: 0, to: manifest.animations.idle2.frames - 1 },
-}
-manifest.animations.fly.timeline = {
-  intro: { from: 0, to: 11 * SUBDIV + SUBDIV - 1 },
-  hover: { from: 12 * SUBDIV, to: 19 * SUBDIV, pingPong: true },
-  outro: { from: 20 * SUBDIV, to: 23 * SUBDIV },
 }
 
 fs.writeFileSync(

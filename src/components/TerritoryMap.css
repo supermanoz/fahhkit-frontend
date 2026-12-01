@@ -82,6 +82,23 @@
    offset is (see GamePage.css), so it stays clear of the panel at any
    height/device, and left-of-everything so it's never near the locate
    button on the right either. */
+.territory-map-claim-note {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--sheet-h, 90px) + 10px);
+  transform: translateX(-50%);
+  z-index: 500;
+  margin: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(20, 16, 10, 0.72);
+  color: #ffc94d;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .territory-map-attribution-anchor {
   left: max(10px, env(safe-area-inset-left, 0px));
   bottom: calc(var(--sheet-h, 90px) + 10px);
@@ -470,6 +487,10 @@
   position: absolute;
   inset: 0;
   scale: var(--hero-flip, 1) 1;
+  /* Zoom size is a separate property from the rAF-eased flip above so its
+     transition can match Leaflet's zoom animation without lagging the flip. */
+  transform: scale(var(--marker-zoom-scale, 1));
+  transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1);
   /* Same feet point buildAnimatedMarkerIcon anchors the icon at
      (BLAZE_ICON_ANCHOR_X/Y, scaled from 24/58) - scales via --s, set
      inline on this element, which every descendant below reads too. This
@@ -768,9 +789,9 @@
 /* ---- Heading-up map rotation (see MapRotation.jsx) ----
    While a run rotates the map, .territory-map-tilt becomes a square "rotor"
    big enough to cover the screen at any angle (--rotor-size, set from JS),
-   centred on the player and nudged down (--map-shift) so more of the path
-   ahead shows. --map-rot / --map-shift are written imperatively; the
-   transition does the gliding. */
+   centred on the player and nudged down so more of the path ahead shows. Its
+   transform (turn + shift) is written imperatively every animation frame by
+   MapRotationController, so there is no CSS transition here. */
 .territory-map-tilt.is-rotor {
   inset: auto;
   left: 50%;
@@ -778,8 +799,7 @@
   width: var(--rotor-size);
   height: var(--rotor-size);
   margin: calc(var(--rotor-size) / -2) 0 0 calc(var(--rotor-size) / -2);
-  transform: translateY(var(--map-shift, 0px)) rotate(var(--map-rot, 0deg));
-  transition: transform var(--map-rot-dur, 0ms) var(--map-rot-ease, linear);
+  transition: none; /* the rAF loop eases it */
   will-change: transform;
 }
 
@@ -787,7 +807,10 @@
    about its own anchor (the transform-origin set where the icon is built). */
 .territory-map-upright {
   rotate: var(--map-counter, none);
-  transition: rotate var(--map-rot-dur, 0ms) var(--map-rot-ease, linear);
+}
+.territory-map-player-icon .territory-map-upright-fill {
+  transform: scale(var(--marker-zoom-scale, 1));
+  transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1);
 }
 .territory-map-upright-fill {
   position: absolute;
@@ -879,15 +902,13 @@
   box-shadow:
     inset 0 -5px 0 var(--game-stone-dark, #6e7166),
     0 3px 0 var(--game-ink, #3d2b1a);
-  cursor: pointer;
+  cursor: default;
+  pointer-events: none; /* display only */
   font-size: 22px;
 }
-.territory-map-compass:active {
-  transform: translateY(2px);
-}
 .territory-map-compass-needle {
-  rotate: var(--map-compass, 0deg);
-  transition: rotate var(--map-rot-dur, 0ms) var(--map-rot-ease, linear);
+  /* rotate is set inline (MapRotationController) */
+  will-change: rotate;
 }
 
 /* One-time tip. */
@@ -907,14 +928,6 @@
   line-height: 1.4;
   text-align: right;
   pointer-events: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .territory-map-tilt.is-rotor,
-  .territory-map-upright,
-  .territory-map-compass-needle {
-    transition-duration: 0ms !important;
-  }
 }
 
 /* Territory-view lock: nothing on the map is tappable/draggable (Leaflet's

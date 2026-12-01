@@ -27,14 +27,14 @@ describe('run error messages', () => {
     )
     expect(
       runErrorMessage(new ApiError('x', 400, 'RUN_TIME_IN_FUTURE'))
-    ).toMatch(/date and time/)
+    ).toMatch(/date & time/)
   })
-  it('an unknown code keeps a normal server sentence, but never a bare code', () => {
+  it('an unknown code never shows the server text or a bare code', () => {
     expect(
       runErrorMessage(new ApiError('Something odd happened.', 400, 'NEW'))
-    ).toBe('Something odd happened.')
-    expect(runErrorMessage(new ApiError('SOME_CODE_X', 400))).toBe(
-      'The server could not accept this run.'
+    ).not.toMatch(/odd happened/)
+    expect(runErrorMessage(new ApiError('SOME_CODE_X', 400))).not.toMatch(
+      /SOME_CODE_X/
     )
   })
   it('the outbox classifier uses it: 400 + RUN_TOO_OLD is permanent with the friendly text', () => {

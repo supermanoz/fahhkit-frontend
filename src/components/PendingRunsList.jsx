@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { useState } from 'react'
 import GameButton from './ui/GameButton'
+import { GameModal, GameActions } from '../game/ui/GameModal'
 import { formatDistance, formatDuration, formatRunDate } from '../utils/run'
 import { RUN_STATUS } from '../utils/runOutbox'
 import { isTerritoryMode } from '../utils/postRun'
@@ -44,31 +45,25 @@ function expiryNote(r, now) {
     : null
 }
 
-// Runs recorded on this phone and their upload status (Me tab). Failed and
-// waiting runs can be exported as GPX and deleted (a waiting run only after a
-// confirm - it may be the only copy); uploading runs can't be deleted. Failed
-// runs can also be retried. Done runs stay a day, then disappear on their own.
+// Runs recorded on this phone and their upload status (Me tab). One compact
+// row per run: distance, time and a status chip. Nothing to press on a waiting
+// run - it uploads by itself. A failed run is tappable: a popup says why it
+// was not submitted and offers Retry (not for a too-old run) and Delete.
+// Done runs stay a day, then disappear on their own.
 export default function PendingRunsList({
   runs,
   onRetry,
   onDelete,
   onSync,
-  onExport,
   now = Date.now(),
 }) {
-  const [confirmId, setConfirmId] = useState(null)
-  const [exportError, setExportError] = useState('')
+  const [openId, setOpenId] = useState(null)
   if (!runs || runs.length === 0) return null
   const waiting = runs.some((r) => r.status === RUN_STATUS.WAITING)
-
-  async function handleExport(r) {
-    setExportError('')
-    try {
-      await onExport?.(r)
-    } catch {
-      setExportError("Couldn't export that run. Please try again.")
-    }
-  }
+  const detail = runs.find(
+    (r) => r.clientRunId === openId && r.status === RUN_STATUS.FAILED
+  )
+  const tooOld = detail?.error?.errorCode === 'RUN_TOO_OLD'
 
   return (
     <section className="game-me-section" data-testid="pending-runs">
@@ -83,129 +78,93 @@ export default function PendingRunsList({
           Sync now
         </GameButton>
       )}
-      {exportError && (
-        <p className="pending-run-error" role="alert">
-          {exportError}
-        </p>
-      )}
       <ul className="pending-runs-list">
         {runs.map((r) => {
-          const late = lateNote(r, now)
-          const expiry = expiryNote(r, now)
-          const canExport =
-            onExport &&
-            (r.status === RUN_STATUS.WAITING || r.status === RUN_STATUS.FAILED)
-          const canDelete =
-            r.status === RUN_STATUS.FAILED || r.status === RUN_STATUS.WAITING
-          const tooOld =
-            r.status === RUN_STATUS.FAILED &&
-            r.error?.errorCode === 'RUN_TOO_OLD'
-          return (
-            <li
-              key={r.clientRunId}
-              className={`pending-run is-${r.status}`}
-              data-status={r.status}
-            >
-              <div className="pending-run-main">
-                <span className="pending-run-title">
-                  {formatDistance(r.summary.distance)} ·{' '}
-                  {formatDuration(r.summary.duration)}
-                </span>
-                <span className="pending-run-date">
-                  {formatRunDate(r.summary.startedAt)}
-                </span>
-                <span className={`pending-run-chip is-${r.status}`}>
-                  {LABEL[r.status]}
-                </span>
-                {late && (
-                  <span
-                    className="pending-run-error"
-                    data-testid="pending-run-late"
-                  >
-                    {late}
-                  </span>
-                )}
-                {expiry && (
-                  <span
-                    className="pending-run-error"
-                    data-testid="pending-run-expiry"
-                  >
-                    {expiry}
-                  </span>
-                )}
-                {r.status === RUN_STATUS.FAILED && r.error?.message && (
-                  <span className="pending-run-error">{r.error.message}</span>
-                )}
-              </div>
-              {confirmId === r.clientRunId ? (
-                <div
-                  className="pending-run-actions"
-                  data-testid="pending-confirm"
+          const note = lateNote(r, now) || expiryNote(r, now)
+          const failed = r.status === RUN_STATUS.FAILED
+          const row = (
+            <>
+              <span className="pending-run-title">
+                {formatDistance(r.summary.distance)} ·{' '}
+                {formatDuration(r.summary.duration)}
+              </span>
+              <span className={`pending-run-chip is-${r.status}`}>
+                {LABEL[r.status]}
+                {failed ? ' ›' : ''}
+              </span>
+              {note && (
+                <span
+                  className="pending-run-error"
+                  data-testid="pending-run-late"
                 >
-                  <span className="pending-run-error">
-                    This run hasn&apos;t been saved on the server yet. Delete
-                    it?
-                  </span>
-                  <GameButton
-                    size="sm"
-                    variant="neutral"
-                    onClick={() => setConfirmId(null)}
-                  >
-                    Keep
-                  </GameButton>
-                  <GameButton
-                    size="sm"
-                    variant="danger"
-                    data-testid="pending-confirm-delete"
-                    onClick={() => {
-                      setConfirmId(null)
-                      onDelete(r.clientRunId)
-                    }}
-                  >
-                    Delete
-                  </GameButton>
-                </div>
+                  {note}
+                </span>
+              )}
+            </>
+          )
+          return (
+            <li key={r.clientRunId} data-status={r.status}>
+              {failed ? (
+                <button
+                  type="button"
+                  className="pending-run is-failed"
+                  data-testid="pending-failed-row"
+                  onClick={() => setOpenId(r.clientRunId)}
+                >
+                  {row}
+                </button>
               ) : (
-                <div className="pending-run-actions">
-                  {r.status === RUN_STATUS.FAILED && !tooOld && (
-                    <GameButton
-                      size="sm"
-                      variant="neutral"
-                      onClick={() => onRetry(r.clientRunId)}
-                    >
-                      Retry
-                    </GameButton>
-                  )}
-                  {canExport && (
-                    <GameButton
-                      size="sm"
-                      variant="neutral"
-                      data-testid="pending-export"
-                      onClick={() => handleExport(r)}
-                    >
-                      Export GPX
-                    </GameButton>
-                  )}
-                  {canDelete && (
-                    <GameButton
-                      size="sm"
-                      variant="danger"
-                      data-testid="pending-delete"
-                      onClick={() =>
-                        r.status === RUN_STATUS.WAITING
-                          ? setConfirmId(r.clientRunId)
-                          : onDelete(r.clientRunId)
-                      }
-                    >
-                      Delete
-                    </GameButton>
-                  )}
-                </div>
+                <div className={`pending-run is-${r.status}`}>{row}</div>
               )}
             </li>
           )
         })}
       </ul>
+      <GameModal
+        open={Boolean(detail)}
+        onClose={() => setOpenId(null)}
+        tone="danger"
+        title="Run not submitted"
+      >
+        {detail && (
+          <>
+            <p
+              className="game-end-run-summary"
+              data-testid="pending-fail-stats"
+            >
+              {formatDistance(detail.summary.distance)} ·{' '}
+              {formatDuration(detail.summary.duration)} ·{' '}
+              {formatRunDate(detail.summary.startedAt)}
+            </p>
+            <p className="game-end-run-summary" data-testid="pending-fail-why">
+              {detail.error?.message || "The server couldn't accept this run."}
+            </p>
+            <GameActions stacked>
+              {!tooOld && (
+                <GameButton
+                  data-testid="pending-retry"
+                  onClick={() => {
+                    setOpenId(null)
+                    onRetry(detail.clientRunId)
+                  }}
+                >
+                  Retry
+                </GameButton>
+              )}
+              <GameButton
+                variant="danger"
+                data-testid="pending-delete"
+                onClick={() => {
+                  setOpenId(null)
+                  onDelete(detail.clientRunId)
+                }}
+              >
+                Delete
+              </GameButton>
+            </GameActions>
+          </>
+        )}
+      </GameModal>
     </section>
   )
 }

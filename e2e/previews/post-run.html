@@ -20,6 +20,12 @@
       import '/src/game/ui/components.css'
       import '/src/components/RunRewardsModal.css'
       import RunResultCard from '/src/components/RunResultCard.jsx'
+      import {
+        describeRunOutcome,
+        describeUploadError,
+        describeOfflineQueued,
+        describeRetryLater,
+      } from '/src/utils/runResultMessages.js'
       import RunRewardsModal from '/src/components/RunRewardsModal.jsx'
       import {
         exportShareCardBlob,
@@ -30,7 +36,20 @@
       const root = createRoot(document.getElementById('root'))
       let renders = 0
       // The popup, inside the same layer GamePage puts it in.
+      // runResult may carry `outcome` / `upload` / `queued` / `retry` instead of
+      // a ready `model`: the real mapping builds it here, in the browser.
+      function withModel(r) {
+        if (r.model) return r
+        let model = null
+        if (r.outcome) model = describeRunOutcome(r.outcome, { mode: r.mode })
+        else if (r.upload !== undefined)
+          model = describeUploadError({ errorCode: r.upload })
+        else if (r.queued) model = describeOfflineQueued({ queued: r.queued })
+        else if (r.retry) model = describeRetryLater()
+        return model ? { ...r, phase: 'outcome', model } : r
+      }
       window.__result = ({ runResult, run, warPoints, summary }) => {
+        runResult = withModel(runResult)
         root.render(
           React.createElement(
             'div',
@@ -48,6 +67,12 @@
                   window.__closed = (window.__closed || 0) + 1
                 },
                 rollout: null,
+                onRetry() {
+                  window.__retried = (window.__retried || 0) + 1
+                },
+                onDiscard() {
+                  window.__discarded = (window.__discarded || 0) + 1
+                },
               })
             )
           )

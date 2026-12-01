@@ -2,9 +2,11 @@
 // but shaded, and a tap answers "Needs internet" instead of opening them.
 //
 // Works offline: Training / Conquer recording, Me (cached profile + pending
-// runs), Settings, heroes and owned items already on the device.
+// runs), Settings, heroes and owned items already on the device, and the
+// leaderboard as last saved.
+// The leaderboard is NOT blocked: it opens with the last copy saved on the
+// phone, marked old (and says so when there is none).
 export const OFFLINE_BLOCKED_TABS = new Set([
-  'leaderboard',
   'club', // also covers Club War
   'shop', // purchases + hero catalogue
   'mail',

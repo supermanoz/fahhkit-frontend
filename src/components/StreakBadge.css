@@ -1,0 +1,71 @@
+/* Activity-streak flame + badge. The flame is the Daily Reward's own
+   (extracted from DailyRewardModal.css) - --sf scales it, 1 = original size. */
+.streak-flame {
+  --sf: 1;
+  position: relative;
+  width: calc(22px * var(--sf));
+  height: calc(28px * var(--sf));
+  display: inline-block;
+  flex: none;
+  filter: drop-shadow(0 0 4px rgba(255, 140, 30, 0.8));
+}
+.streak-flame i {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
+  transform-origin: 50% 100%;
+}
+.streak-flame-a {
+  width: calc(20px * var(--sf));
+  height: calc(27px * var(--sf));
+  margin-left: calc(-10px * var(--sf));
+  background: linear-gradient(180deg, #ff9d2e, #ff4d1f);
+  animation: streak-flicker 0.9s ease-in-out infinite;
+}
+.streak-flame-b {
+  width: calc(11px * var(--sf));
+  height: calc(16px * var(--sf));
+  margin-left: calc(-5.5px * var(--sf));
+  background: linear-gradient(180deg, #fff1a1, #ffc233);
+  animation: streak-flicker 0.7s ease-in-out infinite reverse;
+}
+@keyframes streak-flicker {
+  0%,
+  100% {
+    transform: scale(1, 1) rotate(-3deg);
+  }
+  50% {
+    transform: scale(0.9, 1.1) rotate(3deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .streak-flame i {
+    animation: none;
+  }
+}
+
+.streak-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #ff9d2e;
+  vertical-align: middle;
+}
+.streak-badge .streak-flame {
+  --sf: 0.7;
+}
+.streak-badge-sm {
+  margin-left: 5px;
+  font-size: 12px;
+}
+.streak-badge-sm .streak-flame {
+  --sf: 0.5;
+}

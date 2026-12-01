@@ -1,9 +1,13 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { useEffect, useRef } from 'react'
-import { Map as MapLibreMap } from 'maplibre-gl'
+import { Map as MapLibreMap, addProtocol } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './GameIntroGlobe.css'
 import { mapConfig } from '../config/mapProvider'
+import { cachedTransformRequest, registerMapCache } from '../utils/mapCache'
+
+registerMapCache(addProtocol)
+const mapTransformRequest = cachedTransformRequest(mapConfig.transformRequest)
 
 // One-shot "satellite view" reveal, played once at the end of the loading
 // screen (see GamePage's introPlaying): starts pulled back in globe
@@ -23,7 +27,7 @@ export default function GameIntroGlobe({ center, styleUrl, onDone }) {
     const glMap = new MapLibreMap({
       container: containerRef.current,
       style: styleUrl || mapConfig.defaultStyleUrl,
-      transformRequest: mapConfig.transformRequest,
+      transformRequest: mapTransformRequest,
       center: [center.lng, center.lat],
       zoom: 1,
       bearing: 0,

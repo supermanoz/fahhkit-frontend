@@ -394,3 +394,17 @@
   -webkit-text-stroke-width: 0;
   text-shadow: none;
 }
+
+/* Profile picture card (top of Settings) */
+.set-photo-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px 14px;
+}
+.set-photo-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}

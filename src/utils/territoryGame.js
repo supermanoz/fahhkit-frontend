@@ -4,7 +4,6 @@
 // owner colors) and the live in-progress-loop preview math shown while a
 // GPS run is still being tracked, before it's ever submitted.
 import { parseShieldedUntil } from './shield'
-import polygonClipping from 'polygon-clipping'
 import { haversineDistance } from './run'
 
 // Naxal, Kathmandu — matches the address already shown on the Contact page,
@@ -244,110 +243,13 @@ export function polygonAreaSqMeters(points) {
   return Math.abs(sum / 2)
 }
 
-function centroidOf(points) {
-  const lat = points.reduce((sum, p) => sum + p.lat, 0) / points.length
-  const lng = points.reduce((sum, p) => sum + p.lng, 0) / points.length
-  return { lat, lng }
-}
-
-function ringArea(ring) {
-  let sum = 0
-  for (let i = 0; i < ring.length - 1; i++) {
-    sum += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1]
-  }
-  return Math.abs(sum) / 2
-}
-
-// Index of the union output polygon that `parcel` overlaps most (by
-// intersection area); falls back to the vertex-average test, then -1.
-function clusterIndexOf(parcel, unioned) {
-  const ring = parcel.points.map((pt) => [pt.lat, pt.lng])
-  let best = -1
-  let bestArea = 0
-  unioned.forEach((polygon, idx) => {
-    try {
-      const inter = polygonClipping.intersection([ring], polygon)
-      const area = inter.reduce((sum, poly) => sum + ringArea(poly[0]), 0)
-      if (area > bestArea) {
-        bestArea = area
-        best = idx
-      }
-    } catch {
-      // degenerate ring - handled by the fallback below
-    }
-  })
-  if (best !== -1) return best
-  const c = centroidOf(parcel.points)
-  return unioned.findIndex((polygon) =>
-    pointInPolygon(
-      c,
-      polygon[0].map(([lat, lng]) => ({ lat, lng }))
-    )
-  )
-}
-
-// The backend stores one TerritoryParcel row per claimed loop, so a player
-// who's run two adjacent loops holds two separate parcels that happen to
-// share an edge. Presented as-is (map polygons, the Me tab's "My
-// Territories" list) that seam/split reads as two territories where it's
-// really one connected patch of ground. This merges a same-owner parcel
-// list into its geometric union: parcels that actually touch/overlap fuse
-// into a single shape, while separate (non-touching) clusters the owner
-// holds elsewhere stay distinct - polygon-clipping's union does that
-// automatically, no adjacency check needed up front. Used by both
-// TerritoryMap.jsx's per-owner rendering and GamePage.jsx's "My
-// Territories" list so the two always agree on what counts as one
-// territory. sourceIds tracks which original parcel ids fed into each
-// merged shape, so a highlight/focus targeting one specific original
-// parcel still resolves to whichever merged shape now contains it.
+// The backend sends one TerritoryParcel per claimed loop (it does its own
+// merging server-side), and each carries its own score, area and shield. The
+// client must NOT fuse touching parcels: that hid individual parcels and
+// summed their run scores into one figure. Every parcel stays its own shape;
+// sourceIds is kept (always [id]) so highlight/focus lookups keep working.
 export function mergeTouchingParcels(parcels) {
-  if (parcels.length <= 1) {
-    return parcels.map((p) => ({ ...p, sourceIds: [p.id] }))
-  }
-  let unioned
-  try {
-    unioned = polygonClipping.union(
-      ...parcels.map((p) => [p.points.map((pt) => [pt.lat, pt.lng])])
-    )
-  } catch {
-    // Malformed/self-intersecting loop (bad GPS data) - fall back to
-    // treating these parcels as unmerged rather than losing them entirely.
-    unioned = parcels.map((p) => [p.points.map((pt) => [pt.lat, pt.lng])])
-  }
-  return unioned.map((polygon, i) => {
-    const points = polygon[0].map(([lat, lng]) => ({ lat, lng }))
-    const holes = polygon
-      .slice(1)
-      .map((ring) => ring.map(([lat, lng]) => ({ lat, lng })))
-    // Which parcels fed this output shape: each parcel belongs to the shape
-    // it overlaps most (see belongsToCluster) - NOT "vertex average inside
-    // the shape", which fails for concave parcels and left a shape with no
-    // source ids (so no score/area could be looked up for it).
-    const sources = parcels.filter((p) => clusterIndexOf(p, unioned) === i)
-    const sourceIds = sources.map((p) => p.id)
-    // The number shown is the backend's own areaSqMeters of the parcel(s)
-    // behind this shape - never re-measured from the polygon on the client
-    // (that gave a different figure than the profile/leaderboard). The backend
-    // merges touching loops itself, so a shape is normally one parcel; a
-    // client-fused cluster has no backend figure of its own, so it carries
-    // its parcels' backend areas added up (the only such case).
-    const backendArea = sources.reduce((sum, p) => sum + (p.area || 0), 0)
-    // A fused shape is only as shielded as its weakest part: all parts must
-    // be shielded, and it ends when the first one does.
-    const ends = sources.map((p) => p.shieldedUntilMs)
-    const shieldedUntilMs =
-      ends.length && ends.every((t) => typeof t === 'number')
-        ? Math.min(...ends)
-        : null
-    return {
-      id: `merged-${i}`,
-      points,
-      holes,
-      area: backendArea || polygonAreaSqMeters(points),
-      sourceIds,
-      shieldedUntilMs,
-    }
-  })
+  return parcels.map((p) => ({ ...p, sourceIds: [p.id] }))
 }
 
 // "Run score" for the territory popup/list: each parcel's own `currentScore`

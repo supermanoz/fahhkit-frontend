@@ -1,0 +1,56 @@
+{
+  "vw": 360,
+  "vh": 640,
+  "safeBottom": 0,
+  "wallet": {
+    "top": 110,
+    "bottom": 148,
+    "left": 30,
+    "right": 330,
+    "w": 300,
+    "h": 38
+  },
+  "tabs": {
+    "top": 172,
+    "bottom": 226,
+    "left": 30,
+    "right": 330,
+    "w": 300,
+    "h": 54
+  },
+  "stage": {
+    "top": 248,
+    "bottom": 588,
+    "left": 76,
+    "right": 284,
+    "w": 208,
+    "h": 340
+  },
+  "name": {
+    "top": 508,
+    "bottom": 530,
+    "left": 82,
+    "right": 278,
+    "w": 196,
+    "h": 22
+  },
+  "equip": {
+    "top": 540,
+    "bottom": 584,
+    "left": 82,
+    "right": 278,
+    "w": 196,
+    "h": 44
+  },
+  "dots": {
+    "top": 596,
+    "bottom": 604,
+    "left": 30,
+    "right": 330,
+    "w": 300,
+    "h": 8
+  },
+  "img": null,
+  "sheetScrolls": false,
+  "hOverflow": false
+}

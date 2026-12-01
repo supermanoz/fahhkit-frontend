@@ -8,12 +8,13 @@ import { getRotateWhileRunning } from './mapRotationSetting'
 describe('map rotation feature flag', () => {
   beforeEach(() => localStorage.clear())
 
-  it('is off by default', () => {
-    expect(MAP_ROTATION_ENABLED).toBe(false)
+  it('is on by default', () => {
+    expect(MAP_ROTATION_ENABLED).toBe(true)
   })
 
-  it('ignores a stored "rotate while running = on" while the flag is off', () => {
-    localStorage.setItem('fahhkit_map_rotate_while_running', 'true')
+  it('the setting defaults to on and can be switched off', () => {
+    expect(getRotateWhileRunning()).toBe(true)
+    localStorage.setItem('fahhkit_map_rotate_while_running', 'false')
     expect(getRotateWhileRunning()).toBe(false)
   })
 })

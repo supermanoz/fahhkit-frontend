@@ -26,7 +26,6 @@ export const AUTH_FLOW = Object.freeze({
   APPLE: 'apple',
   SIGN_UP: 'signUp',
   FORGOT: 'forgot',
-  SET_PASSWORD: 'setPassword',
 })
 
 export const REASON = Object.freeze({
@@ -37,11 +36,12 @@ export const REASON = Object.freeze({
   NO_ACCOUNT: 'noAccount',
   CONFLICT: 'conflict',
   CREDENTIALS: 'credentials',
-  OLD_PASSWORD: 'oldPassword',
-  NOT_FOUND: 'notFound',
   USES_PROVIDER: 'usesProvider',
   MOBILE_TAKEN: 'mobileTaken',
   TOO_MANY: 'tooMany',
+  NO_REAL_EMAIL: 'noRealEmail',
+  MAIL_NOT_SENT: 'mailNotSent',
+  RESET_FAILED: 'resetFailed',
   UNKNOWN: 'unknown',
 })
 
@@ -65,15 +65,15 @@ export const MESSAGES = Object.freeze({
     "Apple sign-in isn't available right now. Please use another method.",
   conflict: 'This email already has an account. Sign in with email instead.',
   credentials: "Email or password doesn't match. Try again.",
-  oldPassword:
-    "That emailed password doesn't match. Check the email and try again.",
-  notFound:
-    "We couldn't find an account with that email or mobile number. Check it and try again.",
   usesProvider:
     'This account signs in with Google or Apple. Use that button instead.',
   mobileTaken:
     'That mobile number is already registered. Try signing in instead.',
   tooMany: 'Too many attempts. Please wait a moment and try again.',
+  noRealEmail:
+    'This account has no real email. Sign in with Google/Apple instead.',
+  mailNotSent: "We couldn't send the email. Try again in a minute.",
+  resetFailed: "Couldn't reset your password right now. Try again later.",
   cooldown: (seconds) => `Too many attempts. Try again in ${seconds}s.`,
   unknown: 'Something went wrong. Please try again.',
   passwordUpdated: 'Password updated! Sign in with your new password.',
@@ -179,6 +179,14 @@ const APPLE_TOKEN_CODES = new Set([
   'MALFORMED_TOKEN',
 ])
 
+// Forgot-password errorCodes from the backend -> a plain line (never the raw
+// server text).
+const RESET_CODES = Object.freeze({
+  EMAIL_NOT_DELIVERABLE: [REASON.NO_REAL_EMAIL, MESSAGES.noRealEmail],
+  MAIL_NOT_SENT: [REASON.MAIL_NOT_SENT, MESSAGES.mailNotSent],
+  PASSWORD_RESET_FAILED: [REASON.RESET_FAILED, MESSAGES.resetFailed],
+})
+
 const text = (err) => (err instanceof ApiError ? err.message : '')
 
 function result(reason, message, kind = 'warning') {
@@ -197,6 +205,11 @@ export function describeAuthError(err, { flow = AUTH_FLOW.SIGN_IN } = {}) {
     }
   }
   if (isNetwork(err)) return result(REASON.NETWORK, MESSAGES.network)
+
+  if (err instanceof ApiError && RESET_CODES[err.errorCode]) {
+    const [reason, message] = RESET_CODES[err.errorCode]
+    return result(reason, message)
+  }
 
   // Native Google plugin failures (never an ApiError): setup problems and
   // "no account on the device" get their own calm line.
@@ -255,10 +268,6 @@ export function describeAuthError(err, { flow = AUTH_FLOW.SIGN_IN } = {}) {
         server
       )
     if (wrong) {
-      if (flow === AUTH_FLOW.FORGOT)
-        return result(REASON.NOT_FOUND, MESSAGES.notFound)
-      if (flow === AUTH_FLOW.SET_PASSWORD)
-        return result(REASON.OLD_PASSWORD, MESSAGES.oldPassword, 'error')
       // Same line whether the account or the password was wrong - never
       // reveal which.
       return result(REASON.CREDENTIALS, MESSAGES.credentials, 'error')

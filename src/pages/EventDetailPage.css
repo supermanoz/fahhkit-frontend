@@ -92,7 +92,7 @@
 }
 
 .event-detail-meta dt {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
@@ -142,7 +142,7 @@
 }
 
 .event-detail-registered dt {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.03em;
   color: var(--muted);

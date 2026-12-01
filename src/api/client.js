@@ -1,3 +1,4 @@
+import { harvestBorders } from '../avatarBorders/harvestBorders'
 import { dedupe } from '../utils/requestCache'
 import {
   harvestNicknames,
@@ -232,6 +233,9 @@ const USER_SCOPED_KEYS = [
   'fahhkit_indoor_run_ids_v1',
 ]
 const USER_SCOPED_PREFIXES = [
+  // Last-known server data kept for offline use (utils/offlineCache.js).
+  'fahhkit_oc_',
+  'fahhkit_profile_cache_',
   'fahhkit_club_war_last_',
   'fahhkit_tracked_events_',
 ]
@@ -463,11 +467,14 @@ async function doVerify(tokenUsed) {
   // The refresh endpoint itself said 401: that is the authoritative answer
   // (the backend's JwtFilter race is fixed), no second opinion needed.
   if (refreshed === 'rejected') return 'dead'
+  // Network/5xx on refresh: unknown, never a sign-out - not even for a token
+  // whose clock says it is long dead (a phone offline for 8 days still owns its
+  // session until the SERVER says otherwise).
+  if (refreshed === 'unreachable') return 'unknown'
   // Past expiry AND past the grace window: the server could not refresh it.
   if (!isTokenUsable(tokenUsed)) return 'dead'
-  // Network/5xx on refresh: unknown, never a sign-out. Old backend without a
-  // refresh endpoint, or a 403: ask the server whether the session is alive.
-  if (refreshed === 'unreachable') return 'unknown'
+  // Old backend without a refresh endpoint, or a 403: ask the server whether
+  // the session is alive.
   return probeSession(tokenUsed)
 }
 
@@ -509,6 +516,7 @@ async function parseResponse(response) {
     )
   }
   harvestNicknames(body?.data)
+  harvestBorders(body?.data)
   return body?.data
 }
 
@@ -592,7 +600,12 @@ export function postJson(path, payload, extraHeaders = {}) {
 }
 
 // Concurrent identical GETs (same path, same session) share one request.
-export function getJson(path) {
+// `fresh` skips the sharing: the caller needs an answer to a request made NOW
+// (e.g. a balance read right after a payout), not one already in flight.
+export function getJson(path, { fresh = false } = {}) {
+  if (fresh) {
+    return request(path, { method: 'GET', unreachable: UNREACHABLE })
+  }
   return dedupe(`GET ${getToken() || ''} ${path}`, () =>
     request(path, { method: 'GET', unreachable: UNREACHABLE })
   )

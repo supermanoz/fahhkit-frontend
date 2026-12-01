@@ -38,7 +38,8 @@
   color: var(--muted);
 }
 
-.sponsor-admin-form input {
+.sponsor-admin-form input,
+.sponsor-admin-form textarea {
   width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--border);
@@ -47,6 +48,11 @@
   background: var(--card);
   color: var(--text);
   font-family: inherit;
+}
+
+.sponsor-admin-form textarea {
+  resize: vertical;
+  min-height: 80px;
 }
 
 .sponsor-admin-checkbox {

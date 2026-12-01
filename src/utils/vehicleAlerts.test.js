@@ -76,7 +76,7 @@ describe('vehicle alerts', () => {
   it('discard posts its own notification', async () => {
     await alertVehicleDiscarded()
     const { notifications } = ln.schedule.mock.calls[0][0]
-    expect(notifications[0].title).toBe('Run not counted: speed too high')
+    expect(notifications[0].title).toBe('Vehicle detected')
   })
 
   it('does nothing on the web build and never throws without permission', async () => {

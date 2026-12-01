@@ -4,7 +4,7 @@ import './components.css'
 
 const ToastContext = createContext(null)
 const ICONS = { success: '✓', error: '!', info: 'i' }
-const DEFAULT_DURATION = 3500
+const DEFAULT_DURATION = 2500
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([])
@@ -15,9 +15,11 @@ export function ToastProvider({ children }) {
   }, [])
 
   const push = useCallback(
-    (message, { type = 'info', duration = DEFAULT_DURATION } = {}) => {
+    (message, { type = 'info', duration = DEFAULT_DURATION, onPress } = {}) => {
       const id = idRef.current++
-      setToasts((list) => [...list, { id, message, type, duration }])
+      // One toast at a time: a new one replaces the current one. `onPress`
+      // makes the toast tappable (it runs, then the toast closes).
+      setToasts([{ id, message, type, duration, onPress }])
       if (duration) setTimeout(() => dismiss(id), duration)
       return id
     },
@@ -27,7 +29,14 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={{ push, dismiss }}>
       {children}
-      <div className="g-toast-region" role="status" aria-live="polite">
+      {/* game-root: the design tokens (--panel, --z-toast, fonts, the text-outline
+          opt-out) are scoped to it, and this region renders outside the game
+          page, so without it every toast was an unstyled line of dark text. */}
+      <div
+        className="g-toast-region game-root"
+        role="status"
+        aria-live="polite"
+      >
         {toasts.map((t) => (
           <ToastItem key={t.id} toast={t} onDismiss={() => dismiss(t.id)} />
         ))}
@@ -51,7 +60,11 @@ function ToastItem({ toast, onDismiss }) {
   return (
     <div
       className={`g-toast g-toast-${toast.type}`}
-      onClick={onDismiss}
+      onClick={() => {
+        toast.onPress?.()
+        onDismiss()
+      }}
+      role={toast.onPress ? 'button' : undefined}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
     >

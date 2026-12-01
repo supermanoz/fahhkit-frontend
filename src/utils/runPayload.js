@@ -32,6 +32,39 @@ export function stepsSourceForPayload(run) {
     : undefined
 }
 
+// POST /v1/run refuses a run with more than this many points, and a point
+// whose timestamp is outside the run by more than the slack below. A queued
+// run must never be refused for size, so the list is brought inside both.
+export const MAX_RUN_POINTS = 20000
+export const POINT_TIME_SLACK_MS = 5 * 60 * 1000
+
+// Evenly thins `points` to at most `max`, always keeping the first and last
+// (so the start, the finish and the order of the route are untouched).
+export function thinPoints(points, max = MAX_RUN_POINTS) {
+  if (!Array.isArray(points) || points.length <= max) return points ?? []
+  if (max < 2) return points.slice(0, max)
+  const out = new Array(max)
+  const last = points.length - 1
+  for (let i = 0; i < max; i++)
+    out[i] = points[Math.round((i * last) / (max - 1))]
+  return out
+}
+
+// Drops points stamped outside [start - slack, end + slack] (a clock hiccup)
+// - unless that would leave nothing to send. Points without a usable
+// timestamp are kept.
+export function pointsWithinRun(points, startMs, endMs) {
+  if (!Array.isArray(points)) return []
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return points
+  const lo = startMs - POINT_TIME_SLACK_MS
+  const hi = endMs + POINT_TIME_SLACK_MS
+  const kept = points.filter((p) => {
+    const t = Number(p?.timestamp)
+    return !Number.isFinite(t) || (t >= lo && t <= hi)
+  })
+  return kept.length >= 2 || kept.length === points.length ? kept : points
+}
+
 const epochMs = (v) => {
   const t = new Date(v).getTime()
   return Number.isFinite(t) ? t : undefined
@@ -57,7 +90,9 @@ export function buildRunPayload(run, { offline = false } = {}) {
   const version = import.meta.env.VITE_APP_VERSION
   return {
     eventId: null,
-    points: run.points ?? [],
+    points: thinPoints(
+      pointsWithinRun(run.points, epochMs(run.startedAt), epochMs(run.endedAt))
+    ),
     distance: run.distance,
     duration: run.duration,
     startedAt: toLocalDateTimeString(new Date(run.startedAt)),
@@ -95,6 +130,8 @@ export function buildRunSummary(run) {
     startedAt: new Date(run.startedAt).toISOString(),
     endedAt: new Date(run.endedAt).toISOString(),
     pointCount: run.points?.length ?? 0,
+    // The phone's own step count (null when the sensor had none).
+    steps: stepsForPayload(run) ?? null,
     challengeId: run.challengeId || null,
     clubWarId: run.clubWarId || null,
   }

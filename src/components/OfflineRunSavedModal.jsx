@@ -9,19 +9,21 @@ import {
 } from '../utils/run'
 import { isTerritoryMode } from '../utils/postRun'
 import { LATE_TERRITORY_COPY, MAX_SUBMISSION_AGE_DAYS } from '../utils/runLate'
+import { describeOfflineQueued } from '../utils/runResultMessages'
 import './OfflineRuns.css'
 
 // Shown right after a run ends with no connection (or the upload could not
 // reach the server): the run is safely on the phone and uploads by itself.
 // XP / coins / territory are PENDING - no numbers are invented here.
-export default function OfflineRunSavedModal({ run, onClose }) {
+export default function OfflineRunSavedModal({ run, onClose, queued = 1 }) {
   const s = run?.summary
+  const msg = describeOfflineQueued({ queued })
   return (
     <GameModal
       open={Boolean(run)}
       onClose={onClose}
       tone="info"
-      title="Run saved"
+      title={msg.title}
       overlayClassName="game-end-run-overlay"
     >
       {s && (
@@ -42,32 +44,37 @@ export default function OfflineRunSavedModal({ run, onClose }) {
               <b>{formatDuration(s.duration)}</b>
               <i>Time</i>
             </span>
+            {s.steps != null && (
+              <span>
+                <b>{s.steps.toLocaleString()}</b>
+                <i>Steps</i>
+              </span>
+            )}
           </div>
           <p
             className="offline-saved-status"
             data-testid="offline-saved-status"
           >
             <span className="offline-saved-dot" aria-hidden="true" />
-            Waiting for internet to submit
+            {msg.why}
           </p>
-          <p className="game-end-run-summary">
-            Your run is saved on this phone and will upload by itself when
-            you&apos;re back online.
+          <p className="game-end-run-summary" data-testid="offline-saved-why">
+            {msg.todo}
           </p>
           <p
             className="game-end-run-summary"
             data-testid="offline-saved-deadline"
           >
-            It has to reach the server within {MAX_SUBMISSION_AGE_DAYS} days of
-            the run.
+            Upload within {MAX_SUBMISSION_AGE_DAYS} days.
           </p>
-          {/* Territory only exists for a Conquer run - Training, PvP and Club
-              War never show it, and only Conquer has the 48 h limit. */}
-          <p className="offline-saved-pending">
-            {isTerritoryMode(s.mode)
-              ? 'XP · Coins · Territory: '
-              : 'XP · Coins: '}
-            <b>pending</b>
+          {/* These numbers are measured on the phone. Nothing earned (XP,
+              coins, territory, quests) is shown until the server has scored
+              the run - never a guess. */}
+          <p
+            className="offline-saved-pending"
+            data-testid="offline-saved-pending"
+          >
+            Rewards update after upload.
           </p>
           {isTerritoryMode(s.mode) && (
             <p

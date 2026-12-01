@@ -62,6 +62,8 @@ function read(obj) {
   return { known: false, slug: NO_BORDER }
 }
 
+export const borderSlugFromField = fromBorderField
+
 export function getBorderFromPayload(obj) {
   return read(obj).slug
 }

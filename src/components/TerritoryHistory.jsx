@@ -9,7 +9,8 @@ import {
   outlinePath,
   rowTitleLabel,
 } from '../utils/territoryHistory'
-import { formatArea } from '../utils/territoryGame'
+import AreaText from './AreaText'
+import { formatArea } from '../utils/formatArea'
 import { playerName } from '../utils/playerName'
 import { NON_EXPORTABLE_PROPS } from '../utils/runExportGuard'
 import { IconChevronLeft, IconChevronRight } from './GameIcons'
@@ -45,7 +46,7 @@ function Row({ row, isOwn, onOpenRun, onShowOnMap, mapBlocked }) {
     <>
       <Outline points={row.outline} />
       <div className="th-main">
-        <span className="th-area">{formatArea(row.areaSqMeters)}</span>
+        <AreaText className="th-area" value={row.areaSqMeters} />
         <span className="th-meta">{rowTitleLabel(row)}</span>
         {(dist || mode) && (
           <span className="th-meta">

@@ -450,7 +450,9 @@ export function createVehicleDetector({
         vehicleSinceMs != null &&
         timestamp - vehicleSinceMs >= VEHICLE_SUSTAIN_SECONDS * 1000
       ) {
-        state = VehicleState.VEHICLE
+        // Vehicle confirmed: no grace period, the run is discarded outright
+        // (mirrors the backend, which rejects a vehicle-speed run).
+        state = VehicleState.DISCARDED
         episodeStartMs = timestamp
         // Take back what the window needed time to recognise.
         reclaimMeters = samples

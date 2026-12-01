@@ -55,22 +55,7 @@ describe('gameAuthReducer', () => {
     expect(next.screen).toBe(SCREEN.SIGN_IN)
   })
 
-  it("a moderator's first login is routed to Set Password instead of signing in", () => {
-    const submitting = {
-      ...initialGameAuthState,
-      screen: SCREEN.SIGN_IN,
-      submitting: true,
-    }
-    const next = gameAuthReducer(submitting, {
-      type: 'SIGN_IN_NEEDS_PASSWORD_SETUP',
-      mobileNumber: '9800000000',
-    })
-    expect(next.screen).toBe(SCREEN.SET_PASSWORD)
-    expect(next.pendingMobile).toBe('9800000000')
-    expect(next.submitting).toBe(false)
-  })
-
-  it('sign-up success records the sent email and starts the resend cooldown', () => {
+  it('sign-up success records the sent email', () => {
     const submitting = {
       ...initialGameAuthState,
       screen: SCREEN.SIGN_UP,
@@ -82,7 +67,6 @@ describe('gameAuthReducer', () => {
       mobileNumber: '9811111111',
     })
     expect(next.signUpSentEmail).toBe('sita@gmail.com')
-    expect(next.resendCooldownSeconds).toBe(30)
     expect(next.pendingMobile).toBe('9811111111')
     expect(next.submitting).toBe(false)
   })
@@ -91,61 +75,6 @@ describe('gameAuthReducer', () => {
     const sent = { ...initialGameAuthState, signUpSentEmail: 'sita@gmail.com' }
     const next = gameAuthReducer(sent, { type: 'RESET_SIGN_UP_SENT' })
     expect(next.signUpSentEmail).toBeNull()
-  })
-
-  it('forgot-password success flips forgotSent and remembers the mobile number', () => {
-    const submitting = {
-      ...initialGameAuthState,
-      screen: SCREEN.FORGOT,
-      submitting: true,
-    }
-    const next = gameAuthReducer(submitting, {
-      type: 'FORGOT_SENT',
-      mobileNumber: '9822222222',
-    })
-    expect(next.forgotSent).toBe(true)
-    expect(next.pendingMobile).toBe('9822222222')
-    expect(next.submitting).toBe(false)
-  })
-
-  it('RESET_FORGOT_SENT clears the sent confirmation (Back from the sent screen)', () => {
-    const sent = { ...initialGameAuthState, forgotSent: true }
-    const next = gameAuthReducer(sent, { type: 'RESET_FORGOT_SENT' })
-    expect(next.forgotSent).toBe(false)
-  })
-
-  it('RESEND_STARTED restarts the 30s resend cooldown', () => {
-    const next = gameAuthReducer(initialGameAuthState, {
-      type: 'RESEND_STARTED',
-    })
-    expect(next.resendCooldownSeconds).toBe(30)
-  })
-
-  it('setting a new password ends the flow on its own success step, not auto-authenticated', () => {
-    const submitting = {
-      ...initialGameAuthState,
-      screen: SCREEN.SET_PASSWORD,
-      submitting: true,
-      forgotSent: true,
-      signUpSentEmail: 'sita@gmail.com',
-    }
-    const next = gameAuthReducer(submitting, {
-      type: 'SET_PASSWORD_DONE',
-      mobileNumber: '9800000000',
-    })
-    expect(next.screen).toBe(SCREEN.SET_PASSWORD)
-    expect(next.passwordUpdated).toBe(true)
-    expect(next.banner).toBeNull()
-    expect(next.forgotSent).toBe(false)
-    expect(next.signUpSentEmail).toBeNull()
-    expect(next.pendingMobile).toBe('9800000000')
-    // Its Sign In button: leaving the success step resets it.
-    const signIn = gameAuthReducer(next, {
-      type: 'GO_TO',
-      screen: SCREEN.SIGN_IN,
-    })
-    expect(signIn.passwordUpdated).toBe(false)
-    expect(signIn.pendingMobile).toBe('9800000000')
   })
 
   it('SUBMIT_ERROR can carry a warning kind (amber) instead of the default error', () => {
@@ -191,15 +120,13 @@ describe('gameAuthReducer', () => {
     expect(next.cooldownSeconds).toBe(30)
   })
 
-  it('TICK_COOLDOWNS counts both cooldowns down and floors at zero', () => {
+  it('TICK_COOLDOWNS counts the cooldown down and floors at zero', () => {
     const ticking = {
       ...initialGameAuthState,
       cooldownSeconds: 1,
-      resendCooldownSeconds: 0,
     }
     const next = gameAuthReducer(ticking, { type: 'TICK_COOLDOWNS' })
     expect(next.cooldownSeconds).toBe(0)
-    expect(next.resendCooldownSeconds).toBe(0)
   })
 
   it('an unknown action is a no-op', () => {

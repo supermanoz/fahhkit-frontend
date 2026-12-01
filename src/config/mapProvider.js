@@ -1,6 +1,6 @@
 // The ONE place the basemap provider (style/tile URL + its required credits)
 // and the route-snapping provider are configured. Everything defaults to the
-// current free setup (OpenFreeMap + the public OSRM demo), so with no env vars
+// current free setup (OpenFreeMap + the FOSSGIS OSRM foot router), so with no env vars
 // set nothing changes. To swap a provider set the VITE_* variables below (see
 // .env.example); no other file hard-codes a map or routing URL.
 //
@@ -18,7 +18,8 @@
 //   VITE_MAP_RASTER_URL       raster tile URL for the small Leaflet run map
 //                             (default: OpenStreetMap's)
 //   VITE_ROUTING_PROVIDER     'osrm' (default) | 'none' (no snapping, raw taps)
-//   VITE_ROUTING_URL          OSRM-compatible base, ending in /route/v1
+//   VITE_ROUTING_URL          OSRM-compatible base, ending in /route/v1, that
+//                             serves a FOOT profile at <base>/foot/...
 //   VITE_ROUTING_API_KEY      optional, appended to every routing request
 //   VITE_ROUTING_API_KEY_PARAM  query param name for it (default 'key')
 //
@@ -27,7 +28,10 @@
 
 export const OPENFREEMAP_STYLE_TEMPLATE =
   'https://tiles.openfreemap.org/styles/{style}'
-export const OSRM_DEMO_URL = 'https://router.project-osrm.org/route/v1'
+// Walking routes: FOSSGIS's OSRM *foot* instance (real pedestrian profile, no
+// key, fair-use ~1 req/s). The router.project-osrm.org demo is car-only.
+export const OSRM_FOOT_URL =
+  'https://routing.openstreetmap.de/routed-foot/route/v1'
 export const OSM_RASTER_URL =
   'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
 
@@ -180,7 +184,7 @@ export function resolveMapConfig(env = {}) {
     routing: {
       provider: routingProvider,
       enabled: routingProvider !== 'none',
-      baseUrl: (clean(env.VITE_ROUTING_URL) || OSRM_DEMO_URL).replace(
+      baseUrl: (clean(env.VITE_ROUTING_URL) || OSRM_FOOT_URL).replace(
         /\/+$/,
         ''
       ),

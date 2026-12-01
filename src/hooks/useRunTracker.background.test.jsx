@@ -105,6 +105,8 @@ describe('active run vs. app hidden', () => {
   })
 
   it('keeps the watch, accepts points, accumulates distance and updates the Live Activity while hidden', async () => {
+    // Only the intervals are faked: the Live Activity refreshes every 5 s.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const { result } = renderHook(() => useRunTracker())
     await act(async () => {
       result.current.start(null)
@@ -128,8 +130,12 @@ describe('active run vs. app hidden', () => {
     expect(result.current.status).toBe('tracking')
     expect(result.current.distance).toBeGreaterThan(before)
     expect(result.current.path.length).toBeGreaterThan(pointsBefore)
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
     expect(notif.update).toHaveBeenCalled() // Live Activity keeps updating
     expect(notif.stop).not.toHaveBeenCalled()
+    vi.useRealTimers()
   })
 
   it('the run timer keeps ticking while hidden', async () => {

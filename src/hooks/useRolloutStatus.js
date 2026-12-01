@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { haversineDistance } from '../utils/run'
 import { isUsableFix } from '../utils/gpsFix'
 import { ApiError } from '../api/client'
@@ -9,14 +9,17 @@ import {
 } from '../api/territoryRollout'
 import { recordRolloutCheck } from '../utils/rolloutDebug'
 import {
-  initialRolloutState,
-  rolloutStatusReducer,
   shouldShowRolloutModal,
-  shouldShowRolloutChip,
   isRolloutBlocked,
-  isRolloutPending,
   PHASE,
 } from '../utils/rolloutStatusState'
+import {
+  dispatchRollout,
+  getRolloutMeta,
+  resetRollout,
+  setRolloutMeta,
+  useRolloutState,
+} from '../state/rolloutStore'
 
 const RECHECK_DISTANCE_M = 1000
 const RETRY_MS = 20000
@@ -30,8 +33,9 @@ const TTL_POLL_MS = 30000
 const RESUME_MIN_INTERVAL_MS = 30000
 
 // Checks whether territory capture is available in the player's region and
-// exposes what GamePage needs to show the proactive popup or the
-// "already requested" chip. `position` is whatever GamePage already has from
+// writes the answer to the shared store (state/rolloutStore.js), which every
+// entry point reads through isTerritoryAvailable. It exposes what GamePage
+// needs to show the "Game not rolled out" popup and shade Territory Capture. `position` is whatever GamePage already has from
 // its standing GPS watch (liveLocation) - this hook never prompts for
 // location itself ("never ask for location twice in a row").
 //
@@ -50,27 +54,47 @@ const RESUME_MIN_INTERVAL_MS = 30000
 // `userId` resets everything when a different player signs in.
 //
 // A failed check (offline, 404 because the backend hasn't deployed the
-// endpoint, ...) is an unknown state: `blocked` stays false and no popup
-// shows, but `pending` is true - GamePage keeps the game locked until an
-// answer confirms the area (a re-check that fails after a KNOWN answer keeps
-// that answer). A successful answer
-// with rolledOut:false always wins: popup + lock. Every check is recorded in
+// endpoint, location denied, ...) FAILS OPEN: an unknown state, `blocked`
+// stays false, no popup, nothing shaded, and the check is retried later (a
+// re-check that fails after a KNOWN answer keeps that answer). A successful
+// answer with rolledOut:false always wins: popup + Territory lock. A recent
+// answer (< RECHECK_TTL_MS, same area) is reused after the game page remounts.
+// Every check is recorded in
 // utils/rolloutDebug.js (coordinates sent, response, decision) and shown in
 // Settings > About on test/dev builds.
 export function useRolloutStatus(
   position,
   { userId = null, resumeTick = 0 } = {}
 ) {
-  const [state, dispatch] = useReducer(
-    rolloutStatusReducer,
-    initialRolloutState
-  )
+  // The store outlives this component: never show another player's answer.
+  const seenUserRef = useRef(undefined)
+  if (seenUserRef.current === undefined) {
+    seenUserRef.current = userId
+    if (getRolloutMeta().userId !== userId)
+      resetRollout(userId, { silent: true })
+  }
+  const state = useRolloutState()
+  const dispatch = dispatchRollout
+  // The store outlives this component: when the same player is still signed in
+  // and the last answer is fresh, start from it (position + time) instead of
+  // asking again - "cache at most a few minutes".
+  const cached = (() => {
+    const m = getRolloutMeta()
+    const fresh =
+      m.userId === userId &&
+      m.at > 0 &&
+      Date.now() - m.at < RECHECK_TTL_MS &&
+      m.lat != null
+    return fresh ? m : null
+  })()
   // Last position a check was made for - a re-check only fires once the
   // player has moved RECHECK_DISTANCE_M away from it (so a GPS wobble never
   // re-fires it, but travelling into/out of a rolled-out city does).
-  const checkedAtRef = useRef(null)
+  const checkedAtRef = useRef(
+    cached ? { lat: cached.lat, lng: cached.lng, tick: 0 } : null
+  )
   const inFlightRef = useRef(false)
-  const lastCheckAtRef = useRef(0)
+  const lastCheckAtRef = useRef(cached ? cached.at : 0)
   // Set when the app comes back to the foreground: { at, base } - the next
   // fix that is NEWER than `base` (and not older than `at`) triggers a check.
   const resumeRef = useRef(null)
@@ -89,12 +113,21 @@ export function useRolloutStatus(
   const userRef = useRef(userId)
   useEffect(() => {
     if (userRef.current === userId) return
+    const previous = userRef.current
     userRef.current = userId
+    // The profile loads a moment after sign-in: null -> id is the SAME
+    // session finding out who it is, not another player. Keep the check that
+    // is already running/done and only note the id on the cache.
+    if (previous == null && userId != null) {
+      setRolloutMeta({ userId })
+      return
+    }
     generationRef.current += 1
     checkedAtRef.current = null
     resumeRef.current = null
     inFlightRef.current = false
-    dispatch({ type: 'RESET' })
+    lastCheckAtRef.current = 0
+    resetRollout(userId)
     setRetryTick((n) => n + 1)
   }, [userId])
 
@@ -155,6 +188,12 @@ export function useRolloutStatus(
     }
     inFlightRef.current = true
     lastCheckAtRef.current = Date.now()
+    setRolloutMeta({
+      userId,
+      at: lastCheckAtRef.current,
+      lat: position.lat,
+      lng: position.lng,
+    })
 
     dispatch({ type: 'CHECK_START' })
     getRolloutStatus(position.lat, position.lng)
@@ -188,6 +227,7 @@ export function useRolloutStatus(
         // other error: unknown state - treated as available (never locks).
         // Forget where we checked so the retry timer tries again.
         checkedAtRef.current = null
+        setRolloutMeta({ at: 0 })
         const errorText =
           err instanceof ApiError
             ? err.status === 0
@@ -208,7 +248,7 @@ export function useRolloutStatus(
       .finally(() => {
         if (generation === generationRef.current) inFlightRef.current = false
       })
-  }, [position, retryTick, ttlTick])
+  }, [position, retryTick, ttlTick, userId, dispatch])
 
   // Retry while the state is unknown.
   useEffect(() => {
@@ -218,7 +258,14 @@ export function useRolloutStatus(
   }, [state.phase, retryTick])
 
   async function request() {
-    if (!isUsableFix(position)) return
+    if (!isUsableFix(position)) {
+      dispatch({
+        type: 'REQUEST_FAILED',
+        message:
+          'We can\u2019t find your location right now. Try again in a bit.',
+      })
+      return
+    }
     dispatch({ type: 'REQUEST_START' })
     try {
       const result = await requestRolloutApi(position.lat, position.lng)
@@ -226,16 +273,18 @@ export function useRolloutStatus(
     } catch (err) {
       if (
         err instanceof ApiError &&
-        err.message === ALREADY_ROLLED_OUT_MESSAGE
+        (err.errorCode === 'ALREADY_ROLLED_OUT' ||
+          err.message === ALREADY_ROLLED_OUT_MESSAGE)
       ) {
+        // It went live between the check and the tap: unlock now, and ask the
+        // status endpoint again so the cache matches the server.
         dispatch({ type: 'REQUEST_ALREADY_ROLLED_OUT' })
+        checkedAtRef.current = null
+        setRetryTick((n) => n + 1)
       } else {
         dispatch({
           type: 'REQUEST_FAILED',
-          message:
-            err instanceof ApiError
-              ? err.message
-              : 'Could not send that request - try again in a bit.',
+          message: friendlyRequestError(err),
         })
       }
     }
@@ -248,10 +297,21 @@ export function useRolloutStatus(
   return {
     state,
     showModal: shouldShowRolloutModal(state),
-    showChip: shouldShowRolloutChip(state),
     blocked: isRolloutBlocked(state),
-    pending: isRolloutPending(state),
     request,
     dismiss,
   }
+}
+
+// Players never see raw server text for a failed request.
+function friendlyRequestError(err) {
+  if (err instanceof ApiError) {
+    if (err.status === 0) {
+      return 'No connection. Check your internet and try again.'
+    }
+    if (err.errorCode === 'LOCATION_NOT_RESOLVED') {
+      return 'We couldn\u2019t work out which city you\u2019re in. Try again in a bit.'
+    }
+  }
+  return 'Couldn\u2019t send your request. Please try again.'
 }

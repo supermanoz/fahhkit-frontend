@@ -5,6 +5,7 @@ import GameButton from './ui/GameButton'
 import Price from './Price'
 import ShieldArt, { tierTile } from './ShieldArt'
 import { Skeleton } from '../game/ui/Misc'
+import { GameModal, GameActions } from '../game/ui/GameModal'
 import { useNumberRollup } from '../game/ui/useNumberRollup'
 import { IconShield } from './GameIcons'
 import { afterCoinChange } from '../state/coins'
@@ -21,7 +22,6 @@ import {
 } from '../utils/shield'
 import './ShieldHub.css'
 
-const MAX_QTY = 99
 // Last inventory read, so "My Shields" still shows counts when offline.
 let cachedOwned = null // { [storeItemId]: quantity }
 
@@ -48,56 +48,19 @@ function Chips({ item }) {
   )
 }
 
-function Stepper({ value, max, onChange, name }) {
-  return (
-    <div className="sh-stepper" role="group" aria-label={`${name} quantity`}>
-      <button
-        type="button"
-        className="sh-step"
-        aria-label={`Fewer ${name}`}
-        disabled={value <= 1}
-        onClick={() => onChange(value - 1)}
-      >
-        −
-      </button>
-      <span className="sh-qty" data-testid="shield-qty" aria-live="polite">
-        {value}
-      </span>
-      <button
-        type="button"
-        className="sh-step"
-        aria-label={`More ${name}`}
-        disabled={value >= max}
-        onClick={() => onChange(value + 1)}
-      >
-        +
-      </button>
-    </div>
-  )
-}
-
-function OwnedCount({ value }) {
-  return (
-    <span data-testid="shield-owned">
-      {useNumberRollup(value, { duration: 350 })}
-    </span>
-  )
-}
-
 function StoreCard({
   item,
   index,
-  owned,
   pulse,
   balance,
   offline,
   busy,
   onBuy,
   onShort, // (missing) => toast + open the Get more screen
+  onInfo, // (item, index) => open the shield info popup
 }) {
   const reduced = useReducedMotion()
   const controls = useAnimationControls()
-  const [qty, setQty] = useState(1)
   const [shake, setShake] = useState(0)
   // Staggered entrance (skipped under reduced motion).
   useEffect(() => {
@@ -115,45 +78,40 @@ function StoreCard({
   }, [pulse, reduced, controls])
   const price = shieldPrice(item)
   const known = balance != null
-  const maxAffordable = known
-    ? Math.min(MAX_QTY, Math.max(1, Math.floor(balance / price) || 1))
-    : MAX_QTY
-  const n = Math.min(qty, maxAffordable)
+  const n = 1
   const total = price * n
   const missing = known ? Math.max(0, total - balance) : 0
   const poor = missing > 0
   return (
     <motion.li
-      className={`sh-card sh-tier-${index}`}
+      className={`sh-card sh-box sh-tier-${index}`}
       data-testid="shield-tier"
       initial={reduced ? false : { opacity: 0, y: 18 }}
       animate={controls}
       transition={{ delay: reduced ? 0 : index * 0.06, duration: 0.28 }}
       whileTap={reduced ? undefined : { scale: 0.985 }}
     >
-      <div className="sh-top">
-        <div className="sh-tile" style={{ background: tierTile(index) }}>
-          <ShieldArt tier={index} size={32 + index * 4} />
-        </div>
+      <button
+        type="button"
+        className="sh-top sh-info-btn"
+        data-testid="shield-info"
+        aria-label={`About ${shieldDisplayName(item)}`}
+        aria-haspopup="dialog"
+        onClick={() => onInfo?.(item, index)}
+      >
+        <span className="sh-frame">
+          <span className="sh-window" style={{ background: tierTile(index) }}>
+            <ShieldArt tier={index} size={44 + index * 4} />
+          </span>
+          <span className="sh-info-i" aria-hidden="true">
+            i
+          </span>
+        </span>
         <div className="sh-main">
-          <div className="sh-name-row">
-            <strong className="sh-name">{shieldDisplayName(item)}</strong>
-            {owned > 0 && (
-              <span className="sh-own" data-testid="shield-own-tag">
-                You own <OwnedCount value={owned} />
-              </span>
-            )}
-          </div>
-          <Chips item={item} />
+          <strong className="sh-name">{shieldDisplayName(item)}</strong>
         </div>
-      </div>
+      </button>
       <div className="sh-buy">
-        <Stepper
-          value={n}
-          max={maxAffordable}
-          name={shieldDisplayName(item)}
-          onChange={setQty}
-        />
         <GameButton
           // Same label + layout either way. Short on coins: still tappable,
           // but muted with a dark-red price; a tap shakes it and sends the
@@ -183,16 +141,72 @@ function StoreCard({
   )
 }
 
+// Popup describing a shield: what it does, what it covers, how long it lasts.
+function ShieldInfoModal({ info, onClose }) {
+  const item = info?.item
+  const index = info?.index ?? 0
+  // Keep the last item while the exit animation plays.
+  const last = useRef(null)
+  if (item) last.current = { item, index }
+  const shown = last.current
+  return (
+    <GameModal
+      open={Boolean(item)}
+      onClose={onClose}
+      tone="info"
+      title={shown ? shieldDisplayName(shown.item) : ''}
+      className="sh-info-modal"
+    >
+      {shown && (
+        <div className="sh-info" data-testid="shield-info-modal">
+          <div
+            className="sh-info-tile"
+            style={{ background: tierTile(shown.index) }}
+          >
+            <ShieldArt tier={shown.index} size={64 + shown.index * 6} />
+          </div>
+          <p className="sh-info-lead">
+            Protects one of your territories from capture.
+          </p>
+          <div className="sh-info-stats">
+            <div className="sh-info-stat">
+              <span className="sh-info-label">Covers</span>
+              <strong>
+                {formatAreaCompact(shown.item.shieldMaxAreaSqMeters)}
+              </strong>
+            </div>
+            <div className="sh-info-stat">
+              <span className="sh-info-label">Lasts</span>
+              <strong>{shieldDurationLabel(shown.item)}</strong>
+            </div>
+          </div>
+          <GameActions>
+            <GameButton variant="gold" sound fullWidth onClick={onClose}>
+              Got it
+            </GameButton>
+          </GameActions>
+        </div>
+      )}
+    </GameModal>
+  )
+}
+
+// Same shape as a store card: tile + name/chips on top, stepper + buy below.
 function Skeletons() {
   return (
-    <ul className="sh-list" aria-hidden="true">
+    <ul className="sh-list" aria-hidden="true" data-testid="shield-skeleton">
       {[0, 1, 2].map((i) => (
-        <li className="sh-card sh-row" key={i}>
-          <Skeleton width={72} height={72} />
-          <div className="sh-main">
-            <Skeleton width="55%" height={20} />
-            <Skeleton width="80%" height={16} />
-            <Skeleton width="100%" height={44} />
+        <li className="sh-card sh-skel" key={i}>
+          <div className="sh-top">
+            <Skeleton width={56} height={56} className="sh-skel-bar" />
+            <div className="sh-main">
+              <Skeleton width="55%" height={20} className="sh-skel-bar" />
+              <Skeleton width="75%" height={18} className="sh-skel-bar" />
+            </div>
+          </div>
+          <div className="sh-buy">
+            <Skeleton width={96} height={40} className="sh-skel-bar" />
+            <Skeleton height={40} className="sh-skel-bar" />
           </div>
         </li>
       ))}
@@ -200,19 +214,31 @@ function Skeletons() {
   )
 }
 
-function MyRow({ item, index, qty, onUse, blockedReason }) {
+function MyRow({ item, index, qty, onUse, onInfo, blockedReason }) {
   return (
     <li
       className={`sh-card sh-row sh-tier-${index}`}
       data-testid="inventory-row"
     >
-      <div className="sh-tile is-small" style={{ background: tierTile(index) }}>
-        <ShieldArt tier={index} size={32 + index * 4} />
-      </div>
-      <div className="sh-main">
-        <strong className="sh-name">{shieldDisplayName(item)}</strong>
-        <Chips item={item} />
-      </div>
+      <button
+        type="button"
+        className="sh-info-btn sh-info-row"
+        data-testid="shield-info"
+        aria-label={`About ${shieldDisplayName(item)}`}
+        aria-haspopup="dialog"
+        onClick={() => onInfo?.(item, index)}
+      >
+        <div
+          className="sh-tile is-small"
+          style={{ background: tierTile(index) }}
+        >
+          <ShieldArt tier={index} size={32 + index * 4} />
+        </div>
+        <div className="sh-main">
+          <strong className="sh-name">{shieldDisplayName(item)}</strong>
+          <Chips item={item} />
+        </div>
+      </button>
       <div className="sh-use">
         <span className="sh-count" data-testid="inventory-qty">
           x{qty}
@@ -249,6 +275,8 @@ export default function ShieldHub({
   const [busyId, setBusyId] = useState(null)
   const [pulse, setPulse] = useState({}) // id -> counter
   const [buyError, setBuyError] = useState(null)
+  const [info, setInfo] = useState(null) // { item, index }
+  const openInfo = useCallback((item, index) => setInfo({ item, index }), [])
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -273,6 +301,15 @@ export default function ShieldHub({
       .catch(() => alive.current && setError(true))
   }, [])
   useEffect(load, [load, inventoryKey])
+
+  // Cheapest first; the three boxes are the three backend SHIELD items.
+  const storeTiers = useMemo(
+    () =>
+      [...(tiers || [])]
+        .sort((a, b) => shieldPrice(a) - shieldPrice(b))
+        .slice(0, 3),
+    [tiers]
+  )
 
   const totalOwned = useMemo(
     () => Object.values(owned || {}).reduce((a, b) => a + b, 0),
@@ -318,7 +355,10 @@ export default function ShieldHub({
     .filter((r) => r.qty > 0)
 
   return (
-    <div className="sh-hub" data-testid="shield-hub">
+    <div
+      className={`sh-hub${tab === 'mine' ? ' is-mine' : ''}`}
+      data-testid="shield-hub"
+    >
       <p className="sh-intro">
         Shields stop anyone capturing or splitting your territory.
       </p>
@@ -373,18 +413,18 @@ export default function ShieldHub({
         <Skeletons />
       ) : tab === 'store' ? (
         <>
-          <ul className="sh-list">
-            {tiers.map((item, i) => (
+          <ul className="sh-list sh-grid">
+            {storeTiers.map((item, i) => (
               <StoreCard
                 key={item.id}
                 item={item}
                 index={i}
-                owned={owned?.[item.id] || 0}
                 pulse={pulse[item.id] || 0}
                 balance={balance}
                 offline={offline}
                 busy={busyId === item.id}
                 onBuy={handleBuy}
+                onInfo={openInfo}
                 onShort={(missing) => {
                   onToast?.(
                     `You need ${formatCoins(missing)} more Fahhcoin`,
@@ -427,11 +467,13 @@ export default function ShieldHub({
               qty={qty}
               blockedReason={useBlockedReason}
               onUse={onUse}
+              onInfo={openInfo}
             />
           ))}
           {useBlockedReason && <p className="sh-note">{useBlockedReason}</p>}
         </ul>
       )}
+      <ShieldInfoModal info={info} onClose={() => setInfo(null)} />
     </div>
   )
 }

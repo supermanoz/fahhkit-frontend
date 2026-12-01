@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GameModal, GameActions } from '../game/ui/GameModal'
 import GameButton from './ui/GameButton'
-import { IconShield } from './GameIcons'
+import ShieldArt, { tierTile } from './ShieldArt'
 import { formatAreaCompact } from '../utils/formatArea'
 import { applyShield, getShieldInventory } from '../api/shield'
 import {
@@ -14,6 +14,7 @@ import {
   shieldDurationLabel,
   shieldRemainingMs,
   shieldSizeLabel,
+  shieldTierIndex,
   shieldTooSmallReason,
 } from '../utils/shield'
 import './ShieldSheet.css'
@@ -190,8 +191,12 @@ export default function ApplyShieldPicker({
                     setChosen(storeItem)
                   }}
                 >
-                  <span className="ss-card-icon" aria-hidden="true">
-                    <IconShield />
+                  <span
+                    className="ss-card-icon"
+                    aria-hidden="true"
+                    style={{ background: tierTile(shieldTierIndex(storeItem)) }}
+                  >
+                    <ShieldArt tier={shieldTierIndex(storeItem)} size={30} />
                   </span>
                   <span className="ss-card-text">
                     <strong className="ss-card-name">

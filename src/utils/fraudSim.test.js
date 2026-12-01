@@ -140,11 +140,8 @@ describe('cheating is still caught', () => {
         expect(r.flagged, `seed ${seed}: ${[...r.states]}`).toBe(true)
         // Caught quickly, not after the whole run.
         expect(r.firstFlagAt).toBeLessThan(60)
-        // And what slipped through before the warning is taken back.
-        // (credited distance is now measured, not jitter-inflated, so the
-        // share is a little lower than with raw hops; the run is still
-        // flagged and discarded.)
-        expect(r.ratio).toBeGreaterThan(0.4)
+        // No warning phase: the whole run is discarded as soon as it is caught.
+        expect(r.discarded).toBe(true)
       }
     })
   }
@@ -241,7 +238,7 @@ describe('detector rules', () => {
     // ...but it does get there.
     expect(
       cruise(createVehicleDetector(), { speed: 4, wobble: 0.2, seconds: 50 })
-    ).toBe(VehicleState.VEHICLE)
+    ).toBe(VehicleState.DISCARDED)
   })
 
   it('body wobble without clean steps (armband) is not "no gait"', () => {

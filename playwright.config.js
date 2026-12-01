@@ -56,6 +56,19 @@ export default defineConfig({
       testMatch: /signup-form\.spec\.js/,
       use: { ...devices['iPhone 13'] },
     },
+    // Real iPhone engine (WebKit, touch) for layout bugs Chromium can't show:
+    // dvh/safe-area/overflow behave differently there.
+    {
+      name: 'webkit-iphone14',
+      testMatch:
+        /(territory-history-sheet|shop-fit|hero-stage|territory-rollout|area-format|territory-focus-score|shield)\.spec\.js/,
+      use: { ...devices['iPhone 14'] },
+    },
+    {
+      name: 'webkit-iphone-se',
+      testMatch: /(territory-history-sheet|shop-fit|hero-stage)\.spec\.js/,
+      use: { ...devices['iPhone SE'] },
+    },
     {
       name: 'desktop-1440',
       use: {

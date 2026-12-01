@@ -493,7 +493,7 @@
   border-radius: 999px;
   background: var(--divider);
   color: var(--game-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -599,7 +599,7 @@
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -785,7 +785,7 @@
 }
 
 .club-war-matchup-col-trophies {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--gold-text);
 }
@@ -848,7 +848,7 @@
 
 .club-war-matchup .club-war-run-badge,
 .club-war-matchup .club-war-points {
-  font-size: 10px;
+  font-size: 12px;
 }
 
 /* --- Loading skeleton (ClubWarPanel.jsx's own `loading` branch) --- */
@@ -1134,7 +1134,7 @@
   border: 2px solid var(--game-ink);
   background: var(--game-stone-dark);
   color: var(--text-title);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
 }
@@ -1407,7 +1407,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: #5a574b;
   white-space: nowrap;
@@ -1430,7 +1430,7 @@
   flex-shrink: 0;
   width: 14px;
   height: 14px;
-  color: #8a8777;
+  color: var(--text-muted-dark);
   transition: transform 0.15s ease;
 }
 
@@ -1473,7 +1473,7 @@
 }
 
 .club-war-history-expanded-run-time {
-  color: #8a8777;
+  color: var(--text-muted-dark);
   font-weight: 600;
 }
 
@@ -1497,9 +1497,9 @@
 }
 
 .club-war-history-contribution-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
-  color: #8a8777;
+  color: var(--text-muted-dark);
   text-transform: uppercase;
   letter-spacing: 0.02em;
 }
@@ -1530,7 +1530,7 @@
   border: 2px solid var(--game-ink);
   background: var(--white);
   color: #1f1e1a;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   cursor: pointer;
 }
@@ -1547,7 +1547,7 @@
   border: 1.5px solid var(--game-gold-dark);
   background: var(--game-gold);
   color: var(--game-ink);
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 900;
   text-transform: uppercase;
 }
@@ -1596,11 +1596,11 @@
 }
 
 .club-war-history-points.is-muted {
-  color: #8a8777;
+  color: var(--text-muted-dark);
 }
 
 .club-war-history-result-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   color: #5a574b;
   letter-spacing: 0.02em;
@@ -1751,7 +1751,7 @@
   border-radius: 6px;
   background: var(--row);
   color: var(--game-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -1935,4 +1935,25 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
+}
+
+/* Club war member icon with an avatar border: the border art overflows the
+   box, so the wrapper must not clip it or draw its own ring/fill. */
+.club-war-avatar:has(.ab),
+.club-war-history-avatar:has(.ab) {
+  overflow: visible;
+  border: 0;
+  background: none;
+}
+.club-war-avatar .ab,
+.club-war-history-avatar .ab {
+  --ab-size: 100% !important;
+}
+.club-war-avatar .club-war-member-face,
+.club-war-history-avatar .club-war-member-face {
+  border: 2px solid var(--game-ink);
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top center;
+  background: var(--row);
 }

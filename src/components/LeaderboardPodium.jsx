@@ -1,6 +1,8 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
+import StreakBadge from './StreakBadge'
+import { cloneElement, isValidElement } from 'react'
 import { AvatarWithBorder } from '../avatarBorders'
-import RankBadge from './RankBadge'
+import MedalMini from '../medals/MedalMini'
 import GameButton from './ui/GameButton'
 import { formatRank } from '../utils/leaderboardPaging'
 import './LeaderboardPodium.css'
@@ -8,13 +10,8 @@ import './LeaderboardPodium.css'
 // Top-3 podium (2 · 1 · 3, winner raised) above a ranked list for everyone
 // else. Shared by the Solo and Club leaderboards, so it takes pre-shaped
 // rows: { key, rank, name, area, avatarSrc?, player?, badge?, isPlayer?, onClick? }.
-// The podium spot IS the rank badge now (RankBadge - real art, see
-// scripts/slice-badges.mjs) - no avatar/club-badge/crown/rays/frame behind
-// it any more (see git history for that version); `entry.badge` (still set
-// by the Club leaderboard, a <ClubBadge>) is only read here for its
-// presence, to pick the player vs club badge art, never rendered itself.
-// Rank 4+ below keeps the plain numbered chip + real avatar/club-badge
-// treatment untouched - this replacement is the podium's top 3 only.
+// Each podium spot is the player's own avatar (or the club badge) with a
+// "1st/2nd/3rd" label, the name and the stat underneath.
 
 const AVATAR_COLORS = [
   '#ff7a29',
@@ -32,23 +29,43 @@ function colorFor(name) {
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]
 }
 
-function PodiumSpot({ entry, place, innerRef }) {
+const PLACE_LABEL = { 1: '1st', 2: '2nd', 3: '3rd' }
+// Avatar px: bigger than the 40px list avatars, 1st bigger still.
+const PODIUM_AVATAR = { 1: 76, 2: 60, 3: 60 }
+
+function PodiumSpot({ entry, place }) {
   if (!entry) return <div className={`lb-podium-spot place-${place}`} />
+  const size = PODIUM_AVATAR[place]
   return (
     <button
       type="button"
-      ref={innerRef}
       className={`lb-podium-spot place-${place} ${entry.isPlayer ? 'is-player' : ''}`}
       onClick={entry.onClick}
       disabled={!entry.onClick}
     >
-      <RankBadge
-        type={entry.badge ? 'club' : 'player'}
-        rank={place}
-        className="lb-podium-badge-img"
-      />
+      {entry.badge ? (
+        <span className="lb-podium-badge">
+          {isValidElement(entry.badge)
+            ? cloneElement(entry.badge, { size })
+            : entry.badge}
+        </span>
+      ) : (
+        <AvatarWithBorder
+          player={entry.player}
+          name={entry.name}
+          src={entry.avatarSrc}
+          size={size}
+          fallbackColor={colorFor(entry.name)}
+          initials={2}
+          animated
+          className="lb-avatar lb-podium-avatar"
+          wrapClassName="lb-podium-avatar-wrap"
+        />
+      )}
+      <span className="lb-podium-place">{PLACE_LABEL[place]}</span>
       <span className="lb-podium-name">
         {entry.name}
+        <StreakBadge count={entry.player?.streakCount} size="sm" />
         {entry.isPlayer && <span className="lb-you-tag">You</span>}
       </span>
       <span className="lb-podium-area">{entry.area}</span>
@@ -69,9 +86,25 @@ function RowContent({ entry }) {
       : String(entry.rank)
   const rankSize =
     rankText.length > 5 ? ' is-xlong' : rankText.length > 3 ? ' is-long' : ''
+  // Docked row only: still looking my rank up (small pulse), or not on the
+  // board at all ("Unranked": plain text, no number).
+  let rankCell
+  if (entry.rankLoading) {
+    rankCell = (
+      <span
+        className="lb-col-rank is-loading"
+        role="status"
+        aria-label="Finding your rank"
+      />
+    )
+  } else if (entry.rankText) {
+    rankCell = <span className="lb-col-rank is-text">{entry.rankText}</span>
+  } else {
+    rankCell = <span className={`lb-col-rank${rankSize}`}>{rankText}</span>
+  }
   return (
     <>
-      <span className={`lb-col-rank${rankSize}`}>{rankText}</span>
+      {rankCell}
       {entry.badge ? (
         <span className="lb-row-badge">{entry.badge}</span>
       ) : (
@@ -90,6 +123,8 @@ function RowContent({ entry }) {
       )}
       <span className="lb-col-name">
         {entry.name}
+        <MedalMini player={entry.player} />
+        <StreakBadge count={entry.player?.streakCount} size="sm" />
         {entry.isPlayer && <span className="lb-you-tag">You</span>}
       </span>
       <span className="lb-col-area">{entry.area}</span>
@@ -192,6 +227,9 @@ export default function LeaderboardPodium({
   return (
     <div className="lb">
       {showPodium && (
+        <p className="lb-refresh-note">Rankings update every 5 minutes.</p>
+      )}
+      {showPodium && (
         <div className="lb-podium">
           <PodiumSpot entry={second} place={2} />
           <PodiumSpot entry={first} place={1} />
@@ -229,7 +267,7 @@ export default function LeaderboardPodium({
 
 // The player's own standing, docked at the bottom of the leaderboard sheet.
 // Rendered by the parent as a SIBLING after the scrolling panel (never inside
-// it): { rank (number | null = unranked), name, avatarSrc?, badge?, area,
+// it): { rank (number | null = unranked), rankLoading?, rankText?, name, avatarSrc?, badge?, area,
 // onClick? }. null = nothing to dock (e.g. no club yet).
 export function LeaderboardDock({ me }) {
   if (!me) return null

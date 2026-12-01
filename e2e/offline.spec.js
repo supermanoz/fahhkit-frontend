@@ -158,6 +158,8 @@ async function endRunAndSave(page) {
 async function openMeTab(page) {
   await page.getByRole('button', { name: 'Open menu' }).click()
   await page.getByRole('button', { name: 'Me', exact: true }).click()
+  // Pending runs live under the Me tab's History sub-section.
+  await page.getByRole('button', { name: 'History', exact: true }).click()
 }
 
 test.describe('offline mode', () => {
@@ -206,11 +208,15 @@ test.describe('offline mode', () => {
     })
     await page.getByRole('button', { name: 'Open menu' }).click()
     await page.waitForTimeout(900) // radial spring-in
-    for (const name of ['Leaderboard', 'Shop', 'Mail', 'Club']) {
+    for (const name of ['Shop', 'Mail', 'Club']) {
       await expect(page.getByRole('button', { name, exact: true })).toHaveClass(
         /is-offline-locked/
       )
     }
+    // The Leaderboard stays open offline: it shows the last saved copy.
+    await expect(
+      page.getByRole('button', { name: 'Leaderboard', exact: true })
+    ).not.toHaveClass(/is-offline-locked/)
     await expect(
       page.getByRole('button', { name: 'Me', exact: true })
     ).not.toHaveClass(/is-offline-locked/)
@@ -220,15 +226,15 @@ test.describe('offline mode', () => {
     await shot(page, testInfo, '4-shaded-menu')
     // aria-disabled (not `disabled`): a real tap works and explains itself
     await page
-      .getByRole('button', { name: 'Leaderboard', exact: true })
+      .getByRole('button', { name: 'Shop', exact: true })
       .click({ force: true })
-    await expect(page.getByText('Needs internet')).toBeVisible()
+    await expect(page.getByText(/needs an internet connection/)).toBeVisible()
     await expect(page.locator('.game-menu-sheet')).toHaveCount(0)
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await expect(page.locator('.game-menu-sheet')).toBeVisible()
   })
 
-  test('record offline -> "Run saved" -> auto-upload once when back online (a forced retry never duplicates)', async ({
+  test('record offline -> "Saved on your phone" -> auto-upload once when back online (a forced retry never duplicates)', async ({
     mockedPage: page,
   }, testInfo) => {
     test.setTimeout(170_000)
@@ -249,15 +255,17 @@ test.describe('offline mode', () => {
     })
 
     await endRunAndSave(page)
-    const popup = page.getByRole('dialog').filter({ hasText: 'Run saved' })
+    const popup = page
+      .getByRole('dialog')
+      .filter({ hasText: 'Saved on your phone' })
     await expect(popup).toBeVisible()
     await expect(popup.getByTestId('offline-saved-status')).toHaveText(
-      /Waiting for internet to submit/
+      /run waiting/
     )
-    await expect(popup).toContainText(
-      'Turn on Wi-Fi or mobile data to submit your run and get XP/territory'
+    await expect(popup.getByTestId('offline-saved-pending')).toContainText(
+      'Territory, rewards and quests will update when uploaded'
     )
-    await expect(popup).toContainText('pending')
+    await shot(page, testInfo, '3-run-saved-popup')
     await expect(popup.getByTestId('offline-saved-stats')).toContainText(
       'Distance'
     )
@@ -324,18 +332,22 @@ test.describe('offline mode', () => {
       .getByTestId('pending-runs')
       .locator('[data-status="failed"]')
     await expect(failed).toHaveCount(1, { timeout: 60_000 })
-    await expect(failed).toContainText(
-      'Run rejected: pace not humanly possible'
-    )
     await failed.scrollIntoViewIfNeeded()
     await page.waitForTimeout(300)
     await shot(page, testInfo, '6-pending-runs-failed')
+    // Tap the row: a popup says why (the server's own text is never shown).
+    await failed.getByTestId('pending-failed-row').click()
+    const why = page.getByTestId('pending-fail-why')
+    await expect(why).toContainText(/Your run is saved/)
+    await expect(why).not.toContainText('pace not humanly possible')
+    await page.waitForTimeout(500)
+    await shot(page, testInfo, '7-failed-reason-popup')
     // never retried automatically
     await page.waitForTimeout(6000)
     expect(calls).toHaveLength(1)
     // Retry works
     reject = false
-    await failed.getByRole('button', { name: 'Retry' }).click()
+    await page.getByTestId('pending-retry').click()
     await expect(
       page.getByTestId('pending-runs').locator('[data-status="done"]')
     ).toHaveCount(1, { timeout: 30_000 })

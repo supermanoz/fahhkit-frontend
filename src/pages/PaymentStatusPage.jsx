@@ -4,7 +4,7 @@ import { navigateToPayment, numericId } from '../utils/safeUrl'
 import { Link, useSearchParams } from 'react-router-dom'
 import { FaEnvelopeOpenText } from 'react-icons/fa'
 import { ApiError, getJson, postJson } from '../api/client'
-import { refresh as refreshFahhcoin, useCoinsSession } from '../state/coins'
+import { afterCoinChange, useCoinsSession } from '../state/coins'
 import { formatCoins } from '../utils/format'
 import {
   COIN_STATUS_CONTENT,
@@ -67,7 +67,9 @@ export default function PaymentStatusPage() {
     if (purchaseId) {
       setLoading(false)
       if (coinStatus === 'PAID') {
-        refreshFahhcoin({ force: true })
+        // The webhook may credit a moment after the redirect: re-read with
+        // a short backoff until the balance moves.
+        afterCoinChange(null, 'payment-status')
       }
       return
     }

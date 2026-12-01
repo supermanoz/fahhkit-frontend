@@ -22,13 +22,7 @@ const RUN = {
   startedAt: '2026-11-01T06:30:00',
   points: POINTS,
 }
-const SLIDES = [
-  'Hero Poster',
-  'Transparent Route',
-  'Overlay',
-  'Brand Gradient',
-  'Map Snapshot',
-]
+const SLIDES = ['Hero Poster', 'Transparent Route', 'Overlay', 'Map Snapshot']
 const VIEWPORTS = [
   { width: 360, height: 640 },
   { width: 360, height: 700 },

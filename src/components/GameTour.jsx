@@ -221,7 +221,9 @@ export default function GameTour({
                 {TOUR_ACTIONS.skip}
               </button>
             </div>
-            <div className="game-tour-head">
+            <div
+              className={`game-tour-head${step.id === 'welcome' && speaker ? ' has-speaker' : ''}`}
+            >
               {step.id === 'welcome' && speaker && (
                 <span className="game-tour-speaker">{speaker}</span>
               )}

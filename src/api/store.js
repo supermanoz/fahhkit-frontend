@@ -1,5 +1,6 @@
 import { getJson, postJson } from './client'
 import { cached, invalidate } from '../utils/requestCache'
+import { fetchWithCache } from '../utils/offlineCache'
 import { rememberCatalogItems } from '../avatarBorders/borderStore'
 
 // Cosmetics store (see StoreController in the FahhKit backend). Categories
@@ -39,12 +40,15 @@ export function unequipStoreItem(id) {
   return postJson(`/v1/store/${id}/unequip`).finally(() => invalidate('store:'))
 }
 
+// Offline: the last answer (what the player owns / wears) is used instead.
 export function getOwnedStoreItems() {
-  return getJson('/v1/store/owned').then((owned) => {
-    if (Array.isArray(owned))
-      rememberCatalogItems(owned.map((o) => o?.storeItem))
-    return owned
-  })
+  return fetchWithCache('owned_items', () => getJson('/v1/store/owned')).then(
+    (owned) => {
+      if (Array.isArray(owned))
+        rememberCatalogItems(owned.map((o) => o?.storeItem))
+      return owned
+    }
+  )
 }
 
 export function getEquippedStoreItems() {
@@ -109,4 +113,15 @@ export async function claimFreeItem(storeItemId) {
   } catch (err) {
     if (!/already own/i.test(err?.message || '')) throw err
   }
+}
+
+// Medal showcase (max 5, ordered, owned MEDAL items only). Errors carry
+// errorCode: SHOWCASE_LIMIT_EXCEEDED, DUPLICATE_SHOWCASE_ITEM, NOT_OWNED,
+// NOT_A_MEDAL. An empty list clears it.
+export function getMedalShowcase() {
+  return getJson('/v1/store/medals/showcase')
+}
+
+export function saveMedalShowcase(storeItemIds) {
+  return postJson('/v1/store/medals/showcase', { storeItemIds })
 }

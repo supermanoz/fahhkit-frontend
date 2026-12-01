@@ -17,19 +17,15 @@ import { isOnline } from '../../utils/connectivity'
 import GameWelcomeScreen from './GameWelcomeScreen'
 import GameSignInScreen from './GameSignInScreen'
 import GameSignUpScreen from './GameSignUpScreen'
-import GameForgotPasswordScreen from './GameForgotPasswordScreen'
-import GameSetPasswordScreen from './GameSetPasswordScreen'
 import './GameAuth.css'
 
 // The in-game auth screens - every screen component below is presentational
 // only (local form state, no network calls); this component owns every
 // useAuthFlow() call and dispatches into the pure state machine in
 // utils/gameAuthState.js (unit-tested there), so there is exactly one place
-// that decides what a sign-in/sign-up/forgot attempt actually does. Mirrors
-// the website's LoginPage/RegisterPage/ForgotPasswordPage/UpdatePasswordPage
-// behaviour exactly (same endpoints via useAuthFlow, same firstLogin/
-// MODERATOR handling, same emailed-password model) rather than inventing a
-// different one for the game.
+// that decides what a sign-in/sign-up attempt actually does. Account recovery
+// (forgot/reset password) is NOT here: it happens only on the website, opened
+// from the sign-in screen's "Forgot password?" link.
 //
 // `onAuthenticated(user)` is called once a sign-in of any kind succeeds -
 // GamePage passes its useCurrentUser().replaceUser, which updates the shared
@@ -41,8 +37,6 @@ import './GameAuth.css'
 const BACK_TARGET = {
   [SCREEN.SIGN_IN]: SCREEN.WELCOME,
   [SCREEN.SIGN_UP]: SCREEN.WELCOME,
-  [SCREEN.FORGOT]: SCREEN.SIGN_IN,
-  [SCREEN.SET_PASSWORD]: SCREEN.SIGN_IN,
 }
 
 // eslint-disable-next-line react/prop-types -- no prop-types dependency in this project
@@ -65,14 +59,14 @@ export default function GameAuthGate({ onAuthenticated, onBackStateChange }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.screen])
 
-  // Ticks both cooldown countdowns once a second while either is active -
-  // both are cosmetic client-side throttles (see authThrottle.js), not a
-  // real backend rate limit.
+  // Ticks the cooldown countdown once a second while it is active - a
+  // cosmetic client-side throttle (see authThrottle.js), not a real backend
+  // rate limit.
   useEffect(() => {
-    if (state.cooldownSeconds <= 0 && state.resendCooldownSeconds <= 0) return
+    if (state.cooldownSeconds <= 0) return
     const id = setInterval(() => dispatch({ type: 'TICK_COOLDOWNS' }), 1000)
     return () => clearInterval(id)
-  }, [state.cooldownSeconds, state.resendCooldownSeconds])
+  }, [state.cooldownSeconds])
 
   function goTo(screen) {
     dispatch({ type: 'GO_TO', screen })
@@ -83,7 +77,7 @@ export default function GameAuthGate({ onAuthenticated, onBackStateChange }) {
     dispatch({ type: 'CLEAR_BANNER' })
   }
 
-  // Sign-in / sign-up / Google / Apple / password reset all need the server:
+  // Sign-in / sign-up / Google / Apple all need the server:
   // offline they stop here with a plain line instead of a doomed request.
   function blockedOffline() {
     if (isOnline()) return false
@@ -110,16 +104,16 @@ export default function GameAuthGate({ onAuthenticated, onBackStateChange }) {
     return info
   }
 
-  // Shared tail of password/Google/Apple sign-in - same split the website's
-  // LoginPage makes: a moderator on their very first login must set a real
-  // password before anything else; every other first login (the normal
-  // athlete case) just signs in straight away, even while still on the
-  // emailed password.
-  async function completeSignIn(data, mobileNumberForSetup) {
+  // Shared tail of password/Google/Apple sign-in. A moderator's very first
+  // login must set a real password first - that happens on the website only,
+  // so they are pointed there instead of being signed in.
+  async function completeSignIn(data) {
     if (data.firstLogin && data.userType === 'MODERATOR') {
       dispatch({
-        type: 'SIGN_IN_NEEDS_PASSWORD_SETUP',
-        mobileNumber: mobileNumberForSetup,
+        type: 'SUBMIT_ERROR',
+        kind: 'warning',
+        message:
+          'Set your password on our website first, then come back here and sign in.',
       })
       return
     }
@@ -134,7 +128,7 @@ export default function GameAuthGate({ onAuthenticated, onBackStateChange }) {
     dispatch({ type: 'SUBMIT_START' })
     try {
       const data = await auth.signIn(mobileNumber, password)
-      await completeSignIn(data, mobileNumber)
+      await completeSignIn(data)
     } catch (err) {
       throttleRef.current.recordFailure()
       const seconds = Math.ceil(
@@ -193,57 +187,12 @@ export default function GameAuthGate({ onAuthenticated, onBackStateChange }) {
     }
   }
 
-  // "Resend" has no dedicated endpoint - the login details ARE an emailed
-  // password, so re-sending them is exactly what forgot-password already
-  // does. Reusing it here instead of inventing a fake resend call.
-  async function handleResend() {
-    if (blockedOffline()) return
-    if (state.resendCooldownSeconds > 0) return
-    try {
-      await auth.forgotPassword(state.pendingMobile)
-      dispatch({ type: 'RESEND_STARTED' })
-    } catch {
-      // Silently ignored - the "sent" screen doesn't have its own banner
-      // slot, and a failed resend isn't worth blocking on; the athlete can
-      // always fall back to the full Forgot Password screen instead.
-    }
-  }
-
-  async function handleForgot(mobileNumber) {
-    if (blockedOffline()) return
-    dispatch({ type: 'SUBMIT_START' })
-    try {
-      await auth.forgotPassword(mobileNumber)
-      dispatch({ type: 'FORGOT_SENT', mobileNumber })
-    } catch (err) {
-      fail(AUTH_FLOW.FORGOT, err)
-    }
-  }
-
-  async function handleSetPassword({ mobileNumber, oldPassword, newPassword }) {
-    if (blockedOffline()) return
-    dispatch({ type: 'SUBMIT_START' })
-    try {
-      await auth.completePasswordSetup({
-        mobileNumber,
-        oldPassword,
-        newPassword,
-      })
-      dispatch({ type: 'SET_PASSWORD_DONE', mobileNumber })
-    } catch (err) {
-      fail(AUTH_FLOW.SET_PASSWORD, err)
-    }
-  }
-
   const {
     screen,
     banner,
     submitting,
     cooldownSeconds,
-    resendCooldownSeconds,
     signUpSentEmail,
-    forgotSent,
-    passwordUpdated,
     pendingMobile,
   } = state
 
@@ -266,7 +215,6 @@ export default function GameAuthGate({ onAuthenticated, onBackStateChange }) {
         initialMobileNumber={pendingMobile}
         onEdit={clearBanner}
         onSubmit={handleSignIn}
-        onForgot={() => goTo(SCREEN.FORGOT)}
         onBack={() => goTo(SCREEN.WELCOME)}
       />
     ),
@@ -275,41 +223,16 @@ export default function GameAuthGate({ onAuthenticated, onBackStateChange }) {
         banner={banner}
         submitting={submitting}
         sentEmail={signUpSentEmail}
-        resendCooldownSeconds={resendCooldownSeconds}
         onEdit={clearBanner}
         onSubmit={handleSignUp}
-        onResend={handleResend}
         onBack={() => {
           dispatch({ type: 'RESET_SIGN_UP_SENT' })
           goTo(SCREEN.WELCOME)
         }}
-        onHavePassword={() => goTo(SCREEN.SET_PASSWORD)}
-      />
-    ),
-    [SCREEN.FORGOT]: (
-      <GameForgotPasswordScreen
-        banner={banner}
-        submitting={submitting}
-        sent={forgotSent}
-        onEdit={clearBanner}
-        onSubmit={handleForgot}
-        onBack={() => {
-          dispatch({ type: 'RESET_FORGOT_SENT' })
+        onSignIn={() => {
+          dispatch({ type: 'RESET_SIGN_UP_SENT' })
           goTo(SCREEN.SIGN_IN)
         }}
-        onHavePassword={() => goTo(SCREEN.SET_PASSWORD)}
-      />
-    ),
-    [SCREEN.SET_PASSWORD]: (
-      <GameSetPasswordScreen
-        banner={banner}
-        submitting={submitting}
-        initialMobileNumber={pendingMobile}
-        passwordUpdated={passwordUpdated}
-        onEdit={clearBanner}
-        onSignIn={() => goTo(SCREEN.SIGN_IN)}
-        onSubmit={handleSetPassword}
-        onBack={() => goTo(SCREEN.SIGN_IN)}
       />
     ),
   }

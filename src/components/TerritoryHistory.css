@@ -1,0 +1,206 @@
+/* Territory history card: white panel, dark UI-font text, no outlined text. */
+.th-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--white);
+  border: 2px solid var(--border-soft, #dcd9cc);
+  text-align: left;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  --game-text-stroke-width: 0px;
+  --game-text-shadow: none;
+  font-family: var(--font-body);
+  color: var(--text-body-dark);
+  box-sizing: border-box;
+  width: 100%;
+}
+.th-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--text-title-dark);
+}
+.th-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.th-list.is-stale {
+  opacity: 0.7;
+}
+.th-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 6px 0;
+}
+.th-row-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.th-row-btn.is-static {
+  cursor: default;
+}
+.th-row-btn.is-blocked {
+  opacity: 0.6;
+}
+.th-row-btn:active:not(.is-static) {
+  background: var(--row);
+}
+.th-chevron {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  color: var(--text-muted-dark);
+}
+.th-row + .th-row {
+  border-top: 1px solid var(--divider, #e6e3d6);
+}
+.th-outline {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  background: var(--row);
+  fill: rgba(224, 165, 55, 0.35);
+  stroke: #8a5300;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.th-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.th-area {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-title-dark);
+}
+.th-meta {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted-dark);
+  overflow-wrap: anywhere;
+}
+.th-empty,
+.th-error-line {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted-dark);
+}
+.th-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-title-dark);
+}
+.th-error p {
+  margin: 0;
+}
+.th-skel {
+  display: block;
+  height: 48px;
+  margin: 6px 0;
+  border-radius: 10px;
+}
+
+/* "View all" sheet: a full-height page over everything. ONE scroll container
+   (.ths-list); the header is a fixed flex child. No inner scroll boxes, no
+   fades/overlays over rows. Light surface: solid dark text, no outline. */
+.ths-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 1600;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  /* Opaque from the first frame; literal fallbacks in case a theme variable
+     is ever unresolved (that is what made the sheet see-through). */
+  background: var(--game-panel, #f6f5ef);
+  color: var(--text-body-dark, #3a382f);
+  font-family: var(--font-body);
+  animation: ths-slide-up 0.22s ease-out both;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  --game-text-stroke-width: 0px;
+  --game-text-shadow: none;
+}
+.ths-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: calc(12px + var(--safe-top)) 16px 12px;
+  border-bottom: 2px solid var(--border-soft, #dcd9cc);
+}
+.ths-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--text-title-dark);
+}
+.ths-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 8px 16px calc(env(safe-area-inset-bottom, 0px) + 24px);
+}
+.ths-list .th-row {
+  border-bottom: 1px solid var(--border-soft, #dcd9cc);
+}
+
+.th-row {
+  flex: 0 0 auto; /* rows keep their size inside the box */
+}
+
+/* Slide up only (transform): never an opacity fade, so the popup underneath
+   can't show through while it enters. */
+@keyframes ths-slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ths-sheet {
+    animation: none;
+  }
+}
+/* The popup / panel hosting the history card, while its sheet is open. */
+.ths-covered {
+  visibility: hidden;
+  pointer-events: none;
+}

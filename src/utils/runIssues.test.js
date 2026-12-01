@@ -64,7 +64,7 @@ describe('run messages never accuse', () => {
   for (const [name, text] of all) {
     it(`${name}`, () => {
       expect(text).not.toMatch(
-        /cheat|scooter|speedster|sus\b|nice try|fake|laptop|vehicle|riding|drove|driving/i
+        /cheat|scooter|speedster|sus\b|nice try|fake|laptop|vehicle(?! detected)|riding|drove|driving/i
       )
     })
   }

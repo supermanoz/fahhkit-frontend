@@ -384,3 +384,344 @@
 .sh-top .sh-chips {
   justify-content: center;
 }
+
+/* Tappable header of a shield card -> opens the info popup. */
+.sh-info-btn {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.sh-info-btn.sh-top {
+  width: 100%;
+}
+.sh-info-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sh-info-btn:active .sh-tile {
+  transform: scale(0.95);
+}
+.sh-info-btn:focus-visible {
+  outline: 3px solid #4aa3f0;
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+.sh-info-i {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid var(--sh-ink);
+  background: #fff;
+  font-family: var(--font-display, var(--font-body));
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1;
+}
+
+/* Info popup. */
+.sh-info {
+  --sh-ink: var(--game-ink, #3d2b1a);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-title-dark, #2b2a24);
+  font-family: var(--font-body);
+}
+.sh-info,
+.sh-info :where(p, span, strong, li):not(.gbtn *) {
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  paint-order: normal;
+}
+.sh-info-tile {
+  width: 96px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+  border-radius: 20px;
+  border: 3px solid var(--sh-ink);
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.12);
+}
+.sh-info-lead {
+  margin: 0;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.sh-info-stats {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.sh-info-stat {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  border: 2.5px solid var(--sh-ink);
+  background: #fff;
+  text-align: center;
+  font-size: 13px;
+}
+.sh-info-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.7;
+}
+.sh-info-list {
+  margin: 0;
+  padding-left: 18px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.sh-info-own {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* ---- Info popup redesign (overrides, body font, left-aligned) ---- */
+.sh-info-modal .sh-info {
+  gap: 14px;
+  text-align: left;
+  font-family: var(--font-body);
+}
+.sh-info-modal .sh-info-lead {
+  text-align: center;
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: #5c5848;
+}
+.sh-info-modal .sh-info-stats {
+  gap: 8px;
+}
+.sh-info-modal .sh-info-stat {
+  gap: 4px;
+  padding: 8px 4px 9px;
+  background: #fffdf7;
+  box-shadow: 0 3px 0 var(--sh-ink);
+  font-family: var(--font-display, var(--font-body));
+  font-size: 15px;
+  line-height: 1.1;
+}
+.sh-info-modal .sh-info-label {
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: 10.5px;
+}
+.sh-info-how {
+  align-self: stretch;
+  padding: 10px 12px 12px;
+  border-radius: 14px;
+  background: #f6ead0;
+  border: 2px solid rgba(61, 43, 26, 0.25);
+}
+.sh-info-modal .sh-info-how-title {
+  display: block;
+  margin-bottom: 8px;
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8a6a3a;
+}
+.sh-info-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sh-info-modal .sh-info-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--text-title-dark, #2b2a24);
+}
+.sh-info-modal .sh-info-num {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #7b4fd6;
+  border: 2px solid var(--sh-ink);
+  color: #fff;
+  font-family: var(--font-display, var(--font-body));
+  font-size: 12px;
+  line-height: 1;
+}
+.sh-info-own {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 5px 14px 5px 6px;
+  border-radius: 999px;
+  background: linear-gradient(#e6f9d8, #c9eeb0);
+  border: 2.5px solid var(--sh-ink);
+  box-shadow: 0 3px 0 var(--sh-ink);
+}
+.sh-info-own-icon {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--sh-ink);
+  color: #2e9b3e;
+  font-size: 15px;
+}
+.sh-info-modal .sh-info-own-text {
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: 14px;
+}
+.sh-info-modal .sh-info-own-text strong {
+  font-family: var(--font-display, var(--font-body));
+  font-size: 17px;
+  margin-left: 2px;
+}
+.sh-info-modal .sh-info-own {
+  margin-bottom: 10px;
+}
+
+/* ---- Store tab: three boxes in a row, same card style as Shop > Trail ---- */
+.sh-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+  /* Same overall width as the Trail shelf, so each box is Trail-card sized. */
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+}
+/* Same grid rule as the Trail shelf: 2 columns on phones, 3 when there is room. */
+@media (max-width: 599px) {
+  .sh-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.sh-card.sh-box,
+.sh-card.sh-box.sh-tier-2 {
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 8px 10px;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 3px 0 var(--sh-ink);
+}
+.sh-box .sh-top {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.sh-frame {
+  position: relative;
+  display: block;
+  padding: 4px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #b9c9da, #8ea6bd);
+}
+.sh-box.sh-tier-2 .sh-frame {
+  background: linear-gradient(135deg, #ffe58a, #d99a10);
+  box-shadow: inset 0 0 0 1px #a8730a;
+}
+.sh-window {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 2px solid var(--sh-ink);
+  border-radius: 8px;
+}
+.sh-box .sh-info-i {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+.sh-box .sh-main {
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+.sh-box .sh-name {
+  flex: none;
+  max-width: 100%;
+  font-size: 16px;
+}
+.sh-box .sh-chips {
+  justify-content: center;
+}
+.sh-box .sh-own {
+  align-self: center;
+}
+.sh-box .sh-buy {
+  flex-direction: column;
+  align-items: stretch;
+  margin-top: auto;
+}
+.sh-box .sh-stepper {
+  align-self: center;
+}
+.sh-box .sh-buy .gbtn {
+  flex: none;
+  width: 100%;
+}
+
+/* Trail-card proportions: compact name + buy button. */
+.sh-box .sh-main {
+  gap: 4px;
+}
+.sh-box .sh-buy .gbtn {
+  min-height: 40px;
+}
+
+/* Loading placeholder: light-card shimmer, same layout as a store card. */
+.sh-skel .sh-buy .sh-skel-bar:last-child {
+  flex: 1;
+}
+.sh-skel .sh-skel-bar {
+  border-radius: 12px;
+  background: linear-gradient(90deg, #efe0c2 25%, #f9eed8 50%, #efe0c2 75%);
+  background-size: 200% 100%;
+}
+.sh-skel .sh-top .sh-skel-bar:first-child {
+  flex: none;
+}

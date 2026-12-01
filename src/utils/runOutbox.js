@@ -48,12 +48,23 @@ export async function getOutboxRun(clientRunId) {
   return getDb().get(STORE_OUTBOX, clientRunId)
 }
 
-// Oldest first - the order they were recorded is the order they are sent.
+// When the run itself ended (the server scores queued runs oldest first, and
+// so do we send them): falls back to when it was queued.
+export function runEndedAtMs(r) {
+  const t = new Date(r?.summary?.endedAt).getTime()
+  return Number.isFinite(t) ? t : (r?.createdAt ?? 0)
+}
+
+// Oldest run first - the order they were RUN is the order they are sent.
 export async function listOutbox(userId) {
   const all = await getDb().all(STORE_OUTBOX)
   return all
     .filter((r) => !userId || r.userId === userId)
-    .sort((a, b) => a.createdAt - b.createdAt)
+    .sort(
+      (a, b) =>
+        runEndedAtMs(a) - runEndedAtMs(b) ||
+        (a.createdAt ?? 0) - (b.createdAt ?? 0)
+    )
 }
 
 export async function updateOutboxRun(clientRunId, patch, now = Date.now()) {

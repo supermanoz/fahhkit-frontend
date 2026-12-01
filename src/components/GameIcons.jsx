@@ -447,6 +447,16 @@ export function IconCompassNeedle(props) {
   )
 }
 
+// Navigation arrow (Google Maps' "heading-up" glyph): points up, as the map
+// does while it turns with the player.
+export function IconNavArrow(props) {
+  return (
+    <GameIcon {...props}>
+      <path d="M12 3 19 20 12 16 5 20z" {...SOLID} />
+    </GameIcon>
+  )
+}
+
 export function IconRunning(props) {
   return (
     <GameIcon {...props}>

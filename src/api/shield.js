@@ -1,5 +1,6 @@
 import { getJson, postJson } from './client'
 import { getStoreCatalog, purchaseStoreItem } from './store'
+import { fetchWithCache } from '../utils/offlineCache'
 import { isShieldItem, sortShieldTiers } from '../utils/shield'
 
 // Territory shields (StoreController + TerritoryController in the FahhKit
@@ -15,7 +16,9 @@ export const buyShield = purchaseStoreItem
 
 // [{ storeItem, quantity }], only quantity > 0.
 export function getShieldInventory() {
-  return getJson('/v1/store/shields/inventory')
+  return fetchWithCache('shield_inventory', () =>
+    getJson('/v1/store/shields/inventory')
+  )
 }
 
 // -> { parcelId, shieldedUntil, remainingQuantity }

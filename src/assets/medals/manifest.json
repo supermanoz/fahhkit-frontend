@@ -1,0 +1,54 @@
+[
+  {
+    "key": "beta_tester",
+    "slug": "beta-tester",
+    "sheet": "beta-tester.webp",
+    "poster": "beta-tester.png",
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "cols": 6,
+    "rows": 4,
+    "frames": 24,
+    "fps": 12,
+    "loop": "loop"
+  },
+  {
+    "key": "first",
+    "slug": "first",
+    "sheet": "first.webp",
+    "poster": "first.png",
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "cols": 6,
+    "rows": 4,
+    "frames": 24,
+    "fps": 12,
+    "loop": "loop"
+  },
+  {
+    "key": "second",
+    "slug": "second",
+    "sheet": "second.webp",
+    "poster": "second.png",
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "cols": 6,
+    "rows": 4,
+    "frames": 24,
+    "fps": 12,
+    "loop": "loop"
+  },
+  {
+    "key": "third",
+    "slug": "third",
+    "sheet": "third.webp",
+    "poster": "third.png",
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "cols": 6,
+    "rows": 4,
+    "frames": 24,
+    "fps": 12,
+    "loop": "loop"
+  }
+]

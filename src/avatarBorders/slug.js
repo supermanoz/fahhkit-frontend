@@ -1,9 +1,5 @@
 import { BORDER_BY_SLUG } from './manifest'
 
-// The free "Default Avatar Border" item: a bundled static image, shown ONLY
-// for a player who has it equipped.
-export const DEFAULT_BORDER = 'default-avatar-border'
-
 // No border at all: nothing equipped, nothing known, or an unknown name. The
 // plain avatar - or, for a store item that carries one, its static assetUrl.
 export const NO_BORDER = 'no-border'
@@ -24,12 +20,15 @@ export function knownSlug(nameOrSlug) {
   return BORDER_BY_SLUG.has(slug) ? slug : null
 }
 
-// Slug for any border name: a bundled animated one, the Default Avatar
-// Border, else NO_BORDER.
+// Slug for any border name: a bundled animated one, else NO_BORDER.
 export function slugOrDefault(name) {
-  const slug = slugFromName(name)
-  if (slug === DEFAULT_BORDER) return DEFAULT_BORDER
-  return knownSlug(slug) || NO_BORDER
+  return knownSlug(name) || NO_BORDER
+}
+
+// The backend's seeded freebie ("Default Avatar Border"): never shown in the
+// shop and never drawn. Borders are bought and equipped by the player.
+export function isDefaultBorderName(name) {
+  return typeof name === 'string' && /^default\b/i.test(name.trim())
 }
 
 export function isAnimatedSlug(slug) {

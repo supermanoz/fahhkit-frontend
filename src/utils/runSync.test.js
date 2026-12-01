@@ -159,7 +159,7 @@ describe('flushOutbox', () => {
     const a = await getOutboxRun('run-a')
     expect(a.status).toBe(RUN_STATUS.FAILED)
     expect(a.error).toEqual({
-      message: 'Run rejected: speed too high',
+      message: expect.stringMatching(/Your run is saved/),
       status: 422,
       errorCode: null,
     })

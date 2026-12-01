@@ -4,19 +4,16 @@ import {
   initialRolloutState,
   rolloutStatusReducer,
   shouldShowRolloutModal,
-  shouldShowRolloutChip,
   isRolloutBlocked,
-  isRolloutPending,
 } from './rolloutStatusState'
 
 describe('rolloutStatusReducer', () => {
   it('starts idle, nothing shown', () => {
     expect(initialRolloutState.phase).toBe(PHASE.IDLE)
     expect(shouldShowRolloutModal(initialRolloutState)).toBe(false)
-    expect(shouldShowRolloutChip(initialRolloutState)).toBe(false)
   })
 
-  it('rolled out -> nothing (no modal, no chip)', () => {
+  it('rolled out -> nothing (no modal)', () => {
     const checking = rolloutStatusReducer(initialRolloutState, {
       type: 'CHECK_START',
     })
@@ -27,7 +24,6 @@ describe('rolloutStatusReducer', () => {
     })
     expect(next.phase).toBe(PHASE.ROLLED_OUT)
     expect(shouldShowRolloutModal(next)).toBe(false)
-    expect(shouldShowRolloutChip(next)).toBe(false)
   })
 
   it('not rolled out, not yet requested -> shows the popup', () => {
@@ -43,10 +39,9 @@ describe('rolloutStatusReducer', () => {
     expect(next.cityName).toBe('Pokhara')
     expect(next.requestCount).toBe(214)
     expect(shouldShowRolloutModal(next)).toBe(true)
-    expect(shouldShowRolloutChip(next)).toBe(false)
   })
 
-  it('already requested -> no popup, shows the chip instead', () => {
+  it('already requested -> popup without the request button (modal still shows once)', () => {
     const next = rolloutStatusReducer(initialRolloutState, {
       type: 'CHECK_SUCCESS',
       rolledOut: false,
@@ -56,8 +51,10 @@ describe('rolloutStatusReducer', () => {
       requestCount: 215,
     })
     expect(next.phase).toBe(PHASE.ALREADY_REQUESTED)
-    expect(shouldShowRolloutModal(next)).toBe(false)
-    expect(shouldShowRolloutChip(next)).toBe(true)
+    expect(shouldShowRolloutModal(next)).toBe(true)
+    expect(
+      shouldShowRolloutModal(rolloutStatusReducer(next, { type: 'DISMISS' }))
+    ).toBe(false)
   })
 
   it('check failed (offline/error) -> nothing, fails open', () => {
@@ -66,7 +63,6 @@ describe('rolloutStatusReducer', () => {
     })
     expect(next.phase).toBe(PHASE.FAILED)
     expect(shouldShowRolloutModal(next)).toBe(false)
-    expect(shouldShowRolloutChip(next)).toBe(false)
   })
 
   it('"Maybe Later"/close dismisses the modal for this state instance only', () => {
@@ -163,22 +159,21 @@ describe('rolloutStatusReducer', () => {
   })
 })
 
-describe('isRolloutPending (locked until the area is confirmed)', () => {
+describe('isRolloutBlocked (only Territory Capture locks; unknown never does)', () => {
   const at = (phase) => ({ ...initialRolloutState, phase })
-  it('idle, checking and failed are pending - but never "blocked" (no popup)', () => {
-    for (const p of [PHASE.IDLE, PHASE.CHECKING, PHASE.FAILED]) {
-      expect(isRolloutPending(at(p))).toBe(true)
+  it('idle, checking, failed and rolled out are never blocked (fail open)', () => {
+    for (const p of [
+      PHASE.IDLE,
+      PHASE.CHECKING,
+      PHASE.FAILED,
+      PHASE.ROLLED_OUT,
+    ]) {
       expect(isRolloutBlocked(at(p))).toBe(false)
     }
   })
-  it('only a confirmed rolled-out area is neither pending nor blocked', () => {
-    expect(isRolloutPending(at(PHASE.ROLLED_OUT))).toBe(false)
-    expect(isRolloutBlocked(at(PHASE.ROLLED_OUT))).toBe(false)
-  })
-  it('a confirmed outside answer is blocked, not pending', () => {
+  it('a confirmed outside answer is blocked', () => {
     for (const p of [PHASE.NEEDS_REQUEST, PHASE.ALREADY_REQUESTED]) {
       expect(isRolloutBlocked(at(p))).toBe(true)
-      expect(isRolloutPending(at(p))).toBe(false)
     }
   })
 })

@@ -1643,26 +1643,9 @@
   font-size: 13px;
 }
 
-/* Bolder cartoon treatment for the route-viewer popup specifically - a
-   thick gold-edged wood frame instead of the plain dark panel every other
-   .game-highlight-toast uses, so it reads as its own distinct "card" (it
-   has more going on than the others: name, stat line, Run/Share actions). */
-.game-route-popup {
-  padding-bottom: 22px;
-  border-width: 4px;
-  border-radius: 24px;
-  background: linear-gradient(180deg, #5a3e24, #3a2816);
-  box-shadow:
-    inset 0 0 0 3px rgba(224, 163, 85, 0.35),
-    inset 0 3px 0 rgba(255, 255, 255, 0.12),
-    0 6px 0 var(--game-ink),
-    0 14px 28px rgba(0, 0, 0, 0.45);
-}
-
 /* --- Territory popup (GamePage.jsx's highlightedEntry card) - its own
    modifier on top of the shared .game-highlight-toast, scoped so none of
-   this touches the route-viewer popup (.game-route-popup) or any other
-   .game-highlight-toast consumer. The base class still supplies
+   this touches any other .game-highlight-toast consumer. The base class still supplies
    left/top: 50% - this does the actual centering itself via `translate`
    (a separate CSS property from `transform`, so it doesn't fight
    framer-motion's own opacity/scale transform the way setting x/y through
@@ -1880,29 +1863,6 @@
   box-shadow:
     inset 0 -4px 0 var(--territory-name-dark),
     0 1px 0 var(--game-ink);
-}
-
-/* Full-width, 44px-minimum primary action - scoped to this popup only
-   (.game-route-run-btn is shared with the separate "Run This Route" saved-
-   route popup, which keeps its own existing size untouched). Explicit
-   width (not just align-self:stretch, which only affects the flex row's
-   cross axis) is what actually fills the row - it's the only button in
-   it, so this doesn't fight the 2-button Cancel/Continue-anyway row above
-   it, which keeps its own side-by-side layout. */
-.game-territory-popup .game-route-run-btn {
-  width: 100%;
-  min-height: 44px;
-}
-
-/* Clear gap between Run This Route and the Share with Club/Private row
-   below it in the route popup - two separate, differently-weighted
-   actions, not steps in the same flow. Only matches when there IS a row
-   above it (Run This Route hidden mid-run/mid-save), so it doesn't add a
-   phantom gap above a lone row. */
-.game-route-popup
-  .game-highlight-toast-actions
-  + .game-highlight-toast-actions {
-  margin-top: 22px;
 }
 
 .game-confirm-overlay {
@@ -2203,6 +2163,10 @@
   transition:
     transform 0.1s ease,
     box-shadow 0.1s ease;
+}
+
+.game-locate-btn.is-active svg {
+  color: var(--game-gold-light, #ffd95a);
 }
 
 .game-locate-btn:active {
@@ -2997,6 +2961,11 @@
   border-radius: 12px;
 }
 
+.game-me-tabs {
+  margin-top: 28px;
+  margin-bottom: 20px;
+}
+
 .game-menu-hero {
   display: flex;
   justify-content: center;
@@ -3046,11 +3015,28 @@
 
 .game-menu-player-name {
   text-align: center;
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 700;
   color: var(--game-gold);
   margin: 0;
   padding-top: 4px;
+}
+
+/* Name + streak badge on one row: the name shrinks (ellipsis) before the
+   badge ever gets pushed off, so nothing clips at 360px. */
+.game-menu-player-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+}
+.game-menu-player-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Me tab / player profile level meter - the same LevelBar as the main HUD
@@ -3062,6 +3048,11 @@
   justify-content: center;
   width: 100%;
   padding: 12px 4px 0;
+}
+
+/* Me tab: breathing room between the hero and the level bar. */
+.game-menu-hero + .game-level-hud {
+  margin-top: 16px;
 }
 
 .game-level-hud .game-hud-level-track {
@@ -3135,93 +3126,6 @@
 /* Same outlined white lettering as .game-card-title-sm. */
 .game-me-draw-route-btn {
   margin-bottom: 10px;
-}
-
-/* My Routes rows need a second control (visibility toggle) the shared
-   .game-menu-list row (Territories/History) doesn't - stacks the view
-   button over the toggle instead of the default single-row flex, scoped
-   to this class so the other two Me-tab lists are untouched. */
-.game-route-list-item {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-}
-
-.game-route-view-btn {
-  width: 100%;
-}
-
-.game-route-visibility-btn {
-  align-self: flex-end;
-  margin-top: 10px;
-  padding: 4px 11px;
-  border-radius: 999px;
-  border: 2px solid var(--game-ink);
-  background: linear-gradient(
-    180deg,
-    var(--game-stone-light) 0%,
-    var(--game-stone) 55%,
-    var(--game-stone-dark) 100%
-  );
-  box-shadow:
-    inset 0 -3px 0 var(--game-stone-dark),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 2px 0 var(--game-ink);
-  color: var(--text-title);
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
-  transition: transform 0.1s ease;
-}
-
-.game-route-visibility-btn.is-shared {
-  background: linear-gradient(
-    180deg,
-    var(--game-green-light) 0%,
-    var(--game-green) 55%,
-    var(--game-green-dark) 100%
-  );
-  box-shadow:
-    inset 0 -3px 0 var(--game-green-dark),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 2px 0 var(--game-ink);
-  /* White, not the base's dark text - this is a real colour fill. */
-  color: #fff;
-  text-shadow:
-    1px 0 0 var(--game-ink),
-    -1px 0 0 var(--game-ink),
-    0 1px 0 var(--game-ink),
-    0 -1px 0 var(--game-ink);
-}
-
-.game-route-visibility-btn:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow:
-    inset 0 -1px 0 var(--game-stone-dark),
-    0 1px 0 var(--game-ink);
-}
-
-.game-route-visibility-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.game-route-run-btn {
-  align-self: stretch;
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: 2.5px solid var(--game-ink);
-  background: var(--game-green);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 800;
-  box-shadow: 0 3px 0 var(--game-ink);
-  cursor: pointer;
-}
-
-.game-route-run-btn:active {
-  box-shadow: none;
-  transform: translateY(3px);
 }
 
 .game-route-pager {
@@ -3329,7 +3233,13 @@
   align-items: center;
   text-align: center;
   padding: calc(var(--space-fluid-lg) + 4px) 10px 6px;
-  gap: var(--shop-gap);
+  /* Coin row / tabs / hero get only half the extra gap; the rest goes
+     below the tabs, into the roster (hero -> name -> button -> dots). */
+  gap: calc(var(--shop-gap) + var(--shop-fill) * 6);
+  /* Spare height only ever becomes space BETWEEN sections: each gap is the
+     old one plus --shop-fill (0 on small phones), and space-between spreads
+     whatever is still left. Nothing is scaled or stretched. */
+  justify-content: space-between;
   /* Fills what is left of the sheet under the header (see the :has() rule
      below), so on a tall phone the extra height is shared between the hero
      stage and the gaps instead of piling up empty under the pager dots. */
@@ -3340,18 +3250,19 @@
        height, 20px at 940px+.
      --shop-wallet-gap: balance row -> category buttons: 24px at 640px,
        +2px per 100px, 30px max.
-     --shop-stage-min: hero stage floor (the classic 340px, 380px on wide).
-     --shop-stage-max: its ceiling: 560px on normal phones, growing to 62dvh
-       on tall ones (max 680px) - the stage takes the extra height that the
-       gaps (capped at 20px) can't, and the sprite scales with it. */
+     --shop-fill: extra space added to every gap on tall screens (0 up to
+       700px tall). Sizes are never scaled; only gaps grow. */
   --shop-gap: clamp(8px, calc(8px + (100dvh - 640px) * 0.04), 20px);
   --shop-wallet-gap: clamp(24px, calc(24px + (100dvh - 640px) * 0.02), 30px);
+  /* Extra per gap on tall screens (0 until the screen is 700px tall). */
+  --shop-fill: clamp(0px, calc((100dvh - 700px) * 0.05), 14px);
   --shop-stage-min: 340px;
-  --shop-stage-max: clamp(560px, 62dvh, 680px);
+  --shop-stage-max: 560px;
 }
 @media (min-width: 521px) {
   .game-menu-shop {
     --shop-stage-min: 380px;
+    --hero-stage-h: 278px;
   }
 }
 /* Shop tab: the sheet is a flex column so the panel can fill the height left
@@ -3370,6 +3281,14 @@
   box-sizing: border-box;
   /* The 6px the old layout left under the panel: keeps 360x640 pixel-identical. */
   margin-bottom: 6px;
+}
+
+/* Shield tab > My Shields: no extra spacing, as it was before the Shop
+   spacing change. */
+.game-menu-shop:has(.sh-hub.is-mine) {
+  --shop-fill: 0px;
+  gap: var(--shop-gap);
+  justify-content: flex-start;
 }
 
 /* The shop centres its contents, which would shrink each card to its
@@ -5115,4 +5034,9 @@
   box-shadow: 0 3px 0 var(--game-ink);
   -webkit-text-stroke-width: 0;
   text-shadow: none;
+}
+
+/* Forced nickname prompt: same card as the Me tab, inside a popup. */
+.nickname-modal .nickname-card {
+  margin: 0;
 }

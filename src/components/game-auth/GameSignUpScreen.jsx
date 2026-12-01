@@ -97,9 +97,7 @@ export default function GameSignUpScreen({
   submitting,
   banner,
   sentEmail,
-  onResend,
-  resendCooldownSeconds,
-  onHavePassword,
+  onSignIn,
 }) {
   const [form, setForm] = useState(INITIAL_FORM)
   const [agreedToTerms, setAgreedToTerms] = useState(false)
@@ -176,20 +174,10 @@ export default function GameSignUpScreen({
             variant="success"
             size="lg"
             className="g-full-width"
-            onClick={onHavePassword}
+            onClick={onSignIn}
           >
-            I have my password
+            Sign In
           </GameButton>
-          <button
-            type="button"
-            className="game-auth-link"
-            onClick={onResend}
-            disabled={resendCooldownSeconds > 0}
-          >
-            {resendCooldownSeconds > 0
-              ? `Resend available in ${resendCooldownSeconds}s`
-              : "Didn't get it? Send again"}
-          </button>
           <GameButton
             variant="secondary"
             size="lg"
@@ -345,13 +333,6 @@ export default function GameSignUpScreen({
           >
             Create Account
           </GameButton>
-          <button
-            type="button"
-            className="game-auth-link"
-            onClick={onHavePassword}
-          >
-            Already got your login email? Set your password
-          </button>
         </div>
       </form>
       {legalDoc && (

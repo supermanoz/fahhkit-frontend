@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Streak result preview</title>
+  </head>
+  <body>
+    <!-- Harness for e2e/streak.spec.js: mounts the REAL RunRewardsModal (the
+         result popup) with window.__rewards({ run, xpReward, streakUp }). -->
+    <div id="root" class="game-page game-root"></div>
+    <script type="module">
+      import React from 'react'
+      import { createRoot } from 'react-dom/client'
+      import '/src/index.css'
+      import '/src/game/styles/tokens.css'
+      import '/src/pages/GamePage.css'
+      import '/src/game/ui/components.css'
+      import '/src/components/RunRewardsModal.css'
+      import RunRewardsModal from '/src/components/RunRewardsModal.jsx'
+
+      const root = createRoot(document.getElementById('root'))
+      window.__rewards = ({ run, xpReward, streakUp, mode }) => {
+        root.render(
+          React.createElement(RunRewardsModal, {
+            mode: mode || 'territory',
+            stats: run,
+            run,
+            xpReward: xpReward || null,
+            streakUp: streakUp || null,
+            scoreBreakdown: null,
+            onDismiss() {},
+          })
+        )
+      }
+      window.__ready = true
+    </script>
+  </body>
+</html>

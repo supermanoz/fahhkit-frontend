@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { backendRunModeOf, buildRunPayload } from './runPayload'
+import {
+  MAX_RUN_POINTS,
+  POINT_TIME_SLACK_MS,
+  backendRunModeOf,
+  buildRunPayload,
+  pointsWithinRun,
+  thinPoints,
+} from './runPayload'
 
 const base = {
   points: [{ lat: 1, lng: 2, timestamp: 1 }],
@@ -153,5 +160,55 @@ describe('buildRunPayload - indoor (treadmill) Training', () => {
     const body = JSON.parse(JSON.stringify(buildRunPayload(base)))
     expect(body).not.toHaveProperty('indoor')
     expect(body).not.toHaveProperty('distanceSource')
+  })
+})
+
+describe('20000-point cap', () => {
+  const pts = (n, t0 = Date.parse('2025-01-01T10:00:00Z')) =>
+    Array.from({ length: n }, (_, i) => ({
+      lat: i,
+      lng: i,
+      timestamp: t0 + i * 10,
+    }))
+
+  it('leaves a normal run untouched', () => {
+    const p = pts(500)
+    expect(thinPoints(p)).toBe(p)
+  })
+  it('thins to the limit, keeping start, end and order', () => {
+    const p = pts(MAX_RUN_POINTS * 3 + 1)
+    const out = thinPoints(p)
+    expect(out).toHaveLength(MAX_RUN_POINTS)
+    expect(out[0]).toBe(p[0])
+    expect(out.at(-1)).toBe(p.at(-1))
+    for (let i = 1; i < out.length; i++)
+      expect(out[i].timestamp).toBeGreaterThan(out[i - 1].timestamp)
+  })
+  it('buildRunPayload never sends more than the server accepts', () => {
+    const run = { ...base, points: pts(45000) }
+    run.startedAt = new Date(run.points[0].timestamp)
+    run.endedAt = new Date(run.points.at(-1).timestamp)
+    const body = buildRunPayload(run)
+    expect(body.points.length).toBeLessThanOrEqual(20000)
+    expect(body.points[0].timestamp).toBe(run.points[0].timestamp)
+    expect(body.points.at(-1).timestamp).toBe(run.points.at(-1).timestamp)
+  })
+  it('drops points stamped outside the run (5 min slack), keeps the rest', () => {
+    const start = Date.parse('2025-01-01T10:00:00Z')
+    const end = start + 600_000
+    const p = [
+      { lat: 0, lng: 0, timestamp: start - POINT_TIME_SLACK_MS - 1 },
+      { lat: 1, lng: 1, timestamp: start },
+      { lat: 2, lng: 2, timestamp: end },
+      { lat: 3, lng: 3, timestamp: end + POINT_TIME_SLACK_MS + 1 },
+    ]
+    expect(pointsWithinRun(p, start, end).map((x) => x.lat)).toEqual([1, 2])
+  })
+  it('never empties a run: if everything is off, the original is sent', () => {
+    const p = [
+      { lat: 0, lng: 0, timestamp: 1 },
+      { lat: 1, lng: 1, timestamp: 2 },
+    ]
+    expect(pointsWithinRun(p, 9e12, 9e12 + 1)).toBe(p)
   })
 })

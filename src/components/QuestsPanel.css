@@ -1,0 +1,512 @@
+/* Quests tab of the daily-reward sheet. Lives inside .dr-panel (a light
+   card): dark plain text, no outline or shadow (the game's white-stroked text
+   is for dark/busy backgrounds only), body text >= 13px and >= 4.5:1. */
+.qp {
+  --qp-ink: var(--game-ink, #2b2a24);
+  --qp-text: var(--text-title-dark, #2b2a24);
+  --qp-muted: #5c5848;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+  color: var(--qp-text);
+}
+.qp,
+.qp * {
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  paint-order: normal;
+}
+
+/* ---- Summary ---- */
+.qp-sum {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-radius: 14px;
+  border: 2.5px solid var(--qp-ink);
+  background: #fff6e6;
+  box-shadow: 0 3px 0 var(--qp-ink);
+}
+.qp-sum-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.qp-sum-title {
+  font-family: var(--font-display, var(--font-body));
+  font-size: 20px;
+  line-height: 1.1;
+  color: var(--qp-text);
+}
+.qp-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 2px solid var(--qp-ink);
+  background: #fff;
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--qp-text);
+  white-space: nowrap;
+}
+.qp-pill.is-urgent {
+  background: #c72a20;
+  color: #fff;
+}
+.qp-sum-bar {
+  position: relative;
+  height: 28px;
+  border-radius: 999px;
+  border: 2.5px solid var(--qp-ink);
+  background: #e7e3d6;
+  overflow: hidden;
+}
+.qp-sum-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #3fb554;
+  box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.35);
+  transition: width 0.5s ease-out;
+}
+.qp-sum-notches {
+  position: absolute;
+  inset: 0;
+  display: grid;
+}
+.qp-notch {
+  display: grid;
+  place-items: center;
+  border-left: 2px solid rgba(43, 42, 36, 0.35);
+  color: #fff;
+}
+.qp-notch:first-child {
+  border-left: 0;
+}
+.qp-notch svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 3.5;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.5));
+}
+.qp-sum-coins {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 900;
+  color: var(--qp-text);
+}
+
+.qp-stale {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #fbe0dc;
+  border: 2px solid #a82218;
+  color: #7a140c;
+  font-size: 13px;
+  text-align: center;
+}
+
+.qp-list {
+  list-style: none;
+  margin: 0;
+  /* Bottom padding so the last card is never cut off by the scroll edge. */
+  padding: 0 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  /* No inner scroller: the whole sheet scrolls, so the last card is never
+     cut off and short phones get all the room. */
+}
+
+.qp-card {
+  --tier: #268a3a;
+  --tier-fill: #3fb554;
+  --tier-tint: #e3f3d9;
+  --tier-text: #1f6b2c;
+  position: relative;
+  flex: none; /* never squeezed by the scrolling list */
+  border-radius: 16px;
+  border: 2.5px solid var(--qp-ink);
+  background: #fff;
+  box-shadow: 0 3px 0 var(--qp-ink);
+  overflow: hidden;
+}
+.qp-easy {
+  --tier: #268a3a;
+  --tier-fill: #3fb554;
+  --tier-tint: #e3f3d9;
+  --tier-text: #1f6b2c;
+}
+.qp-medium {
+  --tier: #e07b12;
+  --tier-fill: #f0902a;
+  --tier-tint: #ffe9d2;
+  --tier-text: #8f3d00;
+}
+.qp-hard {
+  --tier: #c72a20;
+  --tier-fill: #e0443a;
+  --tier-tint: #fbe0dc;
+  --tier-text: #a82218;
+  border-color: #8f1d15;
+  box-shadow:
+    0 3px 0 #8f1d15,
+    inset 0 0 0 2px #f5b9b3;
+}
+
+.qp-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 10px 12px 10px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.qp-hard .qp-head {
+  padding-top: 16px;
+  padding-bottom: 16px;
+}
+.qp-head:focus-visible {
+  outline: 3px solid var(--qp-ink);
+  outline-offset: -3px;
+}
+
+/* Square icon tile in the tier colour; tier chip over its corner. */
+.qp-tile {
+  position: relative;
+  flex: none;
+  width: 56px;
+  height: 56px;
+}
+.qp-hard .qp-tile {
+  width: 64px;
+  height: 64px;
+}
+.qp-tile-face {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  border: 2.5px solid var(--qp-ink);
+  background: linear-gradient(180deg, var(--tier-fill), var(--tier));
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.35);
+  color: #fff;
+  overflow: hidden;
+}
+.qp-tile-face svg {
+  width: 30px;
+  height: 30px;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.4));
+}
+.qp-tile-face img {
+  max-height: 100%;
+  width: auto;
+}
+.qp-tier {
+  position: absolute;
+  top: -9px;
+  left: -8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fff;
+  border: 2px solid var(--tier);
+  color: var(--tier-text);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.3;
+}
+.qp-check {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #268a3a;
+  border: 2.5px solid var(--qp-ink);
+  color: #fff;
+}
+.qp-check svg {
+  width: 14px;
+  height: 14px;
+}
+.qp-check.is-new {
+  animation: qp-pop 0.45s cubic-bezier(0.34, 1.7, 0.5, 1) 0.5s both;
+}
+@keyframes qp-pop {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.qp-mid {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.qp-title {
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1.2;
+  color: var(--qp-text);
+}
+.qp-hard .qp-title {
+  font-size: 17px;
+}
+.qp-goal {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--qp-muted);
+}
+.qp-almost {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #ffe28a;
+  border: 2px solid var(--qp-ink);
+  color: var(--qp-text);
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.4;
+}
+
+/* Thick bar: value written inside on a light chip, so it reads on any fill. */
+.qp-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  border-radius: 999px;
+  border: 2.5px solid var(--qp-ink);
+  background: #e7e3d6;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.qp-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background: var(--tier-fill);
+  box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.4);
+  transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.qp-bar-text {
+  position: relative;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.88);
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  color: var(--qp-text);
+  white-space: nowrap;
+}
+.qp-bar.is-almost .qp-fill {
+  animation: qp-pulse 1.4s ease-in-out infinite;
+}
+@keyframes qp-pulse {
+  50% {
+    filter: brightness(1.18) saturate(1.2);
+  }
+}
+
+.qp-reward {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 2.5px solid var(--qp-ink);
+  background: #fff2c2;
+  font-size: 14px;
+  font-weight: 900;
+  color: var(--qp-text);
+  white-space: nowrap;
+}
+.qp-reward.is-done {
+  background: #d7f0cc;
+}
+.qp-burst {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.qp-burst i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin: -4px;
+  border-radius: 50%;
+  background: #ffc21a;
+  border: 1.5px solid #8a5a00;
+  opacity: 0;
+  animation: qp-burst 0.7s ease-out 0.55s both;
+}
+@keyframes qp-burst {
+  0% {
+    opacity: 1;
+    transform: rotate(var(--a)) translateX(0) scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateX(30px) scale(1);
+  }
+}
+.qp-note {
+  margin: 0;
+  padding: 0 12px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #7a140c;
+}
+
+/* Expanded explanation. */
+.qp-more-wrap {
+  overflow: hidden;
+}
+.qp-more {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-top: 2px dashed var(--divider, #d6d2c3);
+  background: #fffdf8;
+}
+.qp-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+.qp-facts dt {
+  font-size: 12px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--qp-muted);
+}
+.qp-facts dd {
+  margin: 1px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--qp-text);
+}
+.qp-facts dd.qp-pace {
+  font-weight: 900;
+  color: var(--tier-text);
+}
+.qp-hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.qp-hero-pic {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 56px;
+  border-radius: 10px;
+  background: var(--tier-tint);
+  border: 2px solid var(--tier);
+  overflow: hidden;
+}
+.qp-hero-pic img {
+  max-height: 100%;
+  width: auto;
+}
+.qp-hero-name {
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--qp-text);
+}
+
+/* Completed: slightly dimmed, full green bar; text stays legible. */
+.qp-card.is-done {
+  background: #eef1e8;
+  border-color: rgba(43, 42, 36, 0.6);
+  box-shadow: 0 2px 0 rgba(43, 42, 36, 0.5);
+}
+.qp-card.is-done .qp-fill {
+  background: #3fb554;
+}
+.qp-card.is-done .qp-title,
+.qp-card.is-done .qp-reward {
+  color: #4a4739;
+}
+.qp-card.is-done .qp-tile-face {
+  opacity: 0.75;
+}
+
+.qp-skel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 10px;
+}
+.qp-skel-lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.qp-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 8px;
+  text-align: center;
+  font-size: 14px;
+}
+.qp-state p {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qp-fill,
+  .qp-sum-fill {
+    transition: none;
+  }
+  .qp-bar.is-almost .qp-fill,
+  .qp-check.is-new,
+  .qp-burst i {
+    animation: none;
+  }
+  .qp-burst {
+    display: none;
+  }
+}

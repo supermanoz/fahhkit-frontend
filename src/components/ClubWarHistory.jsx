@@ -19,6 +19,7 @@ import {
   IconCheck,
   IconChevronDown,
   IconChevronLeft,
+  IconChevronRight,
   IconClock,
   IconClose,
   IconCrown,
@@ -318,7 +319,11 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
                       "has a hero locked in", not a per-hero portrait (see
                       ClubWarMemberAvatar's own comment); the helmet is
                       that same view's fallback for no hero data. */}
-                  {p.heroName ? <ClubWarMemberAvatar /> : <IconHelmet />}
+                  {p.heroName ? (
+                    <ClubWarMemberAvatar player={p} size={44} />
+                  ) : (
+                    <IconHelmet />
+                  )}
                 </span>
                 <span className="club-war-history-info">
                   <span className="club-war-history-name">
@@ -557,7 +562,7 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
                 disabled={page <= 1}
                 onClick={() => load(page - 1)}
               >
-                ◀
+                <IconChevronLeft />
               </GameButton>
               <span className="game-route-pager-label">
                 Page {page} of {totalPages}
@@ -569,7 +574,7 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
                 disabled={page >= totalPages}
                 onClick={() => load(page + 1)}
               >
-                ▶
+                <IconChevronRight />
               </GameButton>
             </div>
           )}

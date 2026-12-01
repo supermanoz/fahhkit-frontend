@@ -30,8 +30,15 @@
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
   white-space: nowrap; /* "1,250,000 m²" must not wrap onto a second line */
-  text-shadow: none;
-  -webkit-text-stroke-width: 0;
+}
+
+/* One-line refresh cadence note above the podium: small, muted, centred. */
+.lb-refresh-note {
+  margin: 6px 0 0;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text-muted, rgba(43, 42, 36, 0.55));
 }
 
 /* --- Podium: 2 · 1 · 3, winner raised --- */
@@ -40,7 +47,7 @@
   grid-template-columns: 1fr 1.15fr 1fr;
   align-items: start;
   column-gap: 6px;
-  padding: 34px 0 8px;
+  padding: 10px 0 8px;
 }
 
 .lb-podium-spot {
@@ -61,89 +68,60 @@
 
 .lb-podium-spot.place-2,
 .lb-podium-spot.place-3 {
-  padding-top: 48px;
+  padding-top: 60px;
 }
 
 /* Faint warm gold edge around the #1 spot, to go with its rank badge -
    static (no animation), so it doesn't add to that badge's own animated-
    element budget. */
 .lb-podium-spot.place-1 {
+  padding: 8px 4px;
   border-radius: 20px;
   box-shadow:
     0 0 0 1.5px rgba(255, 177, 92, 0.4),
     0 0 16px rgba(255, 147, 41, 0.22);
 }
 
-/* The badge image IS the podium spot's content now - no avatar/club-badge/
-   crown/rays/frame behind it any more (see git history for that version;
-   PodiumSpot in LeaderboardPodium.jsx no longer renders any of them).
-   Sizing/fill/animation otherwise live on RankBadge itself (RankBadge.css);
-   this just sets how big that art reads at this one call site - height-
-   constrained (not width) since each badge's own aspect ratio differs
-   slightly, same reasoning as RankBadge.css's own default sizing, just
-   bigger: this IS the podium spot's main visual now, not a small corner
-   medal next to one. `.rank-badge` in the selector (not just the class
-   this component passes in) beats RankBadge.css's own same-specificity
-   .rank-badge-2/.rank-badge-3 default-size rules regardless of CSS import
-   order. */
-/* clamp(), not a fixed px or a breakpoint step - phones from 360-430px
-   (the brief's own stated range) get a size that tapers smoothly across
-   that whole span instead of jumping at one width, and the vw coefficient
-   is picked so the clamp's min/max bounds are actually what's visible at
-   360/430px (verified, not just asserted - see the min/max comments
-   below) rather than both ends sitting outside the real 360-430 viewport
-   range and the badge just rendering at one flat size the whole time. */
-.rank-badge.lb-podium-badge-img {
-  /* 64px at <=360px (17vw=61.2, clamped up to the 64px floor), ~68px at
-     400px, 72px at >=430px (17vw=73.1, clamped down to the 72px ceiling). */
-  height: clamp(64px, 17vw, 72px);
+/* Avatar (or club badge) sizes are set in JS (PODIUM_AVATAR); this keeps it
+   from squeezing on narrow columns. */
+.lb-podium-avatar-wrap,
+.lb-podium-badge {
+  flex: none;
   max-width: 100%;
-  margin-bottom: 4px;
 }
 
-.place-1 .rank-badge.lb-podium-badge-img {
-  /* 84px at <=360px (21.5vw=77.4, clamped up to the 84px floor), ~89px at
-     400px, 92px at >=430px (21.5vw=92.5, clamped down to the 92px ceiling). */
-  height: clamp(84px, 21.5vw, 92px);
+/* "1st / 2nd / 3rd": small bold pill, plain text (no outline or shadow). */
+.lb-podium-place {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: rgba(168, 61, 0, 0.12);
+  color: var(--gold-text);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.4;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
 }
 
-@media (min-width: 768px) {
-  .rank-badge.lb-podium-badge-img {
-    height: 125px;
-  }
-
-  .place-1 .rank-badge.lb-podium-badge-img {
-    height: 150px;
-  }
-}
-
-/* Wraps to 2 lines (word-break so one long unbroken word still fits
-   inside the column instead of overflowing it) and ellipsizes only past
-   that - no fixed height, so the button just grows the little extra it
-   needs for a second line instead of clipping a long name to one.
-   Plain solid dark ink, stroke/shadow both explicitly off: the global
-   white-fill+black-outline treatment every other /game label gets reads
-   as a muddy, garbled smear at this size/weight on this light card - the
-   same failure mode already fixed on .lb-trophy-stat above, now also
-   fixed here (previously this inherited the outline unchanged). */
+/* One line, ellipsis when long, so the three columns stay the same height
+   and never overflow on small phones. Plain solid dark ink, stroke/shadow
+   off (the global white+black-outline label style smears at this size on
+   this light card). */
 .lb-podium-name {
   max-width: 100%;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  min-width: 0;
   overflow: hidden;
-  word-break: break-word;
-  overflow-wrap: break-word;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--game-ink);
   font-size: 14px;
   font-weight: 700;
   line-height: 1.2;
-  text-shadow: none;
-  -webkit-text-stroke-width: 0;
 }
 
 .lb-podium-area {
-  color: var(--lb-gold-light);
+  max-width: 100%;
+  color: var(--gold-text);
   font-size: 15px;
   font-weight: 800;
 }
@@ -171,8 +149,6 @@
   font-size: 10px;
   font-weight: 800;
   line-height: 1.4;
-  text-shadow: none;
-  -webkit-text-stroke-width: 0;
   vertical-align: middle;
 }
 
@@ -369,8 +345,6 @@
 }
 .lb-pinned-you .lb-col-name {
   color: var(--game-ink);
-  text-shadow: none;
-  -webkit-text-stroke-width: 0;
 }
 
 /* Large ranks ("1,178") shrink to fit the round chip; dark plain digits (an
@@ -378,8 +352,6 @@
 .lb-row .lb-col-rank.is-long,
 .lb-row .lb-col-rank.is-xlong {
   color: var(--game-ink);
-  text-shadow: none;
-  -webkit-text-stroke-width: 0;
   letter-spacing: -0.03em;
 }
 .lb-row .lb-col-rank.is-long {
@@ -429,8 +401,6 @@
   font-size: 14px;
   text-align: center;
   white-space: nowrap;
-  text-shadow: none;
-  -webkit-text-stroke-width: 0;
 }
 .lb .lb-pager .lb-pager-range {
   color: rgba(43, 42, 36, 0.62);
@@ -448,8 +418,6 @@
   color: var(--game-ink);
   font-size: 13px;
   font-weight: 700;
-  text-shadow: none;
-  -webkit-text-stroke-width: 0;
 }
 
 /* --- Loading skeleton (see LeaderboardPodium.jsx's LeaderboardSkeleton) --- */
@@ -466,8 +434,7 @@
   animation: lb-skeleton-shimmer 1.4s ease-in-out infinite;
 }
 
-/* Roughly matches the real rank badge's own footprint (see
-   .lb-podium-badge-img above) so the skeleton-to-real swap doesn't jump in
+/* Roughly matches the podium spot's footprint so the skeleton-to-real swap doesn't jump in
    size once data loads. */
 .lb-skeleton-podium {
   width: 85px;
@@ -543,9 +510,24 @@
   }
 }
 
-/* Plain (un-outlined) text for everything in the pager on the light card */
-.game-root .lb .lb-pager span {
-  text-shadow: none;
-  -webkit-text-stroke-width: 0;
-  paint-order: normal;
+/* Docked row: rank still resolving / not on the board. */
+.lb-row .lb-col-rank.is-text {
+  width: auto;
+  min-width: 28px;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.lb-row .lb-col-rank.is-loading {
+  opacity: 0.5;
+  animation: lb-rank-pulse 1s ease-in-out infinite;
+}
+@keyframes lb-rank-pulse {
+  50% {
+    opacity: 0.2;
+  }
 }

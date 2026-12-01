@@ -24,10 +24,10 @@ describe('Run saved popup', () => {
   it('Conquer: saved, uploads when online, territory pending + 48 h warning', () => {
     render(<OfflineRunSavedModal run={rec()} onClose={() => {}} />)
     expect(screen.getByTestId('offline-saved-status').textContent).toMatch(
-      /Waiting for internet/
+      /1 run waiting/
     )
-    expect(document.body.textContent).toMatch(/upload by itself/)
-    expect(document.body.textContent).toMatch(/Territory/)
+    expect(document.body.textContent).toMatch(/upload automatically/)
+    expect(document.body.textContent).toMatch(/claim territory/)
     expect(
       screen.getByTestId('offline-saved-late-warning').textContent
     ).toMatch(/48 hours/)

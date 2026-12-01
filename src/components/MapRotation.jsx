@@ -3,82 +3,77 @@ import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import { useMap } from 'react-leaflet'
 import { IconCompassNeedle } from './GameIcons'
-import {
-  TEST_HEADING_OVERRIDES,
-  createHeadingTracker,
-} from '../utils/headingTracker'
-import { isMapDebugEnabled } from '../utils/mapDebug'
+import { useHeading } from '../hooks/useHeading'
 import { installRotationSupport } from '../utils/leafletRotation'
-import { subscribeFixes } from '../utils/gpsFeed'
-import { subscribeCompass } from '../utils/compassHeading'
 import { isNative } from '../utils/geo'
-import { getRunView } from '../utils/runView'
+import { isMapDebugEnabled } from '../utils/mapDebug'
 import {
   hasSeenRotationHint,
   markRotationHintSeen,
 } from '../utils/mapRotationSetting'
-import { visibleInterval } from '../utils/visibleInterval'
 
 // Heading-up map for an active run (Conquer, Training, PvP, Club War: they
-// all run through TerritoryMap). See utils/headingTracker.js for the heading
-// signal and its tunables.
+// all run through TerritoryMap). The heading itself comes from
+// hooks/useHeading (GPS course while moving, phone compass otherwise); this
+// file only turns the map.
 //
 // How it turns the map: the map (.territory-map-tilt, the "rotor") is turned
 // with a CSS transform; Leaflet keeps working in its own unrotated space.
 // Markers counter-rotate (CSS `rotate: var(--map-counter)`) so the hero,
 // flag etc. always stay upright. Taps and drags are un-rotated by
-// installRotationSupport. Everything per-update is imperative: custom
-// properties on two elements, animated by CSS transitions. React only hears
-// about the rare changes (compass visible / north-up chosen / first-time
-// hint), never a per-update re-render.
+// installRotationSupport. The angle is eased with ONE requestAnimationFrame
+// loop that only runs while the map is actually moving (~250 ms per heading
+// step); React only hears about rare, bucketed changes, never per frame.
 //
-// While the map is rotated the rotor is made large enough that its corners
-// never show (a circle around the screen, plus the lower-third shift): that
-// is the extra tile / canvas cost, and it is only paid during a run.
+// While a run is tracked the rotor is made large enough that its corners never
+// show (a circle around the screen, plus the lower-third shift): that is the
+// extra tile / canvas cost, and it is only paid during a run.
 
-const GLIDE_MS = 520 // one heading step; linear so back-to-back steps join up
-const RESET_MS = 650 // compass tap (eased)
-const VIEW_MS = 500 // entering RUN view / leaving it back to north-up (eased)
+const STEP_MS = 250 // one heading step
+const MODE_MS = 400 // switching mode / leaving the run
 const GL_MAX_PIXEL_RATIO = 2 // the bigger canvas must not blow memory
 const PLAYER_ROW = 2 / 3 // heading-up: player sits this far down the visible map
 const norm360 = (d) => ((d % 360) + 360) % 360
 const shortArc = (from, to) => ((((to - from) % 360) + 540) % 360) - 180
+const easeOut = (p) => 1 - (1 - p) ** 3
 
 function readSheetH(root) {
   const v = parseFloat(getComputedStyle(root).getPropertyValue('--sheet-h'))
   return Number.isFinite(v) ? v : 90
 }
 
+const reducedMotion = () =>
+  typeof window !== 'undefined' &&
+  window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
 export function MapRotationController({
   rotorRef,
   rootRef,
   glMapRef,
   enabled, // setting on AND a run is being tracked
-  runView = 'run', // 'run': turn with the runner; 'idle': fixed north-up
   following, // the camera is following the player (not free-look)
-  controlRef,
+  headingUp, // true: heading-up, false: follow with north up
   debugRef, // optional: filled with () => snapshot for the debug panel
   onInfo,
-  onRequestFollow,
 }) {
   const map = useMap()
-  const trackerRef = useRef(null)
-  if (!trackerRef.current) trackerRef.current = createHeadingTracker()
   const st = useRef({
     rot: 0, // unwrapped CSS rotation of the map, degrees
-    userNorth: false,
+    shiftNow: 0, // current lower-third offset, px
     big: false,
-    shift: 0,
+    shift: 0, // offset when heading-up, px
     reported: null,
     shrinkTimer: null,
+    raf: 0,
     hinted: false,
+    needle: null,
   })
-  const followingRef = useRef(following)
-  followingRef.current = following
   const enabledRef = useRef(enabled)
   enabledRef.current = enabled
-  const runViewRef = useRef(runView)
-  runViewRef.current = runView
+  const followingRef = useRef(following)
+  followingRef.current = following
+  const headingUpRef = useRef(headingUp)
+  headingUpRef.current = headingUp
   const infoRef = useRef(onInfo)
   infoRef.current = onInfo
 
@@ -88,25 +83,54 @@ export function MapRotationController({
     return installRotationSupport(map, rotorRef.current, L)
   }, [map, rotorRef])
 
+  // Buckets keep React quiet during a turn. "Turned or not" is part of the key
+  // so settling back at north always reports (the north indicator hides).
   function report(force = false) {
     const s = st.current
-    const bucket = Math.round(s.rot / 10)
-    const key = `${bucket}|${s.userNorth}`
+    const turned = Math.abs(shortArc(0, norm360(s.rot))) > 1
+    const key = `${Math.round(s.rot / 10)}|${turned}`
     if (!force && s.reported === key) return
     s.reported = key
-    infoRef.current?.({ rot: s.rot, userNorth: s.userNorth })
+    infoRef.current?.({ rot: s.rot })
   }
 
-  function paint(deg, shiftPx, durMs, ease) {
+  function write() {
+    const s = st.current
     const rotor = rotorRef.current
     const root = rootRef.current
     if (!rotor || !root) return
-    root.style.setProperty('--map-rot-dur', `${durMs}ms`)
-    root.style.setProperty('--map-rot-ease', ease)
-    rotor.style.setProperty('--map-rot', `${deg}deg`)
-    rotor.style.setProperty('--map-shift', `${shiftPx}px`)
-    root.style.setProperty('--map-counter', `${-deg}deg`)
-    root.style.setProperty('--map-compass', `${deg}deg`)
+    rotor.style.transform = `translateY(${s.shiftNow}px) rotate(${s.rot}deg)`
+    root.style.setProperty('--map-counter', `${-s.rot}deg`)
+    if (!s.needle?.isConnected) {
+      s.needle = root.querySelector('.territory-map-compass-needle')
+    }
+    if (s.needle) s.needle.style.rotate = `${s.rot}deg`
+    report()
+  }
+
+  // Ease the map to (rot, shift) in durMs on one rAF loop; a new target simply
+  // restarts the ease from wherever the map is now.
+  function animateTo(rot, shift, durMs) {
+    const s = st.current
+    cancelAnimationFrame(s.raf)
+    s.raf = 0
+    if (durMs <= 0 || reducedMotion()) {
+      s.rot = rot
+      s.shiftNow = shift
+      write()
+      return
+    }
+    const from = { rot: s.rot, shift: s.shiftNow }
+    const t0 = performance.now()
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / durMs)
+      const e = easeOut(p)
+      s.rot = from.rot + (rot - from.rot) * e
+      s.shiftNow = from.shift + (shift - from.shift) * e
+      write()
+      s.raf = p < 1 ? requestAnimationFrame(step) : 0
+    }
+    s.raf = requestAnimationFrame(step)
   }
 
   // Size the rotor to cover the screen at ANY angle, centred on the player.
@@ -143,61 +167,70 @@ export function MapRotationController({
     s.big = false
     rotor.classList.remove('is-rotor')
     rotor.style.removeProperty('--rotor-size')
+    rotor.style.removeProperty('transform')
     const gl = glMapRef?.current
     if (gl?.setPixelRatio && s.pixelRatio) gl.setPixelRatio(s.pixelRatio)
     map.invalidateSize({ animate: false })
   }
 
-  // Heading-up: the travel direction (a compass bearing) points up.
-  function applyBearing(bearing, durMs = GLIDE_MS, ease = 'linear') {
+  // North is the nearest whole turn, so a long run never spins backwards.
+  const northRot = () => Math.round(st.current.rot / 360) * 360
+
+  function applyHeading(deg, durMs = STEP_MS) {
     const s = st.current
-    s.rot += shortArc(norm360(s.rot), norm360(-bearing))
-    paint(s.rot, s.shift, durMs, ease)
+    animateTo(s.rot + shortArc(norm360(s.rot), norm360(-deg)), s.shift, durMs)
     if (!s.hinted && Math.abs(s.rot) > 5 && !hasSeenRotationHint()) {
       s.hinted = true
       markRotationHintSeen()
-      infoRef.current?.({ rot: s.rot, userNorth: s.userNorth, hint: true })
+      infoRef.current?.({ rot: s.rot, hint: true })
     }
-    report()
   }
 
-  function goNorth(durMs = RESET_MS) {
-    const s = st.current
-    // Nearest whole turn so a long run never spins backwards.
-    s.rot = Math.round(s.rot / 360) * 360
-    paint(s.rot, 0, durMs, 'cubic-bezier(0.4, 0, 0.2, 1)')
-    report()
-  }
+  const heading = useHeading({
+    active: Boolean(enabled && following && headingUp),
+    onHeading: (deg) => applyHeading(deg),
+  })
 
   // Run starts / ends.
   useEffect(() => {
     const s = st.current
     clearTimeout(s.shrinkTimer)
     if (enabled) {
-      // Fresh tracker per run; walking-speed test thresholds only while the
-      // hidden debug switch is on.
-      trackerRef.current = createHeadingTracker(
-        isMapDebugEnabled() ? TEST_HEADING_OVERRIDES : {}
-      )
-      s.userNorth = false
+      heading.reset() // a new run starts with a clean heading
       growRotor()
       report(true)
       return undefined
     }
     if (s.big) {
-      goNorth()
+      animateTo(northRot(), 0, MODE_MS)
       s.shrinkTimer = setTimeout(() => {
-        // Settle the unwrapped angle at 0 without a visible change, then
-        // give the map its normal size back.
+        // Settle the unwrapped angle at 0 without a visible change, then give
+        // the map its normal size back.
         s.rot = 0
-        paint(0, 0, 0, 'linear')
+        s.shiftNow = 0
+        write()
         shrinkRotor()
         report(true)
-      }, RESET_MS + 80)
+      }, MODE_MS + 80)
     }
     return () => clearTimeout(s.shrinkTimer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled])
+
+  // Mode: heading-up turns with the player (shifted to the lower third),
+  // follow keeps north up. Free-look (not following) leaves the map as it is.
+  useEffect(() => {
+    const s = st.current
+    if (!enabled || !following) return
+    if (headingUp) {
+      const h = heading.current()
+      if (h !== null) applyHeading(h, MODE_MS)
+      else animateTo(s.rot, s.shift, MODE_MS) // wait for the first heading
+    } else {
+      animateTo(northRot(), 0, MODE_MS)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, following, headingUp])
 
   // Keep the cover correct if the screen changes size (rotate device, keyboard).
   useEffect(() => {
@@ -209,178 +242,53 @@ export function MapRotationController({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Feed every raw GPS fix to the heading tracker (see utils/gpsFeed: the run
-  // recorder's own points are throttled and filtered for distance, which
-  // starved this).
-  useEffect(() => {
-    if (!enabled) return undefined
-    return subscribeFixes((fix) => {
-      trackerRef.current.pushFix({
-        lat: fix.lat,
-        lng: fix.lng,
-        accuracy: fix.accuracy,
-        speed: fix.speed,
-        heading: fix.heading,
-        t: Number.isFinite(fix.t) ? fix.t : Date.now(),
-      })
-    })
-  }, [enabled])
-
-  // Phone compass: native app only, and only a slow-start fallback inside the
-  // tracker (it never drives the map on its own).
-  useEffect(() => {
-    if (!enabled || !isNative) return undefined
-    return subscribeCompass((deg, t) => trackerRef.current.pushCompass(deg, t))
-  }, [enabled])
-
   // Debug panel snapshot (read on demand, never per frame).
   useEffect(() => {
     if (!debugRef) return undefined
-    debugRef.current = () => {
-      const s = st.current
-      const d = trackerRef.current.debug()
-      let rotation = 'off (no run / setting off)'
-      let why = ''
-      if (enabledRef.current) {
-        if (s.userNorth) {
-          rotation = 'paused'
-          why = 'north-up chosen (compass button)'
-        } else if (!followingRef.current) {
-          rotation = 'paused'
-          why = 'free-look (map not following you)'
-        } else if (runViewRef.current !== 'run') {
-          rotation = 'fixed'
-          why = `IDLE view: ${getRunView().state().reason}`
-        } else if (d.state === 'held') {
-          rotation = 'held'
-          why = d.reason
-        } else if (d.state === 'active' || d.state === 'turning') {
-          rotation = 'active'
-          why = d.reason
-        } else {
-          rotation = 'waiting'
-          why = d.reason
-        }
-      }
-      return {
-        ...d,
-        rotation,
-        why,
-        runView: { ...getRunView().state(), shared: runViewRef.current },
-        mapBearing: norm360(-s.rot),
-        mapRotationCss: s.rot,
-        native: isNative,
-        testMode: isMapDebugEnabled(),
-      }
-    }
+    debugRef.current = () => ({
+      ...heading.debug(),
+      mapBearing: norm360(-st.current.rot),
+      mode: !enabledRef.current
+        ? 'off'
+        : !followingRef.current
+          ? 'free-look'
+          : headingUpRef.current
+            ? 'heading-up'
+            : 'north-up',
+      native: isNative,
+      testMode: isMapDebugEnabled(),
+    })
     return () => {
       debugRef.current = null
     }
-  }, [debugRef])
+  }, [debugRef, heading])
 
-  // The clock: ~2 updates a second, and nothing at all while the app is in
-  // the background (visibleInterval) or no run is active.
-  useEffect(() => {
-    if (!enabled) return undefined
-    return visibleInterval(
-      () => {
-        const out = trackerRef.current.tick(Date.now())
-        if (out === null) return
-        const s = st.current
-        // IDLE view: the tracker keeps its heading warm but the map stays put.
-        if (runViewRef.current !== 'run') return
-        if (!followingRef.current || s.userNorth) return
-        applyBearing(out)
-      },
-      500,
-      'map-heading'
-    )
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled])
-
-  // The shared RUN / IDLE view flips: RUN glides to the current heading,
-  // IDLE glides back to north-up and then holds fixed. Both take the shortest
-  // arc (applyBearing / goNorth) at ~VIEW_MS, transform-only.
-  useEffect(() => {
-    const s = st.current
-    if (!enabledRef.current || s.userNorth || !followingRef.current) return
-    if (runView === 'run') {
-      const h = trackerRef.current.current()
-      if (h !== null) applyBearing(h, VIEW_MS, 'cubic-bezier(0.4, 0, 0.2, 1)')
-    } else {
-      goNorth(VIEW_MS)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runView])
-
-  // Back from free-look: join the current view again (RUN: current heading,
-  // IDLE: north-up).
-  useEffect(() => {
-    const s = st.current
-    if (!enabled || !following || s.userNorth) return
-    if (runViewRef.current === 'run') {
-      const h = trackerRef.current.current()
-      if (h !== null) applyBearing(h, RESET_MS, 'cubic-bezier(0.4, 0, 0.2, 1)')
-    } else {
-      goNorth(RESET_MS)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [following])
-
-  // Compass button.
-  useEffect(() => {
-    if (!controlRef) return undefined
-    controlRef.current = {
-      toggleNorth() {
-        const s = st.current
-        if (!enabledRef.current) return
-        if (!s.userNorth) {
-          s.userNorth = true
-          goNorth()
-        } else {
-          s.userNorth = false
-          onRequestFollow?.()
-          const h = trackerRef.current.current()
-          if (h !== null && runViewRef.current === 'run') {
-            applyBearing(h, RESET_MS, 'cubic-bezier(0.4, 0, 0.2, 1)')
-          }
-        }
-        report(true)
-      },
-    }
-    return () => {
-      controlRef.current = null
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [controlRef, onRequestFollow])
-
-  useEffect(() => () => clearTimeout(st.current.shrinkTimer), [])
+  useEffect(
+    () => () => {
+      clearTimeout(st.current.shrinkTimer)
+      cancelAnimationFrame(st.current.raf)
+    },
+    []
+  )
   return null
 }
 
 // Small game-style compass: the needle shows where north is on screen. Only
-// there while the map is turned (or the runner chose north-up and may want to
-// turn it back).
-export function MapCompass({ visible, userNorth, onClick }) {
+// there while the map is turned. Display only: tapping it does nothing.
+export function MapCompass({ visible, rot = 0 }) {
   if (!visible) return null
   return (
-    <button
-      type="button"
+    <div
       className="territory-map-compass"
-      onClick={(e) => {
-        e.stopPropagation()
-        onClick?.()
-      }}
-      onMouseDown={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
-      aria-label={
-        userNorth ? 'Turn the map with your run' : 'Point the map north'
-      }
-      title={userNorth ? 'Turn with my run' : 'North up'}
+      role="img"
+      aria-label="Compass: north"
       data-testid="map-compass"
     >
-      <IconCompassNeedle className="territory-map-compass-needle" />
-    </button>
+      <IconCompassNeedle
+        className="territory-map-compass-needle"
+        style={{ rotate: `${rot}deg` }}
+      />
+    </div>
   )
 }
 
@@ -396,7 +304,7 @@ export function RotationHint({ onDone }) {
       role="status"
       data-testid="map-rotation-hint"
     >
-      Map turns as you run. Tap the compass for north-up.
+      Map turns the way you face.
     </div>
   )
 }

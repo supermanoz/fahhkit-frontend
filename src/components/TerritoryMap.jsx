@@ -29,7 +29,7 @@ import {
   useMapEvents,
 } from 'react-leaflet'
 import L from 'leaflet'
-import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl'
+import { Map as MapLibreMap, addProtocol, setWorkerUrl } from 'maplibre-gl'
 import '@maplibre/maplibre-gl-leaflet'
 
 // maplibre-gl resolves its worker script relative to wherever Vite's
@@ -43,6 +43,15 @@ import '@maplibre/maplibre-gl-leaflet'
 // public/mlgl (so their relative import of each other still resolves) —
 // this just has to point maplibre-gl at the copy before it creates one.
 setWorkerUrl(`${import.meta.env.BASE_URL}mlgl/maplibre-gl-worker.mjs`)
+// Map data is saved as the player views it, so the area they have seen still
+// draws offline (utils/mapCache.js).
+registerMapCache(addProtocol)
+const mapTransformRequest = cachedTransformRequest(mapConfig.transformRequest)
+import {
+  OFFLINE_BASEMAP_STYLE,
+  cachedTransformRequest,
+  registerMapCache,
+} from '../utils/mapCache'
 import { PLAYER_COLOR, mergeTouchingParcels } from '../utils/territoryGame'
 import { haversineDistance } from '../utils/run'
 import { useMinuteNow } from '../hooks/useShieldClock'
@@ -184,7 +193,7 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
   useEffect(() => {
     const glLayer = new SmoothMaplibreGL({
       style: styleUrl || BASEMAP_STYLE_URL,
-      transformRequest: mapConfig.transformRequest,
+      transformRequest: mapTransformRequest,
       // Extra off-screen margin so a zoom-out animation (which shrinks the
       // canvas until the redraw) doesn't expose bare edges mid-gesture.
       padding: 0.3,
@@ -203,9 +212,39 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
     // "idle" fires once every source has actually finished loading tiles -
     // the point at which the basemap visually looks complete, not just
     // "style applied." Gates GamePage's loading screen.
-    glMap.once('idle', () => onReady?.())
+    let ready = false
+    const markReady = () => {
+      if (ready) return
+      ready = true
+      onReady?.()
+    }
+    glMap.once('idle', markReady)
+    // No saved style and no connection: the style can never load, so swap in
+    // a plain background (routes and parcels still draw on top) instead of
+    // holding the loading screen forever.
+    let fellBack = false
+    // (isStyleLoaded() also waits for tiles, so it can't tell "no style yet".)
+    let styleParsed = false
+    glMap.on('style.load', () => {
+      styleParsed = true
+    })
+    const showOfflineBasemap = () => {
+      if (fellBack || styleParsed) return
+      fellBack = true
+      glMap.setStyle(OFFLINE_BASEMAP_STYLE)
+      glMap.once('idle', markReady)
+    }
+    glMap.on('error', (e) => {
+      if (!styleParsed && !e?.sourceId && !e?.tile) showOfflineBasemap()
+    })
+    const giveUp = setTimeout(() => {
+      showOfflineBasemap()
+      // Whatever loaded is as good as it gets - never block the game on tiles.
+      setTimeout(markReady, 1500)
+    }, 8000)
 
     return () => {
+      clearTimeout(giveUp)
       if (glMapRef) glMapRef.current = null
       map.removeLayer(glLayer)
     }
@@ -789,8 +828,29 @@ function ZoomTiltEffect({ tiltRef, isFollowing }) {
   const map = useMapEvents({
     zoom() {
       syncCloseInTilt()
+      syncMarkerZoomScale()
+    },
+    // Animated zooms (buttons, wheel, double-tap) fire no 'zoom' until the
+    // end, so the size would jump after the map finished moving. zoomanim
+    // carries the target zoom; the CSS transition eases it alongside.
+    zoomanim(e) {
+      syncMarkerZoomScale(e.zoom)
+    },
+    zoomend() {
+      syncMarkerZoomScale()
     },
   })
+
+  // The hero/avatar marker has a fixed size in MAP terms, not screen terms:
+  // full size at the furthest-in zoom (MAX_MAP_ZOOM), shrinking by half per
+  // zoom level as you zoom out, like the map itself. Read by the CSS as
+  // --marker-zoom-scale.
+  function syncMarkerZoomScale(zoom = map.getZoom()) {
+    const scale = Math.min(1, Math.pow(2, zoom - MAX_MAP_ZOOM))
+    map
+      .getContainer()
+      .style.setProperty('--marker-zoom-scale', scale.toFixed(4))
+  }
 
   function syncCloseInTilt() {
     tiltRef.current?.classList.toggle(
@@ -801,6 +861,7 @@ function ZoomTiltEffect({ tiltRef, isFollowing }) {
 
   useEffect(() => {
     syncCloseInTilt()
+    syncMarkerZoomScale()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFollowing])
 
@@ -857,12 +918,28 @@ function NavigationCameraEffect({
 // zoomstart, so that one needs programmaticMoveRef to tell a real pinch
 // apart from the camera's own re-center.
 function UserPanDetector({ isFollowing, programmaticMoveRef, onUserPan }) {
+  // Leaflet also fires zoomstart for zooms nobody asked for (the camera's own
+  // re-center, the map resizing when a run starts), which used to drop a fresh
+  // run into free-look at once. A zoom only counts as the player's when a
+  // touch / mouse / wheel gesture on the map just happened.
+  const map = useMap()
+  const gestureAtRef = useRef(0)
+  useEffect(() => {
+    const el = map.getContainer()
+    const mark = () => {
+      gestureAtRef.current = Date.now()
+    }
+    const evs = ['touchstart', 'mousedown', 'wheel', 'pointerdown']
+    evs.forEach((e) => el.addEventListener(e, mark, { passive: true }))
+    return () => evs.forEach((e) => el.removeEventListener(e, mark))
+  }, [map])
   useMapEvents({
     dragstart() {
       if (isFollowing) onUserPan?.()
     },
     zoomstart() {
-      if (isFollowing && !programmaticMoveRef.current) onUserPan?.()
+      const byUser = Date.now() - gestureAtRef.current < 1500
+      if (isFollowing && !programmaticMoveRef.current && byUser) onUserPan?.()
     },
     moveend() {
       programmaticMoveRef.current = false
@@ -1594,7 +1671,7 @@ function TerritoryGlobe({
     const glMap = new MapLibreMap({
       container: containerRef.current,
       style: styleUrl || BASEMAP_STYLE_URL,
-      transformRequest: mapConfig.transformRequest,
+      transformRequest: mapTransformRequest,
       center: [camera.lng, camera.lat],
       zoom: camera.zoom,
       minZoom: 0,
@@ -1766,14 +1843,10 @@ function LocateButton({ map, location, hasFix, onLocated }) {
   const goTo = useCallback(
     (loc) => {
       onLocated?.()
-      map.setView(
-        [loc.lat, loc.lng],
-        Math.min(MAX_MAP_ZOOM, Math.max(map.getZoom(), 17)),
-        {
-          animate: true,
-          duration: LOCATE_FLY_MS / 1000,
-        }
-      )
+      map.setView([loc.lat, loc.lng], MAX_MAP_ZOOM, {
+        animate: true,
+        duration: LOCATE_FLY_MS / 1000,
+      })
     },
     [map, onLocated]
   )
@@ -1858,7 +1931,6 @@ export default function TerritoryMap({
   heroEmoteAsset = null,
   heroEmotePaused = false,
   playerMoving,
-  runView = 'idle', // shared RUN / IDLE state of the run (utils/runView.js)
   movingSlowly = false, // moving at all - drives the ground direction cone
   isFollowing,
   isTracking = false,
@@ -1873,35 +1945,36 @@ export default function TerritoryMap({
   routeGuidanceLine,
   routeOffCourse = false,
   routeAnchorPoint,
+  reviewRun = null,
   onParcelClick,
   onMapReady,
-  onRequestFollow,
+  headingUp = false, // follow mode: true = heading-up, false = north-up
 }) {
   const routeAnchorIcon = useMemo(() => buildRouteAnchorIcon(), [])
   // The dashed closing preview only makes sense for a territory-conquer loop
   // run - a PvP race or club-war run has no "loop" to close, so drawing a
   // line from the last point back to the first there was just visual noise.
-  const showPreview = isLoopRun && livePath.length >= 3
+  // `reviewRun` ({ claimRing }): a finished run awaiting submit. The whole run
+  // is a thin line and ONLY the loop the server would claim is shaded (a
+  // lasso's lead-in stays unshaded); no ring = nothing claimable, no shading.
+  const claimRing =
+    reviewRun?.claimRing?.length >= 3 ? reviewRun.claimRing : null
+  const showPreview = isLoopRun && livePath.length >= 3 && !reviewRun
   const rootRef = useRef(null)
   const tiltRef = useRef(null)
   // Heading-up rotation during a run (see MapRotation.jsx). `rotInfo` only
   // changes a few times per run (bucketed), never per GPS fix.
   const rotateSetting = useRotateWhileRunning()
   const rotationEnabled = MAP_ROTATION_ENABLED && rotateSetting && isTracking
-  const compassControlRef = useRef(null)
   const mapDebugRef = useRef(null)
   const mapDebug = useMapDebug()
-  const [rotInfo, setRotInfo] = useState({ rot: 0, userNorth: false })
+  const [rotInfo, setRotInfo] = useState({ rot: 0 })
   const [showRotationHint, setShowRotationHint] = useState(false)
   const handleRotationInfo = useCallback((info) => {
-    setRotInfo({ rot: info.rot, userNorth: info.userNorth })
+    setRotInfo({ rot: info.rot })
     if (info.hint) setShowRotationHint(true)
   }, [])
   const hideRotationHint = useCallback(() => setShowRotationHint(false), [])
-  const toggleNorthUp = useCallback(
-    () => compassControlRef.current?.toggleNorth(),
-    []
-  )
   const mapTurned = Math.abs((((rotInfo.rot % 360) + 540) % 360) - 180) > 1
   // Shared between NavigationCameraEffect and UserPanDetector so the
   // latter can ignore the former's own programmatic re-center.
@@ -1994,7 +2067,11 @@ export default function TerritoryMap({
   // Which way he faces ON SCREEN: with the map turned to the runner's
   // heading that is ~straight up (no mirror); with north up it is the real
   // heading.
-  const screenHeading = (((playerHeading + rotInfo.rot) % 360) + 360) % 360
+  // While heading-up the hero always points up, whatever the GPS says.
+  const headingUpActive = rotationEnabled && isFollowing && headingUp
+  const screenHeading = headingUpActive
+    ? 0
+    : (((playerHeading + rotInfo.rot) % 360) + 360) % 360
   const markerHeading = animatedMarkerHero && isTracking ? screenHeading : null
   // The ground cone: only while moving on a map that is not turned.
   const coneDeg =
@@ -2126,7 +2203,23 @@ export default function TerritoryMap({
           {livePath.length > 0 && (
             <Polyline
               positions={toLatLngs(livePath)}
-              pathOptions={{ color: trailColor || '#E63946', weight: 4 }}
+              pathOptions={{
+                color: trailColor || '#E63946',
+                weight: reviewRun ? 2 : 4,
+              }}
+            />
+          )}
+
+          {claimRing && (
+            <Polygon
+              positions={toLatLngs(claimRing)}
+              pathOptions={{
+                color: '#FFC94D',
+                weight: 2,
+                fillColor: '#FFC94D',
+                fillOpacity: 0.3,
+              }}
+              interactive={false}
             />
           )}
 
@@ -2275,12 +2368,10 @@ export default function TerritoryMap({
               rootRef={rootRef}
               glMapRef={baseGlMapRef}
               enabled={rotationEnabled}
-              runView={runView}
               following={isFollowing}
+              headingUp={headingUp}
               debugRef={mapDebugRef}
-              controlRef={compassControlRef}
               onInfo={handleRotationInfo}
-              onRequestFollow={onRequestFollow}
             />
           )}
           <CaptureMapInstance onReady={setMapInstance} />
@@ -2316,11 +2407,7 @@ export default function TerritoryMap({
         />
       )}
       {MAP_ROTATION_ENABLED && (
-        <MapCompass
-          visible={rotationEnabled && (mapTurned || rotInfo.userNorth)}
-          userNorth={rotInfo.userNorth}
-          onClick={toggleNorthUp}
-        />
+        <MapCompass visible={rotationEnabled && mapTurned} rot={rotInfo.rot} />
       )}
       {MAP_ROTATION_ENABLED && mapDebug && isTracking && (
         <MapDebugPanel debugRef={mapDebugRef} />
@@ -2336,6 +2423,11 @@ export default function TerritoryMap({
           L.control.attribution({ prefix: false }) would). Hidden while
           the globe is up since TerritoryGlobe carries its own (MapLibre's
           native compact attribution control) one. */}
+      {claimRing && (
+        <p className="territory-map-claim-note" data-testid="claim-note">
+          Shaded = claimed territory
+        </p>
+      )}
       {!globeVisible && (
         <MapAttribution className="territory-map-attribution-anchor">
           {mapConfig.attribution.links.map((credit, i) => (

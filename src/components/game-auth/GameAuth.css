@@ -18,6 +18,7 @@
   z-index: 1500;
   display: flex;
   align-items: center;
+  align-items: safe center;
   justify-content: center;
   background: var(--ink);
   padding: max(20px, var(--safe-top)) max(20px, env(safe-area-inset-right))
@@ -560,50 +561,6 @@
   text-align: center;
 }
 
-.game-auth-steps {
-  display: flex;
-  justify-content: center;
-  gap: 18px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.game-auth-steps li {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  font-family: var(--font-body);
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--text-muted-dark);
-}
-.game-auth-step-dot {
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  border: 2px solid var(--ink);
-  background: var(--white);
-  font-size: 12px;
-  font-weight: 900;
-  color: var(--ink);
-}
-.game-auth-steps li.current {
-  color: var(--ink);
-}
-.game-auth-steps li.current .game-auth-step-dot {
-  background: var(--shop-accent-dark);
-  border-color: var(--ink);
-  color: #fff;
-}
-.game-auth-steps li.done .game-auth-step-dot {
-  background: var(--green-500);
-  color: #fff;
-}
-
 /* ---- sign-up ---- */
 .game-auth-grid {
   display: grid;
@@ -770,4 +727,45 @@
 }
 .game-auth-card .game-auth-title {
   font-family: var(--font-display);
+}
+
+/* ---- forgot password: hint + "couldn't open the link" popup ---- */
+.game-auth-forgot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+}
+.game-auth-forgot .game-auth-hint {
+  text-align: center;
+}
+.game-auth-fallback-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.55);
+}
+.game-auth-fallback {
+  width: 100%;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  background: var(--white);
+}
+.game-auth-fallback-url {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  word-break: break-all;
+  user-select: all;
 }

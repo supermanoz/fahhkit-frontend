@@ -13,7 +13,10 @@ vi.mock('../api/territoryRollout', () => ({
   ALREADY_ROLLED_OUT_MESSAGE: 'The game is already rolled out in your city.',
 }))
 
-import { useRolloutStatus } from './useRolloutStatus'
+import { useRolloutStatus, RECHECK_TTL_MS } from './useRolloutStatus'
+import { resetRollout, getRolloutState } from '../state/rolloutStore'
+import { isTerritoryAvailable } from '../utils/territoryAvailability'
+import { ApiError } from '../api/client'
 import {
   clearRolloutChecksForTests,
   getRolloutChecks,
@@ -60,6 +63,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   vi.clearAllMocks()
   clearRolloutChecksForTests()
+  resetRollout(null)
   api.getRolloutStatus.mockResolvedValue(OUTSIDE)
 })
 afterEach(() => {
@@ -116,7 +120,7 @@ describe('result -> popup / lock', () => {
     await flush()
     expect(result.current.showModal).toBe(false)
     expect(result.current.blocked).toBe(false)
-    expect(result.current.showChip).toBe(false)
+    expect(isTerritoryAvailable()).toBe(true)
   })
 
   it('an area the backend cannot resolve (rolledOut:false, null city) is treated as not rolled out', async () => {
@@ -134,16 +138,20 @@ describe('result -> popup / lock', () => {
     expect(result.current.blocked).toBe(true)
   })
 
-  it('already requested: the chip shows (locked, but no popup)', async () => {
+  it('already requested: the popup still shows (no request button), Territory locked', async () => {
     api.getRolloutStatus.mockResolvedValue({
       ...OUTSIDE,
       alreadyRequested: true,
     })
     const { result } = setup(fix(...POKHARA))
     await flush()
-    expect(result.current.showModal).toBe(false)
-    expect(result.current.showChip).toBe(true)
+    expect(result.current.showModal).toBe(true)
+    expect(result.current.state.phase).toBe('alreadyRequested')
     expect(result.current.blocked).toBe(true)
+    expect(isTerritoryAvailable()).toBe(false)
+    act(() => result.current.dismiss())
+    expect(result.current.showModal).toBe(false) // once per app open
+    expect(isTerritoryAvailable()).toBe(false) // still locked after closing
   })
 })
 
@@ -267,12 +275,12 @@ describe('a different player', () => {
     })
     const { result, rerender } = setup(pos, { userId: 'u1' })
     await flush()
-    expect(result.current.showChip).toBe(true)
+    expect(result.current.state.phase).toBe('alreadyRequested')
     api.getRolloutStatus.mockResolvedValue(OUTSIDE)
     rerender({ position: pos, opts: { userId: 'u2' } })
     await flush()
     expect(api.getRolloutStatus).toHaveBeenCalledTimes(2)
-    expect(result.current.showChip).toBe(false) // u1's "already requested" is gone
+    expect(result.current.state.phase).toBe('needsRequest') // u1's "already requested" is gone
     expect(result.current.showModal).toBe(true)
   })
 })
@@ -351,20 +359,116 @@ describe('a known answer expires (5 min TTL) so a city disabled later takes effe
   })
 })
 
-describe('pending: the game stays locked until the area is confirmed', () => {
-  it('pending right after login (no fix yet) and while a check fails; cleared by a rolled-out answer', async () => {
+describe('fails open while the answer is unknown', () => {
+  it('no fix yet, and a failing check: Territory stays available, nothing shown; a later answer applies', async () => {
     api.getRolloutStatus.mockRejectedValueOnce(new Error('503'))
     const { result } = setup(null)
-    expect(result.current.pending).toBe(true) // logged in, no usable GPS fix yet
-    expect(result.current.blocked).toBe(false)
+    expect(isTerritoryAvailable()).toBe(true) // logged in, no usable GPS fix yet
     const { result: failing } = setup(fix(...KATHMANDU))
     await flush()
-    expect(failing.current.pending).toBe(true) // check failed: still locked
-    api.getRolloutStatus.mockResolvedValue(INSIDE)
+    expect(failing.current.blocked).toBe(false)
+    expect(failing.current.showModal).toBe(false)
+    expect(isTerritoryAvailable()).toBe(true)
+    api.getRolloutStatus.mockResolvedValue(OUTSIDE)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20_500)
     })
-    expect(failing.current.pending).toBe(false)
-    expect(failing.current.blocked).toBe(false)
+    expect(failing.current.blocked).toBe(true)
+    expect(isTerritoryAvailable()).toBe(false)
+    expect(result.current.blocked).toBe(true) // same shared store
+  })
+})
+
+describe('the shared store caches the answer', () => {
+  it('a remounted page reuses a fresh answer for the same player and place (no new request)', async () => {
+    const first = setup(fix(...POKHARA), { userId: 7 })
+    await flush()
+    expect(api.getRolloutStatus).toHaveBeenCalledTimes(1)
+    first.unmount()
+    const second = setup(fix(...POKHARA), { userId: 7 })
+    await flush()
+    expect(api.getRolloutStatus).toHaveBeenCalledTimes(1)
+    expect(second.result.current.blocked).toBe(true)
+  })
+
+  it('a remount after the 5 minute TTL asks again', async () => {
+    const first = setup(fix(...POKHARA), { userId: 7 })
+    await flush()
+    first.unmount()
+    vi.setSystemTime(NOW + RECHECK_TTL_MS + 1000)
+    setup(fix(...POKHARA, { timestamp: Date.now() }), { userId: 7 })
+    await flush()
+    expect(api.getRolloutStatus).toHaveBeenCalledTimes(2)
+  })
+
+  it('another player never sees the previous answer', async () => {
+    const first = setup(fix(...POKHARA), { userId: 7 })
+    await flush()
+    first.unmount()
+    api.getRolloutStatus.mockResolvedValue(INSIDE)
+    const second = setup(fix(...POKHARA), { userId: 8 })
+    expect(second.result.current.blocked).toBe(false)
+    await flush()
+    expect(api.getRolloutStatus).toHaveBeenCalledTimes(2)
+    expect(getRolloutState().phase).toBe('rolledOut')
+  })
+})
+
+describe('Request rollout', () => {
+  it('success: becomes "already requested" with a Request sent confirmation, Territory stays locked', async () => {
+    api.requestRollout.mockResolvedValue({
+      cityName: 'Pokhara',
+      requestCount: 4,
+    })
+    const { result } = setup(fix(...POKHARA))
+    await flush()
+    await act(async () => {
+      await result.current.request()
+    })
+    expect(api.requestRollout).toHaveBeenCalledWith(...POKHARA)
+    expect(result.current.state.justRequested).toBe(true)
+    expect(result.current.state.phase).toBe('alreadyRequested')
+    expect(isTerritoryAvailable()).toBe(false)
+    act(() => result.current.dismiss())
+    expect(result.current.showModal).toBe(false)
+  })
+
+  it('ALREADY_ROLLED_OUT: unlocks and re-checks the status', async () => {
+    api.requestRollout.mockRejectedValue(
+      new ApiError('x', 409, 'ALREADY_ROLLED_OUT')
+    )
+    const { result } = setup(fix(...POKHARA))
+    await flush()
+    api.getRolloutStatus.mockResolvedValue(INSIDE)
+    await act(async () => {
+      await result.current.request()
+    })
+    await flush()
+    expect(api.getRolloutStatus).toHaveBeenCalledTimes(2)
+    expect(isTerritoryAvailable()).toBe(true)
+    expect(result.current.showModal).toBe(false)
+  })
+
+  it('other errors show a friendly message and keep the popup', async () => {
+    api.requestRollout.mockRejectedValue(new ApiError('boom: NPE at x.y', 500))
+    const { result } = setup(fix(...POKHARA))
+    await flush()
+    await act(async () => {
+      await result.current.request()
+    })
+    expect(result.current.state.submitError).toBe(
+      'Couldn\u2019t send your request. Please try again.'
+    )
+    expect(result.current.showModal).toBe(true)
+  })
+
+  it('offline: says so', async () => {
+    api.requestRollout.mockRejectedValue(new ApiError('network', 0))
+    const { result } = setup(fix(...POKHARA))
+    await flush()
+    await act(async () => {
+      await result.current.request()
+    })
+    expect(result.current.state.submitError).toMatch(/No connection/)
   })
 })

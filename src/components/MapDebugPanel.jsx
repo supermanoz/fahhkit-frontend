@@ -20,16 +20,8 @@ export default function MapDebugPanel({ debugRef }) {
   }, [debugRef])
 
   const feed = snap?.feed
-  const rv = snap?.runView
   const rows = snap
     ? [
-        [
-          'view',
-          rv
-            ? `${rv.mode === 'run' ? 'RUN' : 'IDLE'} (${(rv.inStateMs / 1000).toFixed(1)} s)`
-            : '-',
-        ],
-        ['last switch', rv?.reason || '-'],
         ['raw course', n(feed?.last?.heading, 0, '°'), 'plugin heading'],
         ['raw speed', n(feed?.last?.speed, 2, ' m/s')],
         ['accuracy', n(feed?.last?.accuracy, 0, ' m')],
@@ -37,18 +29,19 @@ export default function MapDebugPanel({ debugRef }) {
           'fixes',
           `${feed?.total ?? 0} (speed ${feed?.withSpeed ?? 0}, course ${feed?.withCourse ?? 0})`,
         ],
-        ['plugin gave heading', feed?.withCourse > 0 ? 'yes' : 'NO'],
-        ['travel bearing', n(snap.travel, 0, '°')],
-        ['used', snap.candidateFrom || '-'],
-        ['compass', n(snap.compass, 0, '°')],
-        ['filtered', n(snap.smoothed, 0, '°')],
-        ['target', n(snap.target, 0, '°')],
-        ['map bearing', n(snap.mapBearing, 0, '°')],
+        ['source', `${snap.source || '-'} (${snap.switchReason || '-'})`],
+        ['speed', n(snap.speed, 2, ' m/s')],
         [
-          'speed used',
-          `${n(snap.speed, 2, ' m/s')} (${snap.speedSource || '-'})`,
+          'course',
+          `${n(snap.course, 0, '°')}${snap.courseDerived ? ' (from path)' : ''}`,
         ],
-        ['moving', snap.moving ? 'yes' : 'no'],
+        [
+          'compass',
+          `${n(snap.compass, 0, '°')} ±${n(snap.compassAccuracy, 0, '°')}${snap.compassPoor ? ' POOR' : ''}`,
+        ],
+        ['filtered', n(snap.smoothed, 0, '°')],
+        ['heading out', n(snap.output, 0, '°')],
+        ['map bearing', n(snap.mapBearing, 0, '°')],
       ]
     : []
   return (
@@ -58,10 +51,9 @@ export default function MapDebugPanel({ debugRef }) {
       aria-hidden="true"
     >
       <b>
-        TEST MODE (walking = running) · rotation: {snap?.rotation || '-'}
+        TEST MODE (walking = running) · map: {snap?.mode || '-'}
         {snap?.native ? ' (native)' : ' (web)'}
       </b>
-      <div className="territory-map-debug-why">{snap?.why || ''}</div>
       {rows.map(([k, v]) => (
         <div key={k} className="territory-map-debug-row">
           <span>{k}</span>

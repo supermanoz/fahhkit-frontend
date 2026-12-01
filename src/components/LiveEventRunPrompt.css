@@ -4,6 +4,7 @@
   z-index: 500;
   display: flex;
   align-items: center;
+  align-items: safe center;
   justify-content: center;
   padding: 24px;
   overflow-y: auto;
@@ -49,7 +50,7 @@
   border-radius: 999px;
   background: var(--error-bg);
   color: var(--error);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;

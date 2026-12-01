@@ -13,14 +13,8 @@ import {
   playerIdOf,
   rememberBorderFrom,
 } from './getBorderFromPayload'
-import {
-  BORDER_BY_SLUG,
-  DEFAULT_BORDER_SPEC,
-  FIT,
-  HOLE_FIT,
-  OVERLAY_CLIP,
-} from './manifest'
-import { DEFAULT_BORDER, NO_BORDER, slugOrDefault } from './slug'
+import { BORDER_BY_SLUG, FIT, HOLE_FIT, OVERLAY_CLIP } from './manifest'
+import { NO_BORDER, isDefaultBorderName, slugOrDefault } from './slug'
 import './AvatarWithBorder.css'
 
 installBorderStyles()
@@ -78,9 +72,12 @@ function useResolvedBorder(border, player, userIdProp, mine) {
     const item = border.storeItem || border
     if (isStoreItem(item)) {
       const slug = slugOrDefault(item.name)
-      // The default item uses the bundled image; other unknown names fall
-      // back to the backend's static assetUrl.
-      const url = slug === NO_BORDER ? resolveFileUrl(item.assetUrl) : null
+      // Unknown names fall back to the backend's static assetUrl; the seeded
+      // "Default" freebie is never drawn.
+      const url =
+        slug === NO_BORDER && !isDefaultBorderName(item.name)
+          ? resolveFileUrl(item.assetUrl)
+          : null
       return { slug, staticUrl: url }
     }
     return { slug: NO_BORDER, staticUrl: null }
@@ -139,11 +136,7 @@ export default function AvatarWithBorder({
   ...faceProps
 }) {
   const { slug, staticUrl } = useResolvedBorder(border, player, userId, mine)
-  // The default border is a bundled still image (no sheet, nothing to animate),
-  // shown only when it is explicitly equipped.
-  const spec =
-    BORDER_BY_SLUG.get(slug) ||
-    (slug === DEFAULT_BORDER ? DEFAULT_BORDER_SPEC : null)
+  const spec = BORDER_BY_SLUG.get(slug) || null
 
   const rootRef = useRef(null)
   const near = useNearViewport(rootRef)

@@ -38,6 +38,12 @@ export function getSiteUrl(path = '') {
   return `${getSiteBaseUrl()}${clean}`
 }
 
+// Account recovery lives ONLY on the website (never inside the game/app): the
+// ONE constant for its page. The site's /forgot-password page is where the
+// reset email is requested; its email links to /update-password.
+export const FORGOT_PASSWORD_PATH = '/forgot-password'
+export const getForgotPasswordUrl = () => getSiteUrl(FORGOT_PASSWORD_PATH)
+
 // Apple App Store Review Guideline 3.1.1: an app may not link out to an
 // external purchase flow for a virtual/in-app currency like Fahhcoin - that
 // has to go through Apple's own In-App Purchase, or the app risks

@@ -51,11 +51,26 @@ export function sortShieldTiers(items) {
   )
 }
 
-// The catalog name can end in a bracket note ("Small Shield (up to 500 m²)");
-// show only "Small Shield". Display only - the data is left as sent.
+// Display names per tier. The catalog still sends "Small/Medium/Large Shield
+// (up to ...)", so those are mapped here; any other name is shown as sent.
+const TIER_NAMES = {
+  small: 'Shield of Ajex',
+  medium: 'Srivatsa',
+  large: 'Aegis',
+}
 export function shieldDisplayName(item) {
   const name = String(item?.name ?? '')
+  const tier = /^\s*(small|medium|large)\s+shield\b/i.exec(name)
+  if (tier) return TIER_NAMES[tier[1].toLowerCase()]
   return name.replace(/\s*[([][^()[\]]*[)\]]\s*$/, '').trim() || name
+}
+
+// Which art tier (0 small, 1 medium, 2 large) a shield uses, from its area.
+export function shieldTierIndex(item) {
+  const max = Number(item?.shieldMaxAreaSqMeters) || 0
+  if (max >= 5_000_000) return 2
+  if (max >= 1_000_000) return 1
+  return 0
 }
 
 export const shieldPrice = (item) => Number(item?.priceFahhcoin) || 0
@@ -72,7 +87,7 @@ export function shieldDurationLabel(item) {
 export function shieldTooSmallReason(item, areaSqMeters) {
   const max = Number(item?.shieldMaxAreaSqMeters)
   if (Number.isFinite(max) && Number(areaSqMeters) > max) {
-    return `Too small: covers up to ${formatAreaCompact(max)}, this territory is ${formatAreaCompact(areaSqMeters)}`
+    return 'Too small for this territory'
   }
   return null
 }

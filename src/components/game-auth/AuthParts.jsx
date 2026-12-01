@@ -151,25 +151,3 @@ export function AuthPasswordInput({ id, error, className = '', ...rest }) {
     </div>
   )
 }
-
-// "Step n of N" dots for the forgot / reset flow.
-export function AuthSteps({ current, labels }) {
-  return (
-    <ol className="game-auth-steps" aria-label="Progress">
-      {labels.map((label, i) => (
-        <li
-          key={label}
-          className={
-            i + 1 < current ? 'done' : i + 1 === current ? 'current' : ''
-          }
-          aria-current={i + 1 === current ? 'step' : undefined}
-        >
-          <span className="game-auth-step-dot" aria-hidden="true">
-            {i + 1 < current ? '✓' : i + 1}
-          </span>
-          <span className="game-auth-step-label">{label}</span>
-        </li>
-      ))}
-    </ol>
-  )
-}

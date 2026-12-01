@@ -13,7 +13,7 @@ const entry = (rank, extra = {}) => ({
   key: `k${rank}`,
   rank,
   name: `Runner ${rank}`,
-  area: <span>{rank * 10} m²</span>,
+  area: <span>{rank * 10} km²</span>,
   ...extra,
 })
 const rows = (from, n) => Array.from({ length: n }, (_, i) => entry(from + i))
@@ -32,7 +32,7 @@ const pager = (over = {}) => ({
 const me = (over = {}) => ({
   rank: 1178,
   name: 'Flash',
-  area: <span>5 m²</span>,
+  area: <span>5 km²</span>,
   ...over,
 })
 
@@ -81,7 +81,7 @@ describe('LeaderboardPodium paging + pinned You row', () => {
     expect(within(pinned).getByText('1,178')).toBeTruthy()
     expect(within(pinned).getByText('Flash')).toBeTruthy()
     expect(within(pinned).getByText('You')).toBeTruthy()
-    expect(within(pinned).getByText('5 m²')).toBeTruthy()
+    expect(within(pinned).getByText('5 km²')).toBeTruthy()
   })
 
   it('unranked user shows a dash, no fake number', () => {

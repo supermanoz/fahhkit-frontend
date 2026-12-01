@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { FaExclamation, FaTimes } from 'react-icons/fa'
 import { ApiError } from '../api/client'
 import { createRun } from '../api/runs'
@@ -19,7 +19,6 @@ import {
 } from '../constants/runMessages'
 import { describeGpsShortfall } from '../utils/runIssues'
 import {
-  MIN_DISTANCE_FOR_PACE_METERS,
   MIN_VALID_RUN_DISTANCE_METERS,
   MIN_VALID_RUN_DURATION_SECONDS,
   calculatePaceMinPerKm,
@@ -55,6 +54,7 @@ export default function TrackRunPanel({ eventId, onSaved }) {
     suspectDismissed,
     dismissSuspect,
     getDebugInfo,
+    livePace,
   } = useRunTracker()
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(null)
@@ -67,28 +67,9 @@ export default function TrackRunPanel({ eventId, onSaved }) {
   const pace = calculatePaceMinPerKm(distance, elapsedSeconds)
   const tracking = status === 'tracking'
 
-  // Pace over just a few seconds/meters of GPS noise is meaningless, so it
-  // holds at "--" until both a minimum time AND a minimum distance have
-  // passed, then only re-snapshots every 30s after that instead of jittering
-  // on every GPS fix.
-  const [displayPace, setDisplayPace] = useState(null)
-  useEffect(() => {
-    if (!tracking) {
-      setDisplayPace(pace)
-      return
-    }
-    if (elapsedSeconds < 30 || distance < MIN_DISTANCE_FOR_PACE_METERS) {
-      setDisplayPace(null)
-      return
-    }
-    if (elapsedSeconds % 30 === 0) {
-      setDisplayPace(pace)
-    }
-    // pace is read for its current-render value at each elapsedSeconds tick;
-    // it isn't a dependency on purpose, so a GPS fix alone can't retrigger this
-    // beyond the distance check above.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tracking, elapsedSeconds, distance])
+  // While tracking: the current (windowed) pace, refreshed with the distance
+  // every 5 s. Otherwise the whole-run average.
+  const displayPace = tracking ? livePace : pace
 
   async function attemptSave(run, { force = false } = {}) {
     // Both minimums are enforced independently - a run has to clear each on

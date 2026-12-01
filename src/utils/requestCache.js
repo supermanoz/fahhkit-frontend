@@ -44,6 +44,14 @@ export function invalidate(prefix = '') {
   for (const k of [...store.keys()]) if (k.startsWith(prefix)) store.delete(k)
 }
 
+// Forget every cached AND in-flight entry whose key contains `part` (a path):
+// after a coin-changing action an in-flight read that began before it must not
+// be shared with the next read.
+export function forgetMatching(part) {
+  for (const k of [...store.keys()]) if (k.includes(part)) store.delete(k)
+  for (const k of [...inflight.keys()]) if (k.includes(part)) inflight.delete(k)
+}
+
 // Tests / sign-out.
 export function clearRequestCache() {
   store.clear()
