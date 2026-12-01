@@ -1,4 +1,5 @@
 import { formatDistance, formatDurationLabel, formatPace } from './run'
+import { formatArea } from './formatArea'
 import brandLogoSrc from '../assets/ui/brand/run_conquest_logo-1200.png'
 import { mapConfig } from '../config/mapProvider'
 import { acquirePoster, posterConfig } from './heroPoster'
@@ -21,6 +22,8 @@ export const SHARE_VARIANTS = {
   OVERLAY: 'overlay',
   // Full-bleed hero poster with the stats down the right (the default card).
   HERO_POSTER: 'hero-poster',
+  // Black card: neon route alone, white stats running up the right edge.
+  MINIMAL_ROUTE: 'minimal-route',
 }
 
 // Logical sizes (432 wide, exported at EXPORT_SCALE -> 1080 wide). The
@@ -275,23 +278,12 @@ export function drawStatsRow(
 // each stat gets its own full-width line under the wordmark.
 function drawStatsStack(
   ctx,
-  {
-    distance,
-    duration,
-    pace,
-    x,
-    y,
-    color,
-    rowGap = 56,
-    maxWidth = 340,
-    extraStats = [],
-  }
+  { distance, duration, pace, x, y, color, rowGap = 56, maxWidth = 340 }
 ) {
   const stats = [
     { value: formatDistance(distance), label: 'Distance' },
     { value: formatPace(pace), label: 'Pace' },
     { value: formatDurationLabel(duration), label: 'Time' },
-    ...extraStats,
   ]
 
   stats.forEach((stat, i) => {
@@ -338,22 +330,70 @@ function drawStatLabelValue(ctx, { label, value, x, y, maxWidth = Infinity }) {
   ctx.restore()
 }
 
+// The captured loop of a run is points[start..end] (backend
+// capturedStartIndex / capturedEndIndex); everything before it is the lead-in
+// and everything after it the tail. Returns {start, end} when both indexes are
+// usable and actually split the route, else null (old runs, or a run whose
+// whole route was captured) - callers then draw the plain, single-style route.
+export function normalizeCapture(capture, pointCount) {
+  const start = capture?.start
+  const end = capture?.end
+  if (!Number.isInteger(start) || !Number.isInteger(end)) return null
+  if (start < 0 || end <= start || end > pointCount - 1) return null
+  if (start === 0 && end === pointCount - 1) return null
+  return { start, end }
+}
+
+// Share-card shape of normalizeCapture: reads a run (or a score breakdown).
+export function captureOf(source) {
+  if (!source) return null
+  return {
+    start: source.capturedStartIndex,
+    end: source.capturedEndIndex,
+  }
+}
+
+const LEAD_ALPHA = 0.32
+
+function tracePath(ctx, pts) {
+  ctx.beginPath()
+  pts.forEach((p, i) => {
+    if (i === 0) ctx.moveTo(p.x, p.y)
+    else ctx.lineTo(p.x, p.y)
+  })
+}
+
+// Dim, glow-less stroke of the whole route: the lead-in/tail style. The
+// captured loop is drawn over it at full strength.
+function drawDimRoute(ctx, projected, { color, lineWidth }) {
+  ctx.save()
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+  ctx.globalAlpha *= LEAD_ALPHA
+  ctx.strokeStyle = color
+  ctx.lineWidth = lineWidth
+  tracePath(ctx, projected)
+  ctx.stroke()
+  ctx.restore()
+}
+
 export function drawRoutePath(
   ctx,
   projected,
-  { strokeStyle, lineWidth = 6 } = {}
+  { strokeStyle, lineWidth = 6, capture = null } = {}
 ) {
   if (projected.length < 2) return
+  const cap = normalizeCapture(capture, projected.length)
+  if (cap) {
+    drawDimRoute(ctx, projected, { color: strokeStyle, lineWidth })
+    projected = projected.slice(cap.start, cap.end + 1)
+  }
   ctx.save()
   ctx.strokeStyle = strokeStyle
   ctx.lineWidth = lineWidth
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
-  ctx.beginPath()
-  projected.forEach((p, i) => {
-    if (i === 0) ctx.moveTo(p.x, p.y)
-    else ctx.lineTo(p.x, p.y)
-  })
+  tracePath(ctx, projected)
   ctx.stroke()
   ctx.restore()
 }
@@ -374,8 +414,21 @@ const ROUTE_NEON_GLOWS = [
   { color: ROUTE_NEON, blur: 6 }, // inner glow
 ]
 
-export function drawNeonRoutePath(ctx, projected, { lineWidth = 4 } = {}) {
+export function drawNeonRoutePath(
+  ctx,
+  projected,
+  { lineWidth = 4, capture = null } = {}
+) {
   if (projected.length < 2) return
+  const cap = normalizeCapture(capture, projected.length)
+  if (cap) {
+    drawDimRoute(ctx, projected, {
+      color: ROUTE_NEON,
+      lineWidth: lineWidth * 0.75,
+    })
+    projected = projected.slice(cap.start, cap.end + 1)
+    if (projected.length < 2) return
+  }
   const m = ctx.getTransform()
   const k = Math.hypot(m.a, m.b) || 1
   const trace = () => {
@@ -562,7 +615,7 @@ export function overlayLayout(width, height, logoAspect) {
 
 export function drawOverlayCard(
   ctx,
-  { width, height, points, distance, duration, pace, logo }
+  { width, height, points, distance, duration, pace, logo, capture }
 ) {
   const L = overlayLayout(width, height, logo.naturalHeight / logo.naturalWidth)
 
@@ -574,7 +627,7 @@ export function drawOverlayCard(
     paddingY: L.route.h * OVERLAY_ROUTE_PAD,
     minSpan: 0.0015,
   }).map((p) => ({ x: p.x, y: p.y + L.route.y }))
-  drawNeonRoutePath(ctx, projected, { lineWidth: 4 })
+  drawNeonRoutePath(ctx, projected, { lineWidth: 4, capture })
 
   // (2) Logo, top centre.
   drawBrandLogo(ctx, logo, {
@@ -735,7 +788,7 @@ export function posterLayout(heroKey, logoAspect = 0.5) {
 
 export async function drawHeroPosterCard(
   ctx,
-  { width, height, points, distance, duration, pace, logo, heroKey }
+  { width, height, points, distance, duration, pace, logo, heroKey, capture }
 ) {
   const L = posterLayout(heroKey, logo.naturalHeight / logo.naturalWidth)
   // The poster is decoded only for this one draw and closed straight after
@@ -775,7 +828,7 @@ export async function drawHeroPosterCard(
         padding: 14, // room for the glow inside the box
         minSpan: 0.0015,
       }).map((p) => ({ x: p.x + L.route.x, y: p.y + L.route.y }))
-      drawNeonRoutePath(ctx, projected, { lineWidth: 8 })
+      drawNeonRoutePath(ctx, projected, { lineWidth: 8, capture })
     }
 
     drawBrandLogo(ctx, logo, {
@@ -825,6 +878,144 @@ export async function drawHeroPosterCard(
   }
 }
 
+// ---- Minimal Route card ---------------------------------------------------
+// Distance, Time, Avg speed (km/h), Steps, Elevation, Area captured. A stat
+// the run doesn't have is left out (never estimated or shown as 0).
+// extraStats is the run's shareExtraStats(): only its real Steps / Climb rows
+// are used (the Indoor "Mode" row is not a stat).
+export function minimalRouteStats({
+  distance,
+  duration,
+  area,
+  extraStats = [],
+} = {}) {
+  const rows = []
+  if (Number.isFinite(distance) && distance > 0)
+    rows.push({ label: 'Distance', value: formatDistance(distance) })
+  if (Number.isFinite(duration) && duration > 0)
+    rows.push({ label: 'Time', value: formatDurationLabel(duration) })
+  if (
+    Number.isFinite(distance) &&
+    distance > 0 &&
+    Number.isFinite(duration) &&
+    duration > 0
+  )
+    rows.push({
+      label: 'Avg speed',
+      value: `${(distance / 1000 / (duration / 3600)).toFixed(1)} km/h`,
+    })
+  const steps = extraStats.find((r) => r.label === 'Steps')
+  if (steps?.value) rows.push({ label: 'Steps', value: steps.value })
+  const climb = extraStats.find((r) => r.label === 'Climb')
+  if (climb?.value) rows.push({ label: 'Elevation', value: climb.value })
+  if (Number.isFinite(area) && area > 0)
+    rows.push({ label: 'Area captured', value: formatArea(area) })
+  return rows
+}
+
+const MINIMAL_FONT =
+  "'Poppins', -apple-system, 'Helvetica Neue', Arial, sans-serif"
+
+function drawMinimalRouteCard(
+  ctx,
+  { width, height, points, distance, duration, area, extraStats, logo, capture }
+) {
+  ctx.fillStyle = '#000000'
+  ctx.fillRect(0, 0, width, height)
+
+  // Story safe zone (1080x1920: top 270, bottom 340, sides 64) at card scale.
+  const k = width / POSTER_W
+  const margin = STORY_SAFE.side * k
+  const top = STORY_SAFE.top * k
+  const bottom = height - STORY_SAFE.bottom * k
+
+  // Logo: the official asset (white lettering, black outline - already right
+  // for a black card, so NOT recoloured), natural aspect ratio, drawn straight
+  // at its final size with high-quality smoothing.
+  const logoW = width * 0.3
+  ctx.save()
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  const logoH = drawBrandLogo(ctx, logo, { x: margin, y: top, width: logoW })
+  ctx.restore()
+
+  // Stats: rotated 90deg counterclockwise, two lines per group (as in the
+  // reference), groups spread evenly along the height.
+  const stats = minimalRouteStats({ distance, duration, area, extraStats })
+  let labelPx = 11
+  let valuePx = 17
+  const groups = []
+  for (let i = 0; i < stats.length; i += 2) groups.push(stats.slice(i, i + 2))
+  const slot = (bottom - top) / Math.max(groups.length, 1)
+  const measure = (st) => {
+    ctx.font = `400 ${labelPx}px ${MINIMAL_FONT}`
+    const lw = ctx.measureText(st.label + '  ').width
+    ctx.font = `700 ${valuePx}px ${MINIMAL_FONT}`
+    return { ...st, lw, w: lw + ctx.measureText(st.value).width }
+  }
+  let lines = groups.map((g) => g.map(measure))
+  // Long values: shrink the whole column until every line fits its slot.
+  const widest = () => Math.max(0, ...lines.flat().map((l) => l.w))
+  while (valuePx > 10 && widest() > slot - 10) {
+    valuePx -= 0.5
+    labelPx = Math.max(8, labelPx - 0.3)
+    lines = groups.map((g) => g.map(measure))
+  }
+  const pitch = valuePx + 8
+  const rightCol = width - margin - valuePx * 0.6
+  lines.forEach((g, gi) => {
+    const centerY = top + slot * (gi + 0.5)
+    g.forEach((l, li) => {
+      ctx.save()
+      ctx.translate(rightCol - (g.length - 1 - li) * pitch, centerY)
+      ctx.rotate(-Math.PI / 2)
+      ctx.textBaseline = 'middle'
+      ctx.textAlign = 'left'
+      ctx.fillStyle = '#ffffff'
+      ctx.globalAlpha = 0.65
+      ctx.font = `400 ${labelPx}px ${MINIMAL_FONT}`
+      ctx.fillText(l.label, -l.w / 2, 0)
+      ctx.globalAlpha = 1
+      ctx.font = `700 ${valuePx}px ${MINIMAL_FONT}`
+      ctx.fillText(l.value, -l.w / 2 + l.lw, 0)
+      ctx.restore()
+    })
+  })
+
+  // Route alone: thick rounded line + same-colour blurred copy under it.
+  const textW = stats.length ? pitch + valuePx + 16 : 0
+  const boxX = margin
+  const boxW = width - margin * 2 - textW
+  const boxTop = top + logoH + 24
+  const boxH = bottom - boxTop
+  const projected = projectRoute(points, {
+    width: boxW,
+    height: boxH,
+    padding: Math.min(boxW, boxH) * 0.08,
+  }).map((p) => ({ x: p.x + boxX, y: p.y + boxTop }))
+  if (projected.length < 2) return
+  const lw = width * 0.01
+  const cap = normalizeCapture(capture, projected.length)
+  if (cap)
+    drawDimRoute(ctx, projected, { color: ROUTE_NEON, lineWidth: lw * 0.75 })
+  const loop = cap ? projected.slice(cap.start, cap.end + 1) : projected
+  const trace = () => tracePath(ctx, loop)
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.strokeStyle = ROUTE_NEON
+  ctx.shadowColor = ROUTE_NEON
+  ctx.shadowBlur = lw * 5 * (ctx.getTransform ? ctx.getTransform().a || 1 : 1)
+  ctx.lineWidth = lw
+  trace()
+  ctx.stroke()
+  ctx.shadowBlur = 0
+  ctx.shadowColor = 'transparent'
+  trace()
+  ctx.stroke()
+  ctx.restore()
+}
+
 export async function drawShareCard(
   ctx,
   {
@@ -837,6 +1028,8 @@ export async function drawShareCard(
     variant,
     extraStats = [],
     heroKey,
+    area,
+    capture,
   }
 ) {
   const [, logo] = await Promise.all([
@@ -848,7 +1041,19 @@ export async function drawShareCard(
   const padding = 40
   const logoW = brandLogoWidth(width)
 
-  if (variant === SHARE_VARIANTS.HERO_POSTER) {
+  if (variant === SHARE_VARIANTS.MINIMAL_ROUTE) {
+    drawMinimalRouteCard(ctx, {
+      width,
+      height,
+      points,
+      distance,
+      duration,
+      area,
+      extraStats,
+      logo,
+      capture,
+    })
+  } else if (variant === SHARE_VARIANTS.HERO_POSTER) {
     await drawHeroPosterCard(ctx, {
       width,
       height,
@@ -858,6 +1063,7 @@ export async function drawShareCard(
       pace,
       logo,
       heroKey,
+      capture,
     })
   } else if (variant === SHARE_VARIANTS.OVERLAY) {
     drawOverlayCard(ctx, {
@@ -868,6 +1074,7 @@ export async function drawShareCard(
       duration,
       pace,
       logo,
+      capture,
     })
   } else if (variant === SHARE_VARIANTS.TRANSPARENT) {
     // Strava-style stacked layout: route up top, logo centered below it,
@@ -876,21 +1083,31 @@ export async function drawShareCard(
     // shorter than the old text-only layout needed, so the logo (taller
     // than a single line of text) still gets a clean gap on both sides
     // instead of crowding the route or the stats.
-    const routeTop = 36
-    const routeHeight = height * 0.52
+    // Distance / Pace / Time only. Content stays inside the Instagram Story
+    // safe zone (top 270, bottom 340, sides 64 on 1080x1920), scaled to this
+    // card's size, and the route absorbs whatever height is left.
+    const k = width / POSTER_W
+    const safeTop = STORY_SAFE.top * k
+    const safeBottom = height - STORY_SAFE.bottom * k
+    const logoH = logoW * (logo.naturalHeight / logo.naturalWidth)
+    const rowGap = 56
+    const statsH = rowGap * 2 + 27 // top label cap to last value baseline
+    const gap = 18
+    const routeTop = safeTop
+    const routeHeight = safeBottom - safeTop - logoH - statsH - gap * 2
     const projected = projectRoute(points, {
-      width,
+      width: width - STORY_SAFE.side * k * 2,
       height: routeHeight,
-      padding: 70,
-    }).map((p) => ({ ...p, y: p.y + routeTop }))
-    drawNeonRoutePath(ctx, projected)
+      padding: 40,
+    }).map((p) => ({
+      ...p,
+      x: p.x + STORY_SAFE.side * k,
+      y: p.y + routeTop,
+    }))
+    drawNeonRoutePath(ctx, projected, { capture })
 
-    const logoCenterY =
-      routeTop +
-      routeHeight +
-      18 +
-      (logoW * (logo.naturalHeight / logo.naturalWidth)) / 2
-    const logoH = drawBrandLogo(ctx, logo, {
+    const logoCenterY = routeTop + routeHeight + gap + logoH / 2
+    drawBrandLogo(ctx, logo, {
       x: width / 2,
       y: logoCenterY,
       width: logoW,
@@ -899,16 +1116,15 @@ export async function drawShareCard(
     })
 
     drawStatsStack(ctx, {
-      extraStats,
-      // Tighter rows when steps / climb are added so five still fit.
-      ...(extraStats.length ? { rowGap: 46 } : {}),
       distance,
       duration,
       pace,
+      rowGap,
       x: width / 2,
-      y: logoCenterY + logoH / 2 + 44,
+      // first label sits 17px above its row centre
+      y: logoCenterY + logoH / 2 + gap + 17,
       color: '#ffffff',
-      maxWidth: width * 0.78,
+      maxWidth: width - STORY_SAFE.side * k * 2,
     })
   } else if (variant === SHARE_VARIANTS.GRADIENT) {
     ctx.fillStyle = makeBrandGradient(ctx, 0, 0, width, height)
@@ -926,7 +1142,7 @@ export async function drawShareCard(
       height: routeHeight,
       padding,
     }).map((p) => ({ ...p, y: p.y + routeTop }))
-    drawRoutePath(ctx, projected, { strokeStyle: '#ffffff' })
+    drawRoutePath(ctx, projected, { strokeStyle: '#ffffff', capture })
 
     const logoCenterY =
       routeTop +
@@ -987,7 +1203,7 @@ export async function drawShareCard(
       })
     }
     drawMapDecoration(ctx, { width, height })
-    drawNeonRoutePath(ctx, projected)
+    drawNeonRoutePath(ctx, projected, { capture })
     drawStartEndMarkers(ctx, projected)
 
     // Strava-style info panel: logo, a title, then a Distance/Time row
@@ -1008,13 +1224,6 @@ export async function drawShareCard(
       valign: 'bottom',
       shadow: true,
     })
-
-    ctx.save()
-    ctx.textAlign = 'left'
-    ctx.fillStyle = '#ffffff'
-    ctx.font = "700 24px 'Poppins', sans-serif"
-    ctx.fillText('Run', padding, height - 124 - creditRowHeight)
-    ctx.restore()
 
     const rightColX = width / 2 + 10
     drawStatLabelValue(ctx, {
@@ -1064,6 +1273,8 @@ export async function exportShareCardBlob({
   size,
   extraStats = [],
   heroKey,
+  area,
+  capture,
 }) {
   const { w, h } = cardSize(variant, size)
   const canvas = document.createElement('canvas')
@@ -1081,6 +1292,8 @@ export async function exportShareCardBlob({
     variant,
     extraStats,
     heroKey,
+    area,
+    capture,
   })
   return new Promise((resolve, reject) => {
     canvas.toBlob(

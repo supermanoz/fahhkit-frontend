@@ -10,6 +10,8 @@ import { IconClose } from './GameIcons'
 import './RunRewardsModal.css'
 import { formatNumber } from '../utils/format'
 import GameButton from './ui/GameButton'
+import { StreakFlame } from './StreakBadge'
+import { streakOf } from '../utils/streak'
 
 // One reward sequence for every mode that can grant XP or score - replaces
 // the old pair of popups (RunRewardAnimation's XP-only modal, and
@@ -63,6 +65,8 @@ export default function RunRewardsModal({
   stats,
   xpReward,
   scoreBreakdown,
+  // { count } when the activity streak went up because of this run.
+  streakUp = null,
   // Finished run ({points, distance, duration, avgPace, id}) for the final
   // "Your run" step - the same ShareRunCarousel Me -> History uses. No route
   // (fewer than 2 points) = no image step.
@@ -96,10 +100,22 @@ export default function RunRewardsModal({
   const shareRun = useMemo(
     () => ({
       ...run,
+      // Which points were the claimed loop (lead-in/tail are drawn dimmer).
+      // Absent on old runs: the route is then drawn in one style.
+      capturedStartIndex: scoreBreakdown?.capturedStartIndex,
+      capturedEndIndex: scoreBreakdown?.capturedEndIndex,
       score: hasScore ? totalScore : undefined,
       xp: hasXp ? xpGained : undefined,
     }),
-    [run, hasScore, totalScore, hasXp, xpGained]
+    [
+      run,
+      hasScore,
+      totalScore,
+      hasXp,
+      xpGained,
+      scoreBreakdown?.capturedStartIndex,
+      scoreBreakdown?.capturedEndIndex,
+    ]
   )
 
   const reduceMotionRef = useRef(reducedMotion())
@@ -333,6 +349,21 @@ export default function RunRewardsModal({
           </TitleRibbon>
           <div className="gm-panel-inner has-ribbon run-rewards-main">
             <CompletedRunStats run={stats} />
+
+            {streakOf(streakUp?.count) > 0 && (
+              <motion.p
+                className="run-rewards-streak"
+                data-testid="run-streak-pop"
+                initial={
+                  reduceMotionRef.current ? false : { scale: 0.5, opacity: 0 }
+                }
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 500, damping: 16 }}
+              >
+                <StreakFlame />
+                {streakOf(streakUp.count)} day streak
+              </motion.p>
+            )}
 
             {noRewards && (
               <p className="run-rewards-note">

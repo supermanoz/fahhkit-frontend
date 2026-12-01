@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  captureOf,
+  drawNeonRoutePath,
+  drawRoutePath,
+  normalizeCapture,
   OVERLAY_BAND_GAP,
   OVERLAY_BLOCK_GAP,
   OVERLAY_LABEL_VALUE_GAP,
@@ -70,5 +74,77 @@ describe('projectRoute padding', () => {
   it('plain `padding` still works as before', () => {
     const out = projectRoute(pts, { width: 200, height: 200, padding: 40 })
     expect(Math.min(...out.map((p) => p.x))).toBeGreaterThanOrEqual(40 - 1e-6)
+  })
+})
+
+describe('captured loop highlight', () => {
+  it('normalizeCapture accepts a real split and rejects everything else', () => {
+    expect(normalizeCapture({ start: 2, end: 6 }, 10)).toEqual({
+      start: 2,
+      end: 6,
+    })
+    // Old runs / bad data: no highlight, plain route.
+    expect(normalizeCapture(null, 10)).toBeNull()
+    expect(normalizeCapture({}, 10)).toBeNull()
+    expect(normalizeCapture(captureOf({}), 10)).toBeNull()
+    expect(normalizeCapture({ start: null, end: 5 }, 10)).toBeNull()
+    expect(normalizeCapture({ start: 5, end: 5 }, 10)).toBeNull()
+    expect(normalizeCapture({ start: 6, end: 2 }, 10)).toBeNull()
+    expect(normalizeCapture({ start: -1, end: 4 }, 10)).toBeNull()
+    expect(normalizeCapture({ start: 0, end: 10 }, 10)).toBeNull()
+    // Whole route captured: nothing to dim.
+    expect(normalizeCapture({ start: 0, end: 9 }, 10)).toBeNull()
+  })
+
+  function fakeCtx() {
+    const strokes = []
+    const saved = []
+    let verts = 0
+    const ctx = {
+      globalAlpha: 1,
+      getTransform: () => ({ a: 1, b: 0 }),
+      save() {
+        saved.push(ctx.globalAlpha)
+      },
+      restore() {
+        ctx.globalAlpha = saved.pop()
+      },
+      beginPath() {
+        verts = 0
+      },
+      moveTo() {
+        verts++
+      },
+      lineTo() {
+        verts++
+      },
+      stroke() {
+        strokes.push({ verts, alpha: ctx.globalAlpha })
+      },
+    }
+    return { ctx, strokes }
+  }
+  const route = Array.from({ length: 10 }, (_, i) => ({ x: i, y: i }))
+
+  it('draws the lead-in/tail dim and only the loop at full strength', () => {
+    const { ctx, strokes } = fakeCtx()
+    drawRoutePath(ctx, route, {
+      strokeStyle: '#fff',
+      capture: { start: 3, end: 7 },
+    })
+    expect(strokes.map((x) => x.verts)).toEqual([10, 5])
+    expect(strokes[0].alpha).toBeCloseTo(0.32)
+    expect(strokes[1].alpha).toBe(1)
+  })
+
+  it('draws one full-strength route when the fields are missing', () => {
+    const plain = fakeCtx()
+    drawNeonRoutePath(plain.ctx, route, {})
+    const missing = fakeCtx()
+    drawNeonRoutePath(missing.ctx, route, { capture: captureOf({}) })
+    expect(missing.strokes).toEqual(plain.strokes)
+    expect(missing.strokes.every((s) => s.verts === 10 && s.alpha === 1)).toBe(
+      true
+    )
   })
 })

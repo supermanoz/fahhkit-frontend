@@ -14,6 +14,11 @@ import ExportButton from './ExportButton'
 import { EXPORT_MESSAGES, withTimeout } from '../hooks/useExportAction'
 import { motion } from 'framer-motion'
 import {
+  NON_EXPORTABLE_PROPS,
+  assertCanExportRun,
+  canExportRun,
+} from '../utils/runExportGuard'
+import {
   SHARE_VARIANTS,
   cardSize,
   downloadBlob,
@@ -40,7 +45,15 @@ const SLIDES = [
     checkerboard: true,
   },
   {
-    // Strava-style sticker for laying over a photo: real transparent PNG
+    // Black card: the neon route alone with the stats up the right edge.
+    variant: SHARE_VARIANTS.MINIMAL_ROUTE,
+    label: 'Minimal Route',
+    badge: 'PNG',
+    ext: 'png',
+    mime: 'image/png',
+  },
+  {
+    // Sticker for laying over a photo: real transparent PNG
     // (4:5), route behind, stats in front. Second slide on purpose.
     variant: SHARE_VARIANTS.OVERLAY,
     label: 'Overlay',
@@ -49,13 +62,6 @@ const SLIDES = [
     mime: 'image/png',
     checkerboard: true,
     size: 'portrait',
-  },
-  {
-    variant: SHARE_VARIANTS.GRADIENT,
-    label: 'Brand Gradient',
-    badge: 'PNG',
-    ext: 'png',
-    mime: 'image/png',
   },
   {
     variant: SHARE_VARIANTS.MAP,
@@ -70,8 +76,16 @@ const SLIDES = [
 // Swipeable set of downloadable share-card styles for a completed run.
 // Each canvas preview is drawn with the exact same function used to render
 // the downloaded file, so what's shown here is what gets saved.
+// The claimed loop within run.points (absent on old runs -> plain route).
+const runCapture = (run) => ({
+  start: run?.capturedStartIndex,
+  end: run?.capturedEndIndex,
+})
+
 export default function ShareRunCarousel({ run, heroFallback = null }) {
   const [index, setIndex] = useState(0)
+  // Only the run's owner may save/share an image of it (see runExportGuard).
+  const canExport = canExportRun(run)
   // loadout -> hero saved on the run -> equipped hero (see utils/heroPoster).
   const heroKey = useMemo(
     () => resolveHeroKey(run, heroFallback),
@@ -122,17 +136,20 @@ export default function ShareRunCarousel({ run, heroFallback = null }) {
   // The same card render the web download uses (what the preview shows) -
   // transparent PNG stays transparent, the map card stays a JPG.
   function renderBlob(slide) {
+    assertCanExportRun(run)
     return exportShareCardBlob({
       points: run.points,
       distance: run.distance,
       duration: run.duration,
       pace: run.avgPace,
       extraStats: shareExtraStats(run),
+      area: run.areaSqMeters,
       variant: slide.variant,
       mimeType: slide.mime,
       quality: slide.quality,
       size: slide.size,
       heroKey,
+      capture: runCapture(run),
     })
   }
   const fileNameFor = (slide) =>
@@ -145,6 +162,7 @@ export default function ShareRunCarousel({ run, heroFallback = null }) {
   // One export per button (ExportButton / useExportAction own the loading,
   // success and error states). Each returns what the hook needs to report.
   async function exportSlide(slide, action) {
+    assertCanExportRun(run)
     const filename = fileNameFor(slide)
     if (!isNative) {
       downloadBlob(await renderBlob(slide), filename)
@@ -183,40 +201,47 @@ export default function ShareRunCarousel({ run, heroFallback = null }) {
               key={slide.variant}
               style={{ width: containerWidth || '100%' }}
             >
-              <ShareCardPreview run={run} slide={slide} heroKey={heroKey} />
+              <ShareCardPreview
+                run={run}
+                slide={slide}
+                heroKey={heroKey}
+                locked={!canExport}
+              />
               <div className="share-carousel-slide-footer">
                 <span className="share-carousel-slide-label">
                   {slide.label}
                 </span>
-                <ExportButton
-                  className="btn btn-primary btn-block"
-                  idleLabel={`Download ${slide.ext.toUpperCase()}`}
-                  loadingLabel="Saving..."
-                  run={() => exportSlide(slide, 'save')}
-                  onNotify={notify}
-                  timeoutMs={isNative ? null : 15000}
-                  testId={`download-${slide.variant}`}
-                >
-                  {({ permissionDenied }) =>
-                    isNative &&
-                    permissionDenied && (
-                      <div className="share-carousel-permission" role="alert">
-                        <p>
-                          Photos access is off, so we can&apos;t save the image.
-                          Allow it in Settings, or use Share.
-                        </p>
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => openAppSettings().catch(() => {})}
-                        >
-                          Open settings
-                        </button>
-                      </div>
-                    )
-                  }
-                </ExportButton>
-                {isNative && (
+                {canExport && (
+                  <ExportButton
+                    className="btn btn-primary btn-block"
+                    idleLabel={`Download ${slide.ext.toUpperCase()}`}
+                    loadingLabel="Saving..."
+                    run={() => exportSlide(slide, 'save')}
+                    onNotify={notify}
+                    timeoutMs={isNative ? null : 15000}
+                    testId={`download-${slide.variant}`}
+                  >
+                    {({ permissionDenied }) =>
+                      isNative &&
+                      permissionDenied && (
+                        <div className="share-carousel-permission" role="alert">
+                          <p>
+                            Photos access is off, so we can&apos;t save the
+                            image. Allow it in Settings, or use Share.
+                          </p>
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            onClick={() => openAppSettings().catch(() => {})}
+                          >
+                            Open settings
+                          </button>
+                        </div>
+                      )
+                    }
+                  </ExportButton>
+                )}
+                {canExport && isNative && (
                   <ExportButton
                     className="btn btn-outline btn-block"
                     idleLabel="Share"
@@ -283,7 +308,7 @@ export default function ShareRunCarousel({ run, heroFallback = null }) {
   )
 }
 
-function ShareCardPreview({ run, slide, heroKey }) {
+function ShareCardPreview({ run, slide, heroKey, locked = false }) {
   const canvasRef = useRef(null)
 
   useEffect(() => {
@@ -304,8 +329,10 @@ function ShareCardPreview({ run, slide, heroKey }) {
       duration: run.duration,
       pace: run.avgPace,
       extraStats: shareExtraStats(run),
+      area: run.areaSqMeters,
       variant: slide.variant,
       heroKey,
+      capture: runCapture(run),
     }).catch(() => {})
   }, [run, slide.variant, slide.size, heroKey])
 
@@ -321,7 +348,11 @@ function ShareCardPreview({ run, slide, heroKey }) {
         // Size comes from ShareRunCarousel.css (fits the card to the screen);
         // only the aspect ratio is per-slide. The drawn/exported pixels are
         // untouched - this is display size only.
-        style={{ aspectRatio: `${CARD_W} / ${CARD_H}` }}
+        {...(locked ? NON_EXPORTABLE_PROPS : {})}
+        style={{
+          aspectRatio: `${CARD_W} / ${CARD_H}`,
+          ...(locked ? NON_EXPORTABLE_PROPS.style : {}),
+        }}
       />
     </div>
   )

@@ -1,4 +1,5 @@
 import { getJson, postJson } from './client'
+import { fetchNearWithCache, fetchWithCache } from '../utils/offlineCache'
 import { normalizeProfile } from '../utils/normalizeProfile'
 import {
   rememberBorderFrom,
@@ -41,15 +42,18 @@ export function getTerritoryProfileByUserId(userId) {
 }
 
 // The server's own territory rule constants (closure distance, minimum area,
-// minimum points, speed limits...) so the client never drifts from them. Not
-// built server-side yet (see docs/territory-rules-backend-ask.md): until it
-// is, this 404s and src/game/territoryRules.js keeps its built-in defaults.
+// minimum points, speed limits...) so the client never drifts from them.
+// src/game/territoryRules.js (initTerritoryRules) loads it at startup and keeps
+// its built-in defaults when this fails (offline, older server, 404).
 export function fetchTerritoryRules() {
   return getJson('/v1/territory/rules')
 }
 
+// Offline, the last answer for the player's own land is shown (marked stale).
 export function findMyParcels(pageNumber = 1, noOfRecords = 100) {
-  return postJson('/v1/territory/parcel/find', { pageNumber, noOfRecords })
+  return fetchWithCache(`my_parcels_${pageNumber}_${noOfRecords}`, () =>
+    postJson('/v1/territory/parcel/find', { pageNumber, noOfRecords })
+  )
 }
 
 // No pagination on this one server-side — it's a bounding-box lookup
@@ -57,12 +61,12 @@ export function findMyParcels(pageNumber = 1, noOfRecords = 100) {
 export function findParcelsNear(lat, lng, radiusMeters) {
   const params = new URLSearchParams({ lat: String(lat), lng: String(lng) })
   if (radiusMeters) params.set('radiusMeters', String(radiusMeters))
-  return getJson(`/v1/territory/parcel/near?${params.toString()}`).then(
-    (parcels) => {
-      rememberBordersFrom(Array.isArray(parcels) ? parcels : parcels?.content)
-      return parcels
-    }
-  )
+  return fetchNearWithCache(lat, lng, () =>
+    getJson(`/v1/territory/parcel/near?${params.toString()}`)
+  ).then((parcels) => {
+    rememberBordersFrom(Array.isArray(parcels) ? parcels : parcels?.content)
+    return parcels
+  })
 }
 
 // Already filtered server-side to events involving the logged-in user
@@ -72,22 +76,30 @@ export function findMyTerritoryEvents(pageNumber = 1, noOfRecords = 20) {
 }
 
 export function findIndividualLeaderboard(pageNumber = 1, noOfRecords = 20) {
-  return postJson('/v1/leaderboard/individual/find', {
-    pageNumber,
-    noOfRecords,
-  })
+  return fetchWithCache(`lb_ind_${pageNumber}_${noOfRecords}`, () =>
+    postJson('/v1/leaderboard/individual/find', { pageNumber, noOfRecords })
+  )
 }
 
 export function findClubLeaderboard(pageNumber = 1, noOfRecords = 20) {
-  return postJson('/v1/leaderboard/club/find', {
-    pageNumber,
-    noOfRecords,
-  })
+  return fetchWithCache(`lb_club_${pageNumber}_${noOfRecords}`, () =>
+    postJson('/v1/leaderboard/club/find', { pageNumber, noOfRecords })
+  )
 }
 
 // Current season's top clubs as a plain list (no paging).
 export function getTopClubs(limit = 10) {
-  return getJson(`/v1/leaderboard/club/top?limit=${limit}`)
+  return fetchWithCache(`lb_top_clubs_${limit}`, () =>
+    getJson(`/v1/leaderboard/club/top?limit=${limit}`)
+  )
+}
+
+// Global top N as a plain list (rank, userId, nickname, profilePictureUrl,
+// areaSqMeters). Backend has no cap and no offset.
+export function getTopIndividuals(limit = 100) {
+  return fetchWithCache(`lb_top_ind_${limit}`, () =>
+    getJson(`/v1/leaderboard/individual/top?limit=${limit}`)
+  )
 }
 
 // Ranked within the given city only (not globally) - omit cityId to let the
@@ -95,7 +107,9 @@ export function getTopClubs(limit = 10) {
 export function getTopIndividualsLocal(limit = 20, cityId) {
   const params = new URLSearchParams({ limit: String(limit) })
   if (cityId != null) params.set('cityId', String(cityId))
-  return getJson(`/v1/leaderboard/individual/top/local?${params.toString()}`)
+  return fetchWithCache(`lb_top_local_${limit}_${cityId ?? 'me'}`, () =>
+    getJson(`/v1/leaderboard/individual/top/local?${params.toString()}`)
+  )
 }
 
 // Ranked within the given country only (every city in it pooled together) -
@@ -104,5 +118,7 @@ export function getTopIndividualsLocal(limit = 20, cityId) {
 export function getTopClubsNational(limit = 20, countryId) {
   const params = new URLSearchParams({ limit: String(limit) })
   if (countryId != null) params.set('countryId', String(countryId))
-  return getJson(`/v1/leaderboard/club/top/national?${params.toString()}`)
+  return fetchWithCache(`lb_top_national_${limit}_${countryId ?? 'me'}`, () =>
+    getJson(`/v1/leaderboard/club/top/national?${params.toString()}`)
+  )
 }
