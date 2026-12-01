@@ -3,11 +3,9 @@ import { PushNotifications } from '@capacitor/push-notifications'
 import { isNative, platform } from './geo'
 import { registerDeviceToken, removeDeviceToken } from '../api/push'
 
-// FCM push (Android now; iOS rides FCM's APNs bridge).
-// TEMP: iOS stays off until the APNs key is uploaded in Firebase and the Push
-// Notifications + Background Modes (remote notifications) capabilities are
-// added in Xcode - flip this when both are done.
-export const IOS_PUSH = false
+// FCM push (Android; iOS rides FCM's APNs bridge, which needs the APNs key
+// uploaded in Firebase and the Push Notifications capability on the App ID).
+export const IOS_PUSH = true
 
 // Same ids the backend puts on each push (PushCategoryConstant): Android 8+
 // takes sound/importance from the channel, so these must match exactly.
@@ -53,6 +51,11 @@ function writeStored(key, value) {
   } catch {
     // Best-effort only.
   }
+}
+
+// The FCM token last registered on this phone (null before the first one).
+export function getStoredPushToken() {
+  return readStored(TOKEN_KEY)
 }
 
 export function hasAskedForPushPermission() {

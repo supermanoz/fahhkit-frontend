@@ -12,6 +12,7 @@ import { deleteMyAccount } from '../api/user'
 import { DELETE_ACCOUNT_COPY } from '../utils/deleteAccount'
 import { googleSignOut } from '../utils/googleSession'
 import { isNative } from '../utils/geo'
+import { getStoredPushToken } from '../utils/push'
 import { DEBUG_INFO } from '../config/debugInfo'
 import { toggleMapDebug } from '../utils/mapDebug'
 import {
@@ -172,6 +173,21 @@ export default function GameSettings({
   const toast = useToast()
   const rotateMap = useRotateWhileRunning()
   const [confirmLogout, setConfirmLogout] = useState(false)
+  // Hidden push debug: 7 quick taps on the version text show this phone's FCM
+  // token (read from local storage; nothing is sent anywhere).
+  const [pushDebugOpen, setPushDebugOpen] = useState(false)
+  const pushTapsRef = useRef({ n: 0, last: 0 })
+  function handleVersionTap() {
+    const now = Date.now()
+    const t = pushTapsRef.current
+    t.n = now - t.last < 800 ? t.n + 1 : 1
+    t.last = now
+    if (t.n >= 7) {
+      t.n = 0
+      setPushDebugOpen(true)
+    }
+  }
+  const pushDebugToken = pushDebugOpen ? getStoredPushToken() : null
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -437,6 +453,7 @@ export default function GameSettings({
                   toast.push(on ? 'Map debug panel ON' : 'Map debug panel off')
                 })
               : {})}
+            {...(push?.supported ? { onClick: handleVersionTap } : {})}
           >
             {withBackendLabel(version || webVersion())}
           </span>
@@ -490,6 +507,36 @@ export default function GameSettings({
               ? DELETE_ACCOUNT_COPY.working
               : DELETE_ACCOUNT_COPY.action}
           </GameButton>
+        </GameActions>
+      </GameModal>
+
+      <GameModal
+        open={pushDebugOpen}
+        onClose={() => setPushDebugOpen(false)}
+        title="Push debug"
+      >
+        <p className="set-confirm-text">
+          Permission: {push?.permission || 'unknown'}
+        </p>
+        <p
+          className="set-confirm-text"
+          data-testid="push-debug-token"
+          style={{ wordBreak: 'break-all', userSelect: 'text' }}
+        >
+          {pushDebugToken || 'No FCM token yet (allow notifications first).'}
+        </p>
+        <GameActions>
+          {pushDebugToken && (
+            <GameButton
+              onClick={async () => {
+                const ok = await copyText(pushDebugToken)
+                toast.push(ok ? 'Token copied' : 'Could not copy')
+              }}
+            >
+              Copy
+            </GameButton>
+          )}
+          <GameButton onClick={() => setPushDebugOpen(false)}>Close</GameButton>
         </GameActions>
       </GameModal>
 
