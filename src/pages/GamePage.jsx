@@ -7046,6 +7046,11 @@ function GamePageInner() {
                         onOpenRun={isMine ? handleViewRun : undefined}
                         previewCount={1}
                         mapBlocked={runBusy}
+                        tapped={{
+                          ids: highlightedEntry.parcelIds,
+                          area: highlightedEntry.areaSqMeters,
+                          points: highlightedEntry.points,
+                        }}
                         onShowOnMap={(row) =>
                           handleShowTerritoryOnMap(row, {
                             userId: highlightedEntry.userId,
