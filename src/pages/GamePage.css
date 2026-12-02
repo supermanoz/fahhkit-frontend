@@ -3232,14 +3232,14 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: calc(var(--space-fluid-lg) + 4px) 10px 6px;
+  padding: 0 10px 6px;
   /* Coin row / tabs / hero get only half the extra gap; the rest goes
      below the tabs, into the roster (hero -> name -> button -> dots). */
-  gap: calc(var(--shop-gap) + var(--shop-fill) * 6);
+  gap: 0;
   /* Spare height only ever becomes space BETWEEN sections: each gap is the
      old one plus --shop-fill (0 on small phones), and space-between spreads
      whatever is still left. Nothing is scaled or stretched. */
-  justify-content: space-between;
+  justify-content: flex-start;
   /* Fills what is left of the sheet under the header (see the :has() rule
      below), so on a tall phone the extra height is shared between the hero
      stage and the gaps instead of piling up empty under the pager dots. */
@@ -3287,7 +3287,7 @@
    spacing change. */
 .game-menu-shop:has(.sh-hub.is-mine) {
   --shop-fill: 0px;
-  gap: var(--shop-gap);
+  gap: 0;
   justify-content: flex-start;
 }
 
@@ -4113,7 +4113,7 @@
   gap: 10px;
   padding: 2px 4px;
   /* The column gap (--space-fluid) already applies; top it up to the wallet gap. */
-  margin-bottom: max(0px, calc(var(--shop-wallet-gap) - var(--shop-gap)));
+  margin-bottom: 12px;
 }
 
 .game-shop-wallet .game-hud-icon {
@@ -4404,6 +4404,47 @@
 /* The hero roster sits straight on the panel (no card box). */
 .game-menu-shop > .hero-roster {
   align-self: stretch;
+}
+
+/* Shop > Heroes tab only: one block (wallet, tabs, stage, name, button, dots)
+   packed under the header with a small fixed gap; leftover height falls to
+   the bottom instead of opening gaps between items. Hero/stage size, colors
+   and the other Shop tabs are untouched. */
+.game-menu-shop:has(> .hero-roster) {
+  --hero-gap: 14px;
+  gap: var(--hero-gap);
+  justify-content: flex-start;
+}
+.game-menu-shop:has(> .hero-roster) .game-shop-wallet {
+  margin-bottom: 0;
+}
+.game-menu-shop > .hero-roster {
+  flex: 0 0 auto;
+  gap: var(--hero-gap);
+}
+.game-menu-shop > .hero-roster .hero-roster-row {
+  flex: 0 0 auto;
+  align-items: flex-start;
+  min-height: var(--shop-stage-min, 340px);
+}
+/* The "Unlocks at level" chip is one more line in the card. */
+.game-menu-shop > .hero-roster .hero-roster-row:has(.hero-card-level-chip) {
+  min-height: calc(var(--shop-stage-min, 340px) + 38px);
+}
+/* Arrows stay centred on the hero stage (not on the whole card). */
+.game-menu-shop > .hero-roster .hero-roster-arrow {
+  margin-top: calc((var(--hero-stage-h, 238px) - 34px) / 2);
+}
+.game-menu-shop > .hero-roster .hero-card {
+  justify-content: flex-start;
+  gap: var(--hero-gap);
+  padding: 0 6px;
+}
+.game-menu-shop > .hero-roster .hero-card-name,
+.game-menu-shop > .hero-roster .hero-card-level-chip,
+.game-menu-shop > .hero-roster .hero-card-foot {
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 /* Me tab: My Territories / History sit straight on the panel (no box). */
