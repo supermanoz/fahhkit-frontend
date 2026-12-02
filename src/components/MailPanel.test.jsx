@@ -47,7 +47,7 @@ const item = (id) => ({
 
 function setup(initialIds, scrollTop, scrollHeight) {
   const sheet = document.createElement('div')
-  sheet.className = 'game-menu-sheet'
+  sheet.className = 'mail-panel-scroll'
   let height = scrollHeight
   Object.defineProperty(sheet, 'scrollHeight', { get: () => height })
   sheet.scrollTop = scrollTop
