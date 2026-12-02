@@ -61,7 +61,7 @@ import { useMinuteNow } from '../hooks/useShieldClock'
 // the map and a different one in the Me panel instead of matching.
 import defaultAvatarImage from '../assets/avatars/blaze.png'
 import { getHero } from '../utils/heroManifest'
-import TapEffect from './TapEffect'
+import TerritoryReveal from './TerritoryReveal'
 import AnimatedSprite from './AnimatedSprite'
 import 'leaflet/dist/leaflet.css'
 import 'maplibre-gl/dist/maplibre-gl.css'
@@ -139,12 +139,40 @@ const LATIN_LABEL_TEXT_FIELD = [
   ['get', 'name'],
 ]
 
-function hideSymbolLayers(glMap) {
+// Territory polygons are Leaflet paths, so they always paint ABOVE the whole
+// basemap canvas - a label drawn inside it can never sit over them (MapLibre's
+// beforeId only orders layers within one style). So the basemap is split in
+// two: 'base' (everything except text) lives in the tile pane, and 'labels'
+// (only the kept place names) is a second transparent MapLibre canvas in its
+// own pane above the territory fills and borders (see PokemonStyleBaseLayer).
+const LABEL_TEXT_COLOR = '#1f1a2e'
+const LABEL_HALO_COLOR = '#ffffff'
+const LABEL_HALO_WIDTH = 1.75
+
+function hideSymbolLayers(glMap, mode = 'all') {
   const style = glMap.getStyle()
   if (!style) return
   for (const layer of style.layers) {
-    if (layer.type !== 'symbol') continue
+    if (layer.type !== 'symbol') {
+      if (mode === 'labels' && layer.layout?.visibility !== 'none') {
+        glMap.setLayoutProperty(layer.id, 'visibility', 'none')
+      }
+      continue
+    }
+    if (mode === 'base') {
+      if (layer.layout?.visibility !== 'none') {
+        glMap.setLayoutProperty(layer.id, 'visibility', 'none')
+      }
+      continue
+    }
     const visible = IMPORTANT_PLACE_LABEL_IDS.has(layer.id)
+    if (visible && mode === 'labels') {
+      glMap.setPaintProperty(layer.id, 'text-color', LABEL_TEXT_COLOR)
+      glMap.setPaintProperty(layer.id, 'text-halo-color', LABEL_HALO_COLOR)
+      glMap.setPaintProperty(layer.id, 'text-halo-width', LABEL_HALO_WIDTH)
+      glMap.setPaintProperty(layer.id, 'text-halo-blur', 0.4)
+      glMap.setPaintProperty(layer.id, 'text-opacity', 1)
+    }
     glMap.setLayoutProperty(
       layer.id,
       'visibility',
@@ -205,10 +233,28 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(map)
 
+    // Place names: a second, transparent copy of the style showing only the
+    // labels, in a pane above the territory overlay (z 400) and below the
+    // markers/ambience (see .leaflet-labels-pane). Same Leaflet camera, so
+    // it pans/zooms/rotates with the base canvas.
+    if (!map.getPane('labels')) map.createPane('labels')
+    const labelsLayer = new SmoothMaplibreGL({
+      style: styleUrl || BASEMAP_STYLE_URL,
+      transformRequest: mapTransformRequest,
+      padding: 0.3,
+      maxTileCacheSize: 1000,
+      className: 'territory-map-tiles territory-map-labels',
+      pane: 'labels',
+      attributionControl: false,
+    }).addTo(map)
+    const labelsGl = labelsLayer.getMaplibreMap()
+    labelsGl.on('styledata', () => hideSymbolLayers(labelsGl, 'labels'))
+    hideSymbolLayers(labelsGl, 'labels')
+
     const glMap = glLayer.getMaplibreMap()
     if (glMapRef) glMapRef.current = glMap
-    glMap.on('styledata', () => hideSymbolLayers(glMap))
-    hideSymbolLayers(glMap)
+    glMap.on('styledata', () => hideSymbolLayers(glMap, 'base'))
+    hideSymbolLayers(glMap, 'base')
     // "idle" fires once every source has actually finished loading tiles -
     // the point at which the basemap visually looks complete, not just
     // "style applied." Gates GamePage's loading screen.
@@ -247,6 +293,7 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
       clearTimeout(giveUp)
       if (glMapRef) glMapRef.current = null
       map.removeLayer(glLayer)
+      map.removeLayer(labelsLayer)
     }
     // Re-created (not just re-styled) on a style change - simplest way to
     // fully swap a maplibre-gl-leaflet layer without fighting its own
@@ -701,8 +748,10 @@ function TerritoryFocusLayer({ focus }) {
   )
 }
 
-// One claimed parcel's polygon. A tap also kicks off the gold lap flourish
-// around it (see TapEffect.jsx).
+const SHIELD_COLOR = '#7CC6FF'
+
+// One claimed parcel's polygon. A tap also plays the outline + hex reveal
+// over it (see TerritoryReveal.jsx).
 function TerritoryPolygon({
   t,
   isMine,
@@ -722,15 +771,16 @@ function TerritoryPolygon({
         color: isHighlighted
           ? '#FFFFFF'
           : shielded
-            ? '#7CC6FF'
+            ? SHIELD_COLOR
             : isMine
               ? playerColor || PLAYER_COLOR
               : '#2B2140',
         // Shielded: a light-blue dashed outline (same layer, no extra path).
         dashArray: shielded && !isHighlighted ? '8 6' : undefined,
-        weight: isHighlighted ? 4 : shielded ? 4 : isMine ? 4 : 3,
+        weight: isHighlighted ? 2.5 : 1.5,
+        opacity: isHighlighted ? 1 : 0.65,
         fillColor: isMine ? playerColor || PLAYER_COLOR : t.color,
-        fillOpacity: isHighlighted ? 0.65 : isMine ? 0.5 : 0.35,
+        fillOpacity: isHighlighted ? 0.6 : isMine ? 0.45 : 0.3,
         className: isHighlighted
           ? 'territory-poly-highlight'
           : isMine
@@ -775,7 +825,7 @@ function TerritoryHitLayer({
       })
       lastPickRef.current = state
       if (!hit) return
-      onTapEffect(hit.territory.points)
+      onTapEffect(hit.territory, { lat: e.latlng.lat, lng: e.latlng.lng })
       onParcelClick?.(hit.territory)
     },
     // Desktop only: the pointer cursor is the hint that a shape is tappable
@@ -2102,14 +2152,27 @@ export default function TerritoryMap({
     })
   }, [animatedMarkerHero])
 
-  const [activeTapEffects, setActiveTapEffects] = useState([])
-  const nextTapEffectIdRef = useRef(0)
-  function handleTapEffect(points) {
-    const id = nextTapEffectIdRef.current++
-    setActiveTapEffects((effects) => [...effects, { id, points }])
+  // One reveal at a time: a new tap (same territory or another) replaces the
+  // running one - the fresh `id` re-keys TerritoryReveal, which cancels the old
+  // animation and replays. Colours follow the polygon's own (TerritoryPolygon).
+  const [reveal, setReveal] = useState(null)
+  const nextRevealIdRef = useRef(0)
+  function handleTapEffect(t, origin) {
+    const isMine = Boolean(currentUserId) && t.ownerId === currentUserId
+    setReveal({
+      id: nextRevealIdRef.current++,
+      points: t.points,
+      holes: t.holes,
+      origin,
+      color: shieldedIds.has(t.id)
+        ? SHIELD_COLOR
+        : isMine
+          ? playerColor || PLAYER_COLOR
+          : t.color,
+    })
   }
-  function clearTapEffect(id) {
-    setActiveTapEffects((effects) => effects.filter((e) => e.id !== id))
+  function clearReveal(id) {
+    setReveal((r) => (r && r.id === id ? null : r))
   }
 
   // Biggest first = drawn first, so a smaller territory always paints ON TOP of
@@ -2376,13 +2439,16 @@ export default function TerritoryMap({
           )}
           <CaptureMapInstance onReady={setMapInstance} />
           <WeatherLayer ambience={ambience} />
-          {activeTapEffects.map((effect) => (
-            <TapEffect
-              key={effect.id}
-              points={effect.points}
-              onDone={() => clearTapEffect(effect.id)}
+          {reveal && (
+            <TerritoryReveal
+              key={reveal.id}
+              points={reveal.points}
+              holes={reveal.holes}
+              origin={reveal.origin}
+              color={reveal.color}
+              onDone={() => clearReveal(reveal.id)}
             />
-          ))}
+          )}
         </MapContainer>
       </div>
       {globeCamera && (

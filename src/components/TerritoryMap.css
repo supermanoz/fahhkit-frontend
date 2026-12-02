@@ -118,6 +118,13 @@
    fully below the whole map, regardless of its own z-index number,
    because nothing on either side of that boundary shares a stacking
    context with the Leaflet panes on the other side. */
+.leaflet-labels-pane {
+  /* Place names: above territory fills/borders (overlay pane, 400), below
+     markers (600) and ambience (550). Never intercepts taps. */
+  z-index: 450;
+  pointer-events: none;
+}
+
 .leaflet-ambience-pane {
   z-index: 550;
 }
@@ -369,24 +376,13 @@
   }
 }
 
-/* Claim-acknowledged flourish (see TapEffect.jsx) — a lap around the
-   specific territory polygon just tapped. Real Leaflet vector layers (not a
-   screen overlay) so they move/zoom with the map; non-interactive, so they
-   never eat a tap meant for the polygon underneath. These rules override
-   Leaflet's own stroke/fill attributes on the SVG paths. */
-.territory-tap-effect-border {
-  fill: none;
-  stroke: var(--game-gold, #ff7a29);
-  stroke-width: 3;
-  stroke-opacity: 1;
-  filter: drop-shadow(0 0 5px rgba(244, 196, 48, 0.7));
-}
-
-.territory-tap-effect-spark {
-  fill: var(--game-gold, #ff7a29);
-  fill-opacity: 1;
-  stroke: none;
-  filter: drop-shadow(0 0 5px rgba(244, 196, 48, 0.9));
+/* Territory reveal (see TerritoryReveal.jsx): real Leaflet paths, drawn once
+   and animated by style writes only. Never interactive, so a tap still reaches
+   the map; the browser may promote them to their own layer while they animate. */
+.territory-reveal-outline,
+.territory-reveal-hex {
+  pointer-events: none;
+  stroke-linecap: round;
 }
 
 /* --- Player avatar: Pokémon GO's most recognizable map element, and always

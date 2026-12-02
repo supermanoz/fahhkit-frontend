@@ -1,0 +1,191 @@
+import { test, expect, seedSession } from './fixtures/base.js'
+import { ok } from './fixtures/mockApi.js'
+import { VETERAN } from './mocks/personas.js'
+
+// Territory reveal (TerritoryReveal.jsx): tapping a territory traces its
+// outline, fades a hex grid in cell by cell, then removes itself. Run on a
+// small and a very large territory; also covers replay, cancel-by-new-tap and
+// prefers-reduced-motion. Screenshots: ./screenshots/territory-reveal/.
+const LAT = 27.7172
+const LNG = 85.324
+
+// A square of `m` metres whose centre is 120 m north of the player (the map
+// opens on the player, and the avatar's marker swallows taps right on it).
+function parcel(id, m, ownerId = 'other') {
+  const dLat = m / 2 / 111_320
+  const cLat = LAT + 120 / 111_320
+  const dLng = m / 2 / (111_320 * Math.cos((LAT * Math.PI) / 180))
+  return {
+    id,
+    ownerId,
+    ownerName: 'Rival',
+    areaSqMeters: m * m,
+    geometry: [
+      [
+        [LNG - dLng, cLat - dLat],
+        [LNG + dLng, cLat - dLat],
+        [LNG + dLng, cLat + dLat],
+        [LNG - dLng, cLat + dLat],
+        [LNG - dLng, cLat - dLat],
+      ],
+    ],
+  }
+}
+
+async function openMap(page, context, parcels) {
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: LAT, longitude: LNG })
+  await seedSession(page, VETERAN)
+  await page.route('**/v1/territory/parcel/near**', (route) =>
+    route.fulfill(ok(parcels))
+  )
+  await page.goto('/game')
+  await expect(page.locator('.game-loading-overlay')).toBeHidden({
+    timeout: 60_000,
+  })
+  await expect(page.locator('.leaflet-overlay-pane path').first()).toBeAttached(
+    {
+      timeout: 20_000,
+    }
+  )
+  // the intro overlay fades out after "ready" and eats taps until it unmounts
+  await expect(page.locator('.game-loading-overlay')).toHaveCount(0, {
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(1000)
+}
+
+// Taps inside the territory, left of the player avatar. Waits until the map
+// (not the loading overlay, which can linger) is what's under the finger.
+const tapCentre = async (page) => {
+  // the idle "Legs asleep?" nudge modal can cover the map in slow runs
+  // (and the territory popup from an earlier tap covers the lower map)
+  const popupClose = page
+    .getByTestId('territory-popup')
+    .getByRole('button', { name: 'Close' })
+  if (await popupClose.isVisible().catch(() => false)) await popupClose.click()
+  const nudge = page.getByRole('button', { name: 'Not now' })
+  if (await nudge.isVisible().catch(() => false)) await nudge.click()
+  const box = await page.locator('.territory-map').boundingBox()
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2 - 112
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          ([px, py]) =>
+            Boolean(
+              document.elementFromPoint(px, py)?.closest('.leaflet-container')
+            ),
+          [x, y]
+        ),
+      { timeout: 30_000 }
+    )
+    .toBe(true)
+  await page.mouse.click(x, y)
+}
+
+// Frame pacing + overlay lifecycle, measured in the page.
+function watchReveal(page) {
+  return page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const frames = []
+        let last = performance.now()
+        let sawHex = 0
+        let sawOutline = false
+        const start = last
+        function tick(now) {
+          frames.push(now - last)
+          last = now
+          sawHex = Math.max(
+            sawHex,
+            document.querySelectorAll('.territory-reveal-hex').length
+          )
+          sawOutline ||= Boolean(
+            document.querySelector('.territory-reveal-outline')
+          )
+          const gone = !document.querySelector(
+            '.territory-reveal-outline, .territory-reveal-hex'
+          )
+          if ((gone && now - start > 600) || now - start > 4000) {
+            frames.sort((a, b) => a - b)
+            resolve({
+              ms: Math.round(now - start),
+              sawHex,
+              sawOutline,
+              gone,
+              p95: Math.round(frames[Math.floor(frames.length * 0.95)]),
+              worst: Math.round(frames[frames.length - 1]),
+            })
+            return
+          }
+          requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      })
+  )
+}
+
+for (const [label, size] of [
+  ['small', 60],
+  ['very-large', 6000],
+]) {
+  test(`reveal plays and cleans up on a ${label} territory`, async ({
+    mockedPage: page,
+    context,
+  }, testInfo) => {
+    test.setTimeout(90_000)
+    await openMap(page, context, [parcel(`p-${label}`, size)])
+    const watch = watchReveal(page)
+    await tapCentre(page)
+    await expect(
+      page.locator('.territory-reveal-outline').first()
+    ).toBeAttached()
+    await page.waitForTimeout(900)
+    await page.screenshot({
+      path: `screenshots/territory-reveal/${testInfo.project.name}-${label}-mid.png`,
+    })
+    const r = await watch
+    console.log(label, JSON.stringify(r))
+    expect(r.sawOutline).toBe(true)
+    expect(r.sawHex).toBeGreaterThan(3)
+    expect(r.sawHex).toBeLessThanOrEqual(16) // waves, not one path per cell
+    expect(r.gone).toBe(true)
+    expect(r.ms).toBeGreaterThan(1000)
+    expect(r.ms).toBeLessThan(3500)
+  })
+}
+
+test('same territory tapped again replays; a new tap replaces the old run', async ({
+  mockedPage: page,
+  context,
+}) => {
+  test.setTimeout(90_000)
+  await openMap(page, context, [parcel('p1', 200)])
+  await tapCentre(page)
+  await expect(page.locator('.territory-reveal-outline')).toHaveCount(1)
+  await page.waitForTimeout(500)
+  await tapCentre(page) // second tap mid-run: never two outlines at once
+  await page.waitForTimeout(100)
+  await expect(page.locator('.territory-reveal-outline')).toHaveCount(1)
+  await expect(page.locator('.territory-reveal-outline')).toHaveCount(0, {
+    timeout: 4000,
+  })
+  await tapCentre(page) // finished earlier: replays
+  await expect(page.locator('.territory-reveal-outline')).toHaveCount(1)
+})
+
+test('prefers-reduced-motion skips the reveal', async ({
+  mockedPage: page,
+  context,
+}) => {
+  test.setTimeout(90_000)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openMap(page, context, [parcel('p1', 200)])
+  await tapCentre(page)
+  await page.waitForTimeout(500)
+  await expect(
+    page.locator('.territory-reveal-outline, .territory-reveal-hex')
+  ).toHaveCount(0)
+})
