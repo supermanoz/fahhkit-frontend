@@ -57,12 +57,46 @@
   position: relative;
 }
 
+/* Mail sheet = bounded flex column (the sheet is 100dvh, safe-area top padding
+   already on .game-menu-sheet):
+     fixed  close/tabs picker + Inbox/News tabs + action buttons (opaque, z 3)
+     scroll .mail-panel-scroll - the only scroller, clips the cards
+   so nothing draws above or behind the header or the status bar. */
+.game-menu-sheet.is-mail {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.game-menu-sheet.is-mail > .game-menu-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.game-menu-sheet.is-mail .mail-panel,
+.game-menu-sheet.is-mail .mail-panel-card {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mail-panel-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
 /* Header actions + tabs pinned together as one sticky block; the menu sheet
    is the scroll container. Same colour as the panel so rows scrolled under it
    don't show through. */
 .mail-panel-sticky-head {
-  position: sticky;
-  top: 0;
+  position: relative;
+  flex: 0 0 auto;
   z-index: 3;
   margin: -4px -4px 12px;
   padding: 4px 4px 0;
@@ -128,7 +162,7 @@
 /* Same look as the Leaderboard's list head. */
 .mail-date-group-label {
   position: sticky;
-  top: var(--mail-head-h);
+  top: 0;
   z-index: 2;
   margin: 0;
   padding: 8px 4px 6px;

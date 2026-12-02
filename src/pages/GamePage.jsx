@@ -7114,7 +7114,7 @@ function GamePageInner() {
       <AnimatePresence>
         {menuOpen && (
           <motion.div
-            className={`game-menu-sheet${menuTab === 'race' ? ' is-pvp' : ''}${menuTab === 'settings' ? ' is-fixed-head' : ''}${menuTab === 'leaderboard' ? ' is-lb' : ''}`}
+            className={`game-menu-sheet${menuTab === 'race' ? ' is-pvp' : ''}${menuTab === 'settings' ? ' is-fixed-head' : ''}${menuTab === 'leaderboard' ? ' is-lb' : ''}${menuTab === 'mail' ? ' is-mail' : ''}`}
             ref={menuSheetRef}
             // Opened through the cloud portal: appear in place (the clouds
             // cover it), no slide-up flash.

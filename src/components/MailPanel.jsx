@@ -59,7 +59,7 @@ function useLoadMoreSentinel(hasMore, onLoadMore) {
       ([entry]) => {
         if (entry.isIntersecting) onLoadMore()
       },
-      { rootMargin: '200px' }
+      { root: el.closest('.mail-panel-scroll'), rootMargin: '200px' }
     )
     observer.observe(el)
     return () => observer.disconnect()
@@ -76,7 +76,7 @@ function useLoadMoreSentinel(hasMore, onLoadMore) {
 function useKeepScrollOnPrepend(containerRef, ids) {
   const last = useRef({ firstId: null, scrollHeight: 0 })
   useLayoutEffect(() => {
-    const sheet = containerRef.current?.closest('.game-menu-sheet')
+    const sheet = containerRef.current?.closest('.mail-panel-scroll')
     if (!sheet) return
     const prev = last.current
     const firstId = ids[0] ?? null
@@ -321,137 +321,141 @@ export default function MailPanel({ mailbox, onClaimed, resolveStoreItem }) {
           )}
         </div>
 
-        {error ? (
-          <MailError message={error} onRetry={refresh} />
-        ) : !loaded && mailTimedOut ? (
-          <MailError message={MAIL_TIMEOUT} onRetry={refresh} />
-        ) : !loaded ? (
-          <MailSkeleton kind={view} />
-        ) : showingInbox ? (
-          mail.length === 0 ? (
-            <MailEmpty kind="inbox" />
-          ) : (
-            <div ref={inboxRef} className="g-readable">
-              {mailGroups.map((group) => (
-                <div key={group.label} className="mail-date-group">
-                  <p className="mail-date-group-label">{group.label}</p>
-                  <ul className="mail-list">
-                    {group.items.map((item) => {
-                      const unread = item.status === 'UNREAD'
-                      const Icon =
-                        !unread && item.type === 'NOTICE'
-                          ? IconEnvelopeOpen
-                          : MAIL_ICONS[mailTypeInfo(item.type).icon] ||
-                            IconEnvelope
-                      const preview = mailPreview(
-                        toClubRoleWords(mailDisplayBody(item))
-                      )
-                      return (
-                        <li
-                          key={item.id}
-                          className={`mail-item ${unread ? 'is-unread' : 'is-read'}`}
-                        >
-                          <button
-                            type="button"
-                            className="lb-row mail-item-row"
-                            onClick={() => openMail(item)}
-                            aria-haspopup="dialog"
+        {/* The ONLY scroller: the header above stays put and this list is
+            clipped inside its own box. */}
+        <div className="mail-panel-scroll">
+          {error ? (
+            <MailError message={error} onRetry={refresh} />
+          ) : !loaded && mailTimedOut ? (
+            <MailError message={MAIL_TIMEOUT} onRetry={refresh} />
+          ) : !loaded ? (
+            <MailSkeleton kind={view} />
+          ) : showingInbox ? (
+            mail.length === 0 ? (
+              <MailEmpty kind="inbox" />
+            ) : (
+              <div ref={inboxRef} className="g-readable">
+                {mailGroups.map((group) => (
+                  <div key={group.label} className="mail-date-group">
+                    <p className="mail-date-group-label">{group.label}</p>
+                    <ul className="mail-list">
+                      {group.items.map((item) => {
+                        const unread = item.status === 'UNREAD'
+                        const Icon =
+                          !unread && item.type === 'NOTICE'
+                            ? IconEnvelopeOpen
+                            : MAIL_ICONS[mailTypeInfo(item.type).icon] ||
+                              IconEnvelope
+                        const preview = mailPreview(
+                          toClubRoleWords(mailDisplayBody(item))
+                        )
+                        return (
+                          <li
+                            key={item.id}
+                            className={`mail-item ${unread ? 'is-unread' : 'is-read'}`}
                           >
-                            <span
-                              className={`mail-item-icon cat-${mailCategory(item.type)} type-${mailTypeClass(item.type)}`}
+                            <button
+                              type="button"
+                              className="lb-row mail-item-row"
+                              onClick={() => openMail(item)}
+                              aria-haspopup="dialog"
                             >
-                              <Icon />
-                            </span>
-                            <span className="mail-item-main">
-                              <span className="mail-item-title-row">
-                                {unread && (
-                                  <span
-                                    className="mail-item-dot"
-                                    aria-label="Unread"
+                              <span
+                                className={`mail-item-icon cat-${mailCategory(item.type)} type-${mailTypeClass(item.type)}`}
+                              >
+                                <Icon />
+                              </span>
+                              <span className="mail-item-main">
+                                <span className="mail-item-title-row">
+                                  {unread && (
+                                    <span
+                                      className="mail-item-dot"
+                                      aria-label="Unread"
+                                    />
+                                  )}
+                                  <span className="mail-item-title">
+                                    {toClubRoleWords(mailTitle(item))}
+                                  </span>
+                                </span>
+                                {preview && (
+                                  <span className="mail-item-preview">
+                                    {preview}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="mail-item-side">
+                                <span className="mail-item-date">
+                                  {formatRelativeMailDate(item.createdDate)}
+                                </span>
+                                {MAIL_STATUS_LABEL[item.status] ? (
+                                  <span className="mail-item-status">
+                                    {MAIL_STATUS_LABEL[item.status]}
+                                  </span>
+                                ) : (
+                                  <IconChevronRight
+                                    className="mail-item-chevron"
+                                    aria-hidden="true"
                                   />
                                 )}
-                                <span className="mail-item-title">
-                                  {toClubRoleWords(mailTitle(item))}
-                                </span>
                               </span>
-                              {preview && (
-                                <span className="mail-item-preview">
-                                  {preview}
-                                </span>
-                              )}
-                            </span>
-                            <span className="mail-item-side">
-                              <span className="mail-item-date">
-                                {formatRelativeMailDate(item.createdDate)}
-                              </span>
-                              {MAIL_STATUS_LABEL[item.status] ? (
-                                <span className="mail-item-status">
-                                  {MAIL_STATUS_LABEL[item.status]}
-                                </span>
-                              ) : (
-                                <IconChevronRight
-                                  className="mail-item-chevron"
-                                  aria-hidden="true"
-                                />
-                              )}
-                            </span>
-                          </button>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </div>
-              ))}
-              {/* Same pager control the Me tab uses for My Territories/My
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                ))}
+                {/* Same pager control the Me tab uses for My Territories/My
                   Routes (.game-route-pager) - 15 mail per page, server-paged
                   (see findMyMail in src/api/mail.js). */}
-              {mailTotalPages > 1 && (
-                <div className="game-route-pager">
-                  <GameButton
-                    variant="neutral"
-                    size="sm"
-                    aria-label="Previous page"
-                    disabled={mailPage <= 1 || loadingMail}
-                    onClick={() => goToMailPage(mailPage - 1)}
-                  >
-                    ◀
-                  </GameButton>
-                  <span className="game-route-pager-label">
-                    Page {mailPage} of {mailTotalPages}
-                  </span>
-                  <GameButton
-                    variant="neutral"
-                    size="sm"
-                    aria-label="Next page"
-                    disabled={mailPage >= mailTotalPages || loadingMail}
-                    onClick={() => goToMailPage(mailPage + 1)}
-                  >
-                    ▶
-                  </GameButton>
-                </div>
+                {mailTotalPages > 1 && (
+                  <div className="game-route-pager">
+                    <GameButton
+                      variant="neutral"
+                      size="sm"
+                      aria-label="Previous page"
+                      disabled={mailPage <= 1 || loadingMail}
+                      onClick={() => goToMailPage(mailPage - 1)}
+                    >
+                      ◀
+                    </GameButton>
+                    <span className="game-route-pager-label">
+                      Page {mailPage} of {mailTotalPages}
+                    </span>
+                    <GameButton
+                      variant="neutral"
+                      size="sm"
+                      aria-label="Next page"
+                      disabled={mailPage >= mailTotalPages || loadingMail}
+                      onClick={() => goToMailPage(mailPage + 1)}
+                    >
+                      ▶
+                    </GameButton>
+                  </div>
+                )}
+              </div>
+            )
+          ) : broadcasts.length === 0 ? (
+            <MailEmpty kind="news" />
+          ) : (
+            <ul className="news-card-list g-readable" ref={newsRef}>
+              {broadcasts.map((item) => (
+                <NewsCard key={item.id} item={item} onOpen={openNews} />
+              ))}
+              {broadcastHasMore && (
+                <li ref={newsSentinelRef} className="mail-list-sentinel">
+                  {loadingMoreBroadcasts ? 'Loading more…' : ''}
+                </li>
               )}
-            </div>
-          )
-        ) : broadcasts.length === 0 ? (
-          <MailEmpty kind="news" />
-        ) : (
-          <ul className="news-card-list g-readable" ref={newsRef}>
-            {broadcasts.map((item) => (
-              <NewsCard key={item.id} item={item} onOpen={openNews} />
-            ))}
-            {broadcastHasMore && (
-              <li ref={newsSentinelRef} className="mail-list-sentinel">
-                {loadingMoreBroadcasts ? 'Loading more…' : ''}
-              </li>
-            )}
-          </ul>
-        )}
+            </ul>
+          )}
 
-        {actionError && (
-          <p className="game-controls-hint game-controls-hint-error">
-            {actionError}
-          </p>
-        )}
+          {actionError && (
+            <p className="game-controls-hint game-controls-hint-error">
+              {actionError}
+            </p>
+          )}
+        </div>
       </section>
 
       {/* The opened message / news post. Escape or the scrim closes it - unless
