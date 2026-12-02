@@ -432,14 +432,15 @@
 }
 .news-card-title {
   min-width: 0;
-  color: var(--lb-cream);
+  /* Same dark inks as the Inbox rows (.mail-item-title/-preview/-date). */
+  color: var(--mail-ink);
   font-size: 16px;
   font-weight: 800;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
 .news-card:not(.is-unread) .news-card-title {
-  color: var(--text-muted);
+  color: #4a473d;
   font-weight: 700;
 }
 .news-card-summary {
@@ -447,15 +448,23 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  color: var(--text-muted);
+  color: #4a473d;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.35;
 }
 .news-card-meta {
-  color: var(--text-muted);
+  color: #5a5648;
   font-size: 12px;
   font-weight: 700;
+}
+/* Plain text: no outline or shadow from the game-wide display-text rule. */
+.game-page .news-card-title,
+.game-page .news-card-summary,
+.game-page .news-card-meta {
+  text-shadow: none;
+  -webkit-text-stroke-width: 0;
+  paint-order: normal;
 }
 
 /* ---------------- States: skeleton, empty, error ---------------- */
