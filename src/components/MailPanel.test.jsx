@@ -46,16 +46,18 @@ const item = (id) => ({
 })
 
 function setup(initialIds, scrollTop, scrollHeight) {
-  const sheet = document.createElement('div')
-  sheet.className = 'mail-panel-scroll'
+  const host = document.body.appendChild(document.createElement('div'))
+  const view = render(
+    <MailPanel mailbox={{ ...base, mail: initialIds.map(item) }} />,
+    { container: host }
+  )
+  // The list's own scroll box (MailPanel renders it).
+  const sheet = host.querySelector('.mail-panel-scroll')
   let height = scrollHeight
   Object.defineProperty(sheet, 'scrollHeight', { get: () => height })
   sheet.scrollTop = scrollTop
-  document.body.appendChild(sheet)
-  const view = render(
-    <MailPanel mailbox={{ ...base, mail: initialIds.map(item) }} />,
-    { container: sheet.appendChild(document.createElement('div')) }
-  )
+  // Let the hook record the starting height.
+  view.rerender(<MailPanel mailbox={{ ...base, mail: initialIds.map(item) }} />)
   const update = (ids, newHeight) => {
     height = newHeight
     view.rerender(<MailPanel mailbox={{ ...base, mail: ids.map(item) }} />)
