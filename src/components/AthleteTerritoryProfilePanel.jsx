@@ -84,10 +84,6 @@ export default function AthleteTerritoryProfilePanel({
   storeCatalog = [],
   // Own profile only: opens the player's own run image (never for others).
   onOpenRun,
-  // (row) => void: a history row's "Show on map" (GamePage closes this
-  // panel, flies the map there and shows a back banner).
-  onShowOnMap,
-  mapBlocked = false,
 }) {
   const [profile, setProfile] = useState(null)
   const [error, setError] = useState(null)
@@ -412,8 +408,6 @@ export default function AthleteTerritoryProfilePanel({
                 isOwn={isSelf}
                 onOpenRun={isSelf ? onOpenRun : undefined}
                 previewCount={2}
-                onShowOnMap={onShowOnMap}
-                mapBlocked={mapBlocked}
               />
             )}
 

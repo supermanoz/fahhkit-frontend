@@ -4096,9 +4096,11 @@ function GamePageInner() {
     setTerritoryRunWarning(null)
   }
 
-  // Territory history row -> "Show on map". Never hijacks the map during a
-  // run; needs internet (tiles); closes the profile/popup, flies there and
-  // shows a "Viewing <name>'s territory" banner whose Back reopens them.
+  // Territory history row (inside the Territory owner popup) -> the territory
+  // view. This is its ONLY entry point: nothing opens it on its own. Never
+  // hijacks the map during a run; needs internet (tiles); closes the popup,
+  // flies there and shows a "Viewing <name>'s territory" banner whose Back
+  // reopens the popup.
   const [territoryFocus, setTerritoryFocus] = useState(null)
   const runBusy = tracker.status !== 'idle' || Boolean(tracker.pendingRun)
   function handleShowTerritoryOnMap(row, { userId, name, color, from }) {
@@ -4117,9 +4119,8 @@ function GamePageInner() {
       areaSqMeters: row.areaSqMeters ?? null,
       parcelId: row.id ?? null,
       rowScore: row.currentScore ?? null,
-      from, // { profile } | { entry } - what Back reopens
+      from, // { entry } - the owner popup Back reopens
     })
-    setViewingProfile(null)
     setHighlightedEntry(null)
     setMenuOpen(false)
   }
@@ -4140,13 +4141,12 @@ function GamePageInner() {
   const reduceMotion = useReducedMotion()
   // Single exit for the territory view: clears the map lock + ghost layer
   // (they live on `territoryFocus`), plays the banner's fade-out, and - for
-  // the Back button only - reopens the profile/popup it came from.
+  // the Back button only - reopens the owner popup it came from.
   function clearTerritoryFocus({ restore = false } = {}) {
     const cur = territoryFocus
     if (!cur) return
     setTerritoryFocus(null)
-    if (restore && cur.from?.profile) setViewingProfile(cur.from.profile)
-    else if (restore && cur.from?.entry) setHighlightedEntry(cur.from.entry)
+    if (restore && cur.from?.entry) setHighlightedEntry(cur.from.entry)
   }
   const closeTerritoryFocus = () => clearTerritoryFocus({ restore: true })
   focusBackRef.current = {
@@ -8204,17 +8204,6 @@ function GamePageInner() {
             }
             onClose={() => setViewingProfile(null)}
             onOpenRun={handleViewRun}
-            mapBlocked={runBusy}
-            onShowOnMap={(row) =>
-              handleShowTerritoryOnMap(row, {
-                userId: viewingProfile.userId,
-                name: isMyEntry(viewingProfile)
-                  ? 'Your'
-                  : playerNameOf(viewingProfile),
-                color: null,
-                from: { profile: viewingProfile },
-              })
-            }
             onViewClub={handleViewClubByName}
             // A join requester is already asking in - Accept/Decline in
             // the Club tab covers it, so no separate invite button.
@@ -8267,9 +8256,7 @@ function GamePageInner() {
                 <IconFlag />
               </span>
               <span className="tf-text">
-                <span className="tf-name">
-                  {territoryFocus.name === 'Your' ? 'You' : territoryFocus.name}
-                </span>
+                <span className="tf-name">{territoryFocus.name}</span>
                 {focusShieldUntil && (
                   <LiveShieldBadge
                     untilMs={focusShieldUntil}

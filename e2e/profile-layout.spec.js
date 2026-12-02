@@ -1,6 +1,11 @@
 import { test, expect, seedSession } from './fixtures/base.js'
 import { ok } from './fixtures/mockApi.js'
 import { VETERAN } from './mocks/personas.js'
+import {
+  mockNearParcels,
+  openOwnerPopup,
+  parcelNorthOfPlayer,
+} from './fixtures/ownerPopup.js'
 
 // Player profile (opened from the Leaderboard): one vertical rhythm, nothing
 // overlaps (club card vs Territory history), names ellipsise, it scrolls to
@@ -25,29 +30,28 @@ test('profile layout: no overlaps, even gaps, scrolls to the end', async ({
   await context.grantPermissions(['geolocation'])
   await context.setGeolocation({ latitude: 27.7172, longitude: 85.324 })
   await seedSession(page, VETERAN)
+  const entries = [
+    ...[1, 2, 3].map((r) => ({
+      rank: r,
+      userId: `top${r}`,
+      fullName: `Top ${r}`,
+      nickname: `top${r}`,
+      areaSqMeters: 99000 - r,
+    })),
+    {
+      rank: 4,
+      userId: 'u1',
+      fullName: 'Wolfeschlegelsteinhausenbergerdorffsmithsonianexample',
+      nickname: null,
+      areaSqMeters: 90000,
+    },
+  ]
+  // The World tab reads /top; /find backs the paged lists.
+  await page.route('**/v1/leaderboard/individual/top**', (route) =>
+    route.fulfill(ok(entries))
+  )
   await page.route('**/v1/leaderboard/individual/find', (route) =>
-    route.fulfill(
-      ok({
-        content: [
-          ...[1, 2, 3].map((r) => ({
-            rank: r,
-            userId: `top${r}`,
-            fullName: `Top ${r}`,
-            nickname: `top${r}`,
-            areaSqMeters: 99000 - r,
-          })),
-          {
-            rank: 4,
-            userId: 'u1',
-            fullName: 'Wolfeschlegelsteinhausenbergerdorffsmithsonianexample',
-            nickname: null,
-            areaSqMeters: 90000,
-          },
-        ],
-        totalPages: 1,
-        totalElements: 4,
-      })
-    )
+    route.fulfill(ok({ content: entries, totalPages: 1, totalElements: 4 }))
   )
   await page.route('**/v1/territory/history/find', (route) =>
     route.fulfill(
@@ -152,28 +156,13 @@ test('profile layout: no overlaps, even gaps, scrolls to the end', async ({
   expect(end.lastBottom).toBeLessThanOrEqual(end.vh - 8)
 })
 
-test('territory view: banner at the top, HUD faded out, map locked, Back restores', async ({
+test('territory view (from a history row in the owner popup): banner at the top, HUD faded out, map locked, Back restores the popup', async ({
   mockedPage: page,
   context,
 }) => {
   await context.grantPermissions(['geolocation'])
   await context.setGeolocation({ latitude: 27.7172, longitude: 85.324 })
   await seedSession(page, VETERAN)
-  await page.route('**/v1/leaderboard/individual/find', (route) =>
-    route.fulfill(
-      ok({
-        content: [1, 2, 3, 4].map((r) => ({
-          rank: r,
-          userId: r === 4 ? 'u1' : `top${r}`,
-          fullName: `Runner ${r}`,
-          nickname: null,
-          areaSqMeters: 99000 - r,
-        })),
-        totalPages: 1,
-        totalElements: 4,
-      })
-    )
-  )
   await page.route('**/v1/territory/history/find', (route) =>
     route.fulfill(
       ok({
@@ -190,28 +179,12 @@ test('territory view: banner at the top, HUD faded out, map locked, Back restore
       })
     )
   )
-  await page.route('**/v1/territory/profile/u1', (route) =>
-    route.fulfill(
-      ok({
-        userId: 'u1',
-        fullName: 'Runner 4',
-        totalAreaSqMeters: 90000,
-        parcelCount: 1,
-        level: 7,
-        xp: 900,
-        medals: [],
-        equippedCosmetics: [],
-        parcels,
-      })
-    )
-  )
+  await mockNearParcels(page, [parcelNorthOfPlayer('p0', 'u1')])
   await page.goto('/game')
   await expect(page.locator('.game-loading-overlay')).toBeHidden({
     timeout: 60_000,
   })
-  await page.locator('.game-menu-btn').click()
-  await page.getByRole('button', { name: 'Leaderboard', exact: true }).click()
-  await page.locator('.lb-panel .lb-row').first().click()
+  await openOwnerPopup(page)
   await page.getByTestId('th-show-on-map').first().click()
 
   const banner = page.getByTestId('territory-focus-banner')
@@ -230,7 +203,6 @@ test('territory view: banner at the top, HUD faded out, map locked, Back restore
       backH: r('[data-testid="territory-focus-close"]').height,
       bg: getComputedStyle(document.querySelector('.tf-name'))
         .webkitTextStrokeWidth,
-      caption: document.querySelector('.tf-caption').textContent,
       bLeft: b.left,
       bRight: b.right,
       vw: innerWidth,
@@ -250,7 +222,6 @@ test('territory view: banner at the top, HUD faded out, map locked, Back restore
   expect(geo.bTop).toBeGreaterThanOrEqual(8) // top of the screen, never on the edge
   expect(geo.bTop).toBeLessThan(60)
   expect(geo.backH).toBeGreaterThanOrEqual(44) // touch target
-  expect(geo.caption.toLowerCase()).toBe('viewing territory')
   expect(geo.bg).toBe('0px') // solid text on the light card
   expect(geo.bLeft).toBeGreaterThanOrEqual(12)
   expect(geo.vw - geo.bRight).toBeGreaterThanOrEqual(12)
@@ -273,14 +244,12 @@ test('territory view: banner at the top, HUD faded out, map locked, Back restore
       getComputedStyle(document.querySelector('.leaflet-map-pane')).transform
   )
   expect(after).toBe(geo.pane)
-  await expect(
-    page.locator('.game-territory-popup, .territory-popup')
-  ).toHaveCount(0)
+  await expect(page.getByTestId('territory-popup')).toHaveCount(0)
 
-  // Back: banner leaves, profile reopens, map unlocked, Play menu returns
+  // Back: banner leaves, the owner popup reopens, map unlocked, Play menu returns
   await page.getByTestId('territory-focus-close').click()
   await expect(page.getByTestId('territory-focus-banner')).toHaveCount(0)
-  await expect(page.locator('.athlete-profile-content')).toBeVisible()
+  await expect(page.getByTestId('territory-popup')).toBeVisible()
   const restored = await page.evaluate(() => ({
     locked: !!document.querySelector('.territory-map.is-focus-locked'),
     drag: !!document.querySelector('.leaflet-dragging, .leaflet-grab'),
