@@ -161,3 +161,42 @@ export function mapFocusBlockedReason({ runBusy, offline }) {
   if (offline) return 'Needs internet'
   return null
 }
+
+// History rows for the territory the user TAPPED. `tapped` = { ids, area,
+// points } from the tapped shape (area = the backend areaSqMeters as sent,
+// points = [{lat,lng}] ring). The tapped parcel is always the one "Current
+// territory" row (its own outline + area, first); every other row of the
+// owner is demoted to a normal history item ("Previous territory"). With no
+// tapped data there is no current row at all - never another parcel's.
+export function rowsForTapped(rows, tapped) {
+  if (!tapped) return rows
+  const ids = new Set((tapped.ids || []).filter(Boolean).map(String))
+  const others = rows
+    .filter((r) => !ids.has(String(r.id)))
+    .map((r) => ({ ...r, isCurrent: false }))
+  const area =
+    Number.isFinite(Number(tapped.area)) && tapped.area != null
+      ? Number(tapped.area)
+      : null
+  const outline = (tapped.points || [])
+    .filter((p) => Number.isFinite(p?.lng) && Number.isFinite(p?.lat))
+    .map((p) => [p.lng, p.lat])
+  if (area == null || outline.length < 3) return others
+  const own = rows.find((r) => ids.has(String(r.id)))
+  return [
+    {
+      id: tapped.ids?.[0] ?? 'tapped',
+      occurredAt: null, // title must read "Current territory", not a date
+      mode: null,
+      distanceMeters: null,
+      areaGainedSqMeters: null,
+      currentScore: own?.currentScore ?? tapped.score ?? null,
+      areaSqMeters: area,
+      isCurrent: true,
+      capturedFrom: null,
+      outline,
+      runId: null,
+    },
+    ...others,
+  ]
+}

@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTerritoryHistory } from '../hooks/useTerritoryHistory'
 import {
@@ -8,6 +8,7 @@ import {
   modeLabel,
   outlinePath,
   rowTitleLabel,
+  rowsForTapped,
 } from '../utils/territoryHistory'
 import AreaText from './AreaText'
 import { formatArea } from '../utils/formatArea'
@@ -197,8 +198,15 @@ export default function TerritoryHistory({
   // (row) => void: tap a row to show that territory on the map.
   onShowOnMap,
   mapBlocked = false,
+  // { ids, area, points } of the tapped territory (map popup only).
+  tapped,
 }) {
-  const h = useTerritoryHistory({ userId, isOwn })
+  const raw = useTerritoryHistory({ userId, isOwn })
+  const rowsAll = useMemo(
+    () => rowsForTapped(raw.rows, tapped),
+    [raw.rows, tapped]
+  )
+  const h = useMemo(() => ({ ...raw, rows: rowsAll }), [raw, rowsAll])
   const { status } = h
   const [sheetOpen, setSheetOpen] = useState(false)
   const cardRef = useRef(null)
