@@ -2428,7 +2428,6 @@ export default function TerritoryMap({
               points={focusTerritory.points}
               color={focusTerritory.color || '#FFFFFF'}
               origin={null}
-              glMapRef={baseGlMapRef}
               onDone={() => {}}
             />
           )}
@@ -2472,7 +2471,6 @@ export default function TerritoryMap({
               points={reveal.points}
               holes={reveal.holes}
               origin={reveal.origin}
-              glMapRef={baseGlMapRef}
               color={reveal.color}
               onDone={() => clearReveal(reveal.id)}
             />

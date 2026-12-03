@@ -18,15 +18,13 @@ import { buildHexCells } from '../utils/territoryHexReveal'
 // that stays correct when the map re-renders at a new zoom mid-animation (the
 // map flies to the tapped territory right after the tap).
 
-const DURATION_MS = 1800
+const DURATION_MS = 1700
 const OUTLINE_END = 0.38 // outline finishes tracing at 40% of the run
 const HEX_START = 0.28
 const HEX_SPREAD = 0.42 // start offset between the nearest and farthest cell
 const HEX_FADE = 0.2 // how long one wave takes to fade in
 const OVERLAY_FADE_FROM = 0.88 // overlay fades out over the last 12%
 const WAVES = 16
-const MOVE_WAIT_MS = 1200 // longest wait for a camera fly to end
-const TILE_WAIT_MS = 350 // longest wait for basemap tiles after it
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v))
 const easeInOut = (t) => 0.5 - Math.cos(Math.PI * t) / 2
@@ -100,7 +98,6 @@ export default function TerritoryReveal({
   color,
   origin,
   onDone,
-  glMapRef = null,
 }) {
   const map = useMap()
 
@@ -116,48 +113,57 @@ export default function TerritoryReveal({
     let frame = 0
     let cancelled = false
 
-    let started = false
+    let hexTimer = 0
     function start() {
-      // idle + its timeout fallback can both land: only ever start once
-      if (cancelled || started) return
-      started = true
-      // Hex waves first (underneath), outline on top.
-      const waves = Array.from({ length: WAVES }, () => [])
-      for (const cell of buildHexCells(points, holes, origin)) {
-        waves[Math.min(WAVES - 1, Math.floor(cell.d * WAVES))].push(
-          ...cell.polygons
-        )
-      }
+      if (cancelled) return
       // "Neon" without an SVG filter (a blur per frame is slow on Android
       // WebViews): a wide faint stroke under a thin bright one reads as a glow.
       const { glow, core } = neonColors(color)
+      // The hex grid is built AFTER the first frame (a few tens of ms on a big
+      // polygon): the outline starts instantly on the tap, and the grid's first
+      // wave isn't due for ~0.5 s anyway. Waves are added to waveEls as built.
       const waveEls = []
-      waves.forEach((polys, i) => {
-        if (!polys.length) return
-        const start = i / (WAVES - 1)
-        const halo = L.polygon(polys, {
-          ...common,
-          color: glow,
-          weight: 5,
-          opacity: 0.22,
-          fill: false,
-          className: 'territory-reveal-glow',
-        }).addTo(map)
-        const layer = L.polygon(polys, {
-          ...common,
-          color: core,
-          weight: 1.2,
-          opacity: 0.95,
-          fillColor: color,
-          fillOpacity: 0.2,
-          className: 'territory-reveal-hex',
-        }).addTo(map)
-        layers.push(halo, layer)
-        waveEls.push(
-          { el: halo.getElement(), start },
-          { el: layer.getElement(), start }
-        )
-      })
+      function addHexes() {
+        if (cancelled) return
+        const waves = Array.from({ length: WAVES }, () => [])
+        for (const cell of buildHexCells(points, holes, origin)) {
+          waves[Math.min(WAVES - 1, Math.floor(cell.d * WAVES))].push(
+            ...cell.polygons
+          )
+        }
+        waves.forEach((polys, i) => {
+          if (!polys.length) return
+          const start = i / (WAVES - 1)
+          const halo = L.polygon(polys, {
+            ...common,
+            color: glow,
+            weight: 5,
+            opacity: 0.22,
+            fill: false,
+            className: 'territory-reveal-glow',
+          }).addTo(map)
+          const layer = L.polygon(polys, {
+            ...common,
+            color: core,
+            weight: 1.2,
+            opacity: 0.95,
+            fillColor: color,
+            fillOpacity: 0.2,
+            className: 'territory-reveal-hex',
+          }).addTo(map)
+          // Under the outline (added first) is not needed: hex lines sit
+          // inside it; start hidden before they ever paint.
+          for (const [lyr, st] of [
+            [halo, start],
+            [layer, start],
+          ]) {
+            layers.push(lyr)
+            const el = lyr.getElement()
+            if (el) el.style.opacity = '0'
+            waveEls.push({ el, start: st })
+          }
+        })
+      }
 
       // Outline: two glow strokes + a bright core, all drawn on together.
       const outlineEls = []
@@ -184,8 +190,6 @@ export default function TerritoryReveal({
           outlineEls.push({ el, base: opacity })
         }
       }
-      for (const w of waveEls) if (w.el) w.el.style.opacity = '0'
-
       const t0 = performance.now()
       function tick(now) {
         if (cancelled) return
@@ -216,11 +220,13 @@ export default function TerritoryReveal({
         }
       }
       frame = requestAnimationFrame(tick)
+      hexTimer = setTimeout(addHexes, 0)
     }
 
     function cleanup() {
       cancelled = true
       cancelAnimationFrame(frame)
+      clearTimeout(hexTimer)
       for (const layer of layers) {
         try {
           layer.remove()
@@ -231,67 +237,11 @@ export default function TerritoryReveal({
       layers.length = 0
     }
 
-    // Don't animate while the camera is still flying or the basemap is still
-    // blank: the hex build and the two GL redraws would land on the same
-    // frames (the stutter), and the reveal would play over nothing. Wait for
-    // the move to end and the tiles to load - each wait is capped, so a slow
-    // network can delay the reveal but never lose it.
-    let moving = false
-    const timers = new Set()
-    const later = (fn, ms) => {
-      const id = setTimeout(() => {
-        timers.delete(id)
-        fn()
-      }, ms)
-      timers.add(id)
-    }
-    let settled = false
-    const gl = glMapRef?.current ?? null
-    let offIdle = () => {}
-    function whenTilesReady() {
-      if (cancelled || settled) return
-      settled = true
-      // two frames: the GL canvas re-syncs to the new camera on the next one
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          if (cancelled) return
-          if (!gl || gl.loaded?.() !== false) return start()
-          const go = () => {
-            offIdle()
-            start()
-          }
-          gl.once('idle', go)
-          offIdle = () => gl.off('idle', go)
-          later(go, TILE_WAIT_MS)
-        })
-      )
-    }
-    const onMoveStart = () => {
-      moving = true
-    }
-    const onMoveEnd = () => {
-      if (moving) {
-        moving = false
-        whenTilesReady()
-      }
-    }
-    map.on('movestart zoomstart', onMoveStart)
-    map.on('moveend zoomend', onMoveEnd)
-    // The fly (if any) is kicked off by sibling effects in this same commit:
-    // give it a moment to start before deciding there is nothing to wait for.
-    later(() => {
-      if (!moving) whenTilesReady()
-    }, 80)
-    later(whenTilesReady, MOVE_WAIT_MS)
-
-    const stopCleanup = cleanup
-    return () => {
-      map.off('movestart zoomstart', onMoveStart)
-      map.off('moveend zoomend', onMoveEnd)
-      timers.forEach(clearTimeout)
-      offIdle()
-      stopCleanup()
-    }
+    // Starts at once, even mid-fly: the layers are lat/lng-anchored, so they
+    // stay glued to the territory while the camera moves (waiting for the fly
+    // and the tiles made the reveal feel late).
+    start()
+    return cleanup
     // Runs once per mounted tap: the parent re-keys this component on every
     // tap (that is what restarts it for the same territory), and `onDone` is a
     // fresh arrow every render - re-running on it would restart the animation.
