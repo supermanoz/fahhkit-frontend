@@ -3,6 +3,8 @@ import StreakBadge from './StreakBadge'
 import { cloneElement, isValidElement } from 'react'
 import { AvatarWithBorder } from '../avatarBorders'
 import MedalMini from '../medals/MedalMini'
+import PodiumHero from './PodiumHero'
+import { IconCrown } from './GameIcons'
 import GameButton from './ui/GameButton'
 import { formatRank } from '../utils/leaderboardPaging'
 import './LeaderboardPodium.css'
@@ -32,17 +34,51 @@ function colorFor(name) {
 const PLACE_LABEL = { 1: '1st', 2: '2nd', 3: '3rd' }
 // Avatar px: bigger than the 40px list avatars, 1st bigger still.
 const PODIUM_AVATAR = { 1: 76, 2: 60, 3: 60 }
+// Hero podium (Top Players): the hero is the star, the avatar drops below the
+// platform at list-ish size.
+const PODIUM_AVATAR_WITH_HERO = { 1: 52, 2: 44, 3: 44 }
+const PODIUM_HERO_HEIGHT = { 1: 124, 2: 104, 3: 104 }
+// The 1st hero starts first, the others a beat later and a beat apart, so
+// they decode one after another and never dance in lockstep.
+const PODIUM_HERO_DELAY_MS = { 1: 0, 2: 450, 3: 900 }
 
-function PodiumSpot({ entry, place }) {
+function PodiumSpot({ entry, place, heroes }) {
   if (!entry) return <div className={`lb-podium-spot place-${place}`} />
-  const size = PODIUM_AVATAR[place]
+  const withHero = heroes && !entry.badge
+  const size = withHero ? PODIUM_AVATAR_WITH_HERO[place] : PODIUM_AVATAR[place]
+  // undefined = profile still loading, null = failed: the slot keeps its size
+  // (no layout jump) and the platform stands empty.
+  const hero = withHero ? heroes[entry.key] : undefined
   return (
     <button
       type="button"
-      className={`lb-podium-spot place-${place} ${entry.isPlayer ? 'is-player' : ''}`}
+      className={`lb-podium-spot place-${place} ${withHero ? 'has-hero' : ''} ${entry.isPlayer ? 'is-player' : ''}`}
       onClick={entry.onClick}
       disabled={!entry.onClick}
     >
+      {withHero && (
+        <>
+          {place === 1 && (
+            <IconCrown className="lb-podium-crown" aria-hidden="true" />
+          )}
+          {hero ? (
+            <PodiumHero
+              heroName={hero.heroName}
+              emoteName={hero.emoteName}
+              height={PODIUM_HERO_HEIGHT[place]}
+              startDelay={PODIUM_HERO_DELAY_MS[place]}
+            />
+          ) : (
+            <span
+              className="lb-podium-hero"
+              style={{ height: PODIUM_HERO_HEIGHT[place] }}
+            />
+          )}
+          <span className="lb-podium-plat">
+            <span className="lb-podium-place">{PLACE_LABEL[place]}</span>
+          </span>
+        </>
+      )}
       {entry.badge ? (
         <span className="lb-podium-badge">
           {isValidElement(entry.badge)
@@ -62,7 +98,9 @@ function PodiumSpot({ entry, place }) {
           wrapClassName="lb-podium-avatar-wrap"
         />
       )}
-      <span className="lb-podium-place">{PLACE_LABEL[place]}</span>
+      {!withHero && (
+        <span className="lb-podium-place">{PLACE_LABEL[place]}</span>
+      )}
       <span className="lb-podium-name">
         {entry.name}
         <StreakBadge count={entry.player?.streakCount} size="sm" />
@@ -218,6 +256,10 @@ export default function LeaderboardPodium({
   statLabel = 'Territory',
   page = 1,
   pager = null,
+  // { [entry.key]: { heroName, emoteName } | null | undefined } - when given,
+  // the podium shows each player's hero (performing their emote) on a
+  // platform; omitted (clubs) keeps the avatar/badge podium.
+  heroes = null,
 }) {
   // The podium (top 3) belongs to page 1 only; later pages are plain rows.
   const showPodium = page === 1
@@ -231,9 +273,9 @@ export default function LeaderboardPodium({
       )}
       {showPodium && (
         <div className="lb-podium">
-          <PodiumSpot entry={second} place={2} />
-          <PodiumSpot entry={first} place={1} />
-          <PodiumSpot entry={third} place={3} />
+          <PodiumSpot entry={second} place={2} heroes={heroes} />
+          <PodiumSpot entry={first} place={1} heroes={heroes} />
+          <PodiumSpot entry={third} place={3} heroes={heroes} />
         </div>
       )}
 

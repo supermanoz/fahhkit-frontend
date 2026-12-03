@@ -61,6 +61,7 @@ import { focusFromRow, mapFocusBlockedReason } from '../utils/territoryHistory'
 import PvpResultPopup from '../components/PvpResultPopup'
 import { usePvpPostRun } from '../hooks/usePvpPostRun'
 import { useRivalHeroes } from '../hooks/useRivalHeroes'
+import { usePodiumHeroes } from '../hooks/usePodiumHeroes'
 import { useRunView } from '../hooks/useRunView'
 import { isMapDebugEnabled } from '../utils/mapDebug'
 import {
@@ -3069,6 +3070,27 @@ function GamePageInner() {
     scope: individualScope,
     userId: user?.id,
   })
+  // Hero + emote of the individual top 3 only (3 cached profile reads; the
+  // leaderboard payload has neither - see hooks/usePodiumHeroes.js).
+  const podiumHeroes = usePodiumHeroes(
+    indiv.rows.slice(0, 3).map((e) => e.userId),
+    {
+      storeCatalog,
+      enabled: leaderboardOpen && leaderboardMode === 'individual',
+    }
+  )
+  useEffect(() => {
+    // The profile payload leaves heroId empty; the Shop catalog backfills it
+    // so the right emote is matched (see utils/athleteProfileHero.js).
+    if (
+      leaderboardOpen &&
+      leaderboardMode === 'individual' &&
+      indiv.rows.length > 0 &&
+      storeCatalog.length === 0
+    ) {
+      loadStore()
+    }
+  }, [leaderboardOpen, leaderboardMode, indiv.rows.length, storeCatalog])
   const leaderboardPager = {
     page: lb.page,
     hasPrev: lb.hasPrev,
@@ -7499,6 +7521,7 @@ function GamePageInner() {
                     ) : leaderboardMode === 'individual' ? (
                       <LeaderboardPodium
                         nameLabel="Runner"
+                        heroes={podiumHeroes}
                         entries={indiv.rows.map((entry) => ({
                           key: entry.userId,
                           rank: entry.rank,

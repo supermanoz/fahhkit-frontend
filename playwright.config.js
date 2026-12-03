@@ -61,7 +61,7 @@ export default defineConfig({
     {
       name: 'webkit-iphone14',
       testMatch:
-        /(territory-history-sheet|shop-fit|hero-stage|territory-rollout|area-format|territory-focus-score|territory-border-theme|shield)\.spec\.js/,
+        /(territory-history-sheet|shop-fit|hero-stage|territory-rollout|area-format|territory-focus-score|territory-border-theme|shield|leaderboard-podium-heroes)\.spec\.js/,
       use: { ...devices['iPhone 14'] },
     },
     {

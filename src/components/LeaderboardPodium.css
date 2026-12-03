@@ -82,6 +82,123 @@
     0 0 16px rgba(255, 147, 41, 0.22);
 }
 
+/* --- Hero podium (Top Players): hero on a platform, avatar below --- */
+.lb-podium-spot.has-hero {
+  gap: 0;
+}
+.lb-podium-spot.place-2.has-hero,
+.lb-podium-spot.place-3.has-hero {
+  padding-top: 28px; /* 2nd/3rd stand lower than the winner */
+}
+/* The platform replaces the gold edge box around #1. */
+.lb-podium-spot.place-1.has-hero {
+  padding: 0 4px;
+  box-shadow: none;
+}
+
+.lb-podium-crown {
+  width: 34px;
+  height: 34px;
+  margin-bottom: -6px;
+  color: #f5b82e;
+  filter: none; /* static: no per-frame cost */
+  flex: none;
+}
+
+/* The hero's box: the sprite sits on the platform's top edge. Fixed height
+   (set inline) so the layout never jumps while the profile loads. */
+.lb-podium-hero {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  max-width: 100%;
+  flex: none;
+  margin-bottom: -14px; /* feet overlap the platform top */
+  contain: layout paint;
+  pointer-events: none;
+}
+
+/* Platform: a static, painted-once cylinder (top disc + side + rank badge),
+   metal-coloured per place, with two wing wedges. No animation, no filter. */
+.lb-podium-plat {
+  --plat-top: #ffe07a;
+  --plat-mid: #f0a81f;
+  --plat-low: #b86a0c;
+  --plat-wing: #f7c95b;
+  position: relative;
+  width: 92%;
+  max-width: 124px;
+  height: 40px;
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 50% / 38%;
+  background:
+    radial-gradient(
+        ellipse 50% 32% at 50% 24%,
+        var(--plat-top) 0%,
+        var(--plat-mid) 100%
+      )
+      top / 100% 62% no-repeat,
+    linear-gradient(180deg, var(--plat-mid) 0%, var(--plat-low) 100%);
+  box-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.28),
+    0 0 14px var(--plat-glow, rgba(255, 177, 40, 0.35));
+}
+.lb-podium-plat::before,
+.lb-podium-plat::after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  width: 30%;
+  height: 20px;
+  background: linear-gradient(180deg, #fff 0%, var(--plat-wing) 100%);
+  opacity: 0.95;
+}
+.lb-podium-plat::before {
+  left: -14%;
+  clip-path: polygon(100% 20%, 0 0, 18% 52%, 6% 100%, 100% 80%);
+}
+.lb-podium-plat::after {
+  right: -14%;
+  clip-path: polygon(0 20%, 100% 0, 82% 52%, 94% 100%, 0 80%);
+}
+.lb-podium-spot.place-2 .lb-podium-plat {
+  --plat-top: #f3f5fb;
+  --plat-mid: #b5bccd;
+  --plat-low: #6c7488;
+  --plat-wing: #dfe3ee;
+  --plat-glow: rgba(150, 120, 255, 0.35);
+}
+.lb-podium-spot.place-3 .lb-podium-plat {
+  --plat-top: #ffc79a;
+  --plat-mid: #d9834a;
+  --plat-low: #8c4a22;
+  --plat-wing: #f0a878;
+  --plat-glow: rgba(70, 160, 255, 0.35);
+}
+.lb-podium-plat .lb-podium-place {
+  margin-bottom: 3px;
+  padding: 1px 12px;
+  background: #fff;
+  border: 2px solid var(--game-ink);
+  color: var(--game-ink);
+  font-size: 13px;
+}
+.lb-podium-spot.place-1 .lb-podium-plat {
+  max-width: 140px;
+  height: 44px;
+}
+.lb-podium-spot.has-hero .lb-podium-avatar-wrap {
+  margin-top: 8px;
+}
+.lb-podium-spot.has-hero .lb-podium-name {
+  margin-top: 2px;
+}
+
 /* Avatar (or club badge) sizes are set in JS (PODIUM_AVATAR); this keeps it
    from squeezing on narrow columns. */
 .lb-podium-avatar-wrap,
