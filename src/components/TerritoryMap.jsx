@@ -576,6 +576,7 @@ function FocusHighlight({
   highlightParcelId,
   territories,
   playerLocation,
+  focusActive = false,
 }) {
   const map = useMap()
   // The camera right before the first fly of this highlight session, so
@@ -587,6 +588,14 @@ function FocusHighlight({
 
   useEffect(() => {
     if (!highlightOwnerId) {
+      // The popup closed because the territory view is opening: that view
+      // flies the camera itself. Flying back to the old view here as well put
+      // two camera moves in the same frame (the visible jerk), so just drop
+      // the saved view (as the old fly-back did) without moving.
+      if (focusActive) {
+        previousViewRef.current = null
+        return
+      }
       if (previousViewRef.current) {
         const { center, zoom } = previousViewRef.current
         previousViewRef.current = null
@@ -2418,6 +2427,7 @@ export default function TerritoryMap({
           <FocusHighlight
             highlightOwnerId={highlightOwnerId}
             highlightParcelId={highlightParcelId}
+            focusActive={Boolean(focusTerritory)}
             territories={territories}
             playerLocation={playerLocation}
           />
