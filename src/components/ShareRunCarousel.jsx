@@ -45,12 +45,13 @@ const SLIDES = [
     checkerboard: true,
   },
   {
-    // Black card: the neon route alone with the stats up the right edge.
+    // Transparent card: the neon route alone with the stats up the right edge.
     variant: SHARE_VARIANTS.MINIMAL_ROUTE,
     label: 'Minimal Route',
     badge: 'PNG',
     ext: 'png',
     mime: 'image/png',
+    checkerboard: true,
   },
   {
     // Sticker for laying over a photo: real transparent PNG

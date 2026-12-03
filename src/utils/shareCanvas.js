@@ -920,8 +920,8 @@ function drawMinimalRouteCard(
   ctx,
   { width, height, points, distance, duration, area, extraStats, logo, capture }
 ) {
-  ctx.fillStyle = '#000000'
-  ctx.fillRect(0, 0, width, height)
+  // No background fill: the exported PNG is transparent (the carousel shows
+  // it on a checkerboard), so it can be laid over a photo or video.
 
   // Story safe zone (1080x1920: top 270, bottom 340, sides 64) at card scale.
   const k = width / POSTER_W
