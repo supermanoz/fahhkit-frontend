@@ -749,6 +749,10 @@ function TerritoryFocusLayer({ focus }) {
 }
 
 const SHIELD_COLOR = '#7CC6FF'
+// Territory borders follow the map theme (same day/night switch as the
+// basemap: ambience.phase === 'night'; dawn/dusk count as day).
+const TERRITORY_BORDER_DAY = '#FFFFFF'
+const TERRITORY_BORDER_NIGHT = '#000000'
 
 // One claimed parcel's polygon. A tap also plays the outline + hex reveal
 // over it (see TerritoryReveal.jsx).
@@ -758,6 +762,7 @@ function TerritoryPolygon({
   isHighlighted,
   playerColor,
   shielded = false,
+  night = false,
 }) {
   return (
     <Polygon
@@ -772,9 +777,9 @@ function TerritoryPolygon({
           ? '#FFFFFF'
           : shielded
             ? SHIELD_COLOR
-            : isMine
-              ? playerColor || PLAYER_COLOR
-              : '#2B2140',
+            : night
+              ? TERRITORY_BORDER_NIGHT
+              : TERRITORY_BORDER_DAY,
         // Shielded: a light-blue dashed outline (same layer, no extra path).
         dashArray: shielded && !isHighlighted ? '8 6' : undefined,
         weight: isHighlighted ? 2.5 : 1.5,
@@ -2241,6 +2246,7 @@ export default function TerritoryMap({
                 isHighlighted={isHighlighted}
                 playerColor={playerColor}
                 shielded={shieldedIds.has(t.id)}
+                night={ambience?.phase === 'night'}
               />
             )
           })}
