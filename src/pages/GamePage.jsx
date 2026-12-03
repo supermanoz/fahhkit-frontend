@@ -85,7 +85,12 @@ import { useGameSocket } from '../hooks/useGameSocket'
 import { useMailbox } from '../hooks/useMailbox'
 import { mySide, partyOf, usePvp } from '../hooks/usePvp'
 import { useClubWarWatch } from '../hooks/useClubWarWatch'
-import { ApiError, isNetworkError, resolveFileUrl } from '../api/client'
+import {
+  ApiError,
+  isAdmin,
+  isNetworkError,
+  resolveFileUrl,
+} from '../api/client'
 import { createRun, getRun, getRuns, getRunScore } from '../api/runs'
 import {
   RUN_ACTION,
@@ -1016,6 +1021,8 @@ function GamePageInner() {
   }, [menuOpen, tabPickerOpen, colorPreview])
 
   const [highlightedEntry, setHighlightedEntry] = useState(null)
+  const [meReveal, setMeReveal] = useState(null)
+  const meRevealIdRef = useRef(0)
   // Size/distance warning shown inline on the territory popup before
   // actually starting a generated "Run/Defend this territory" loop (see
   // handleRunTerritory) - null the rest of the time. A string, not a
@@ -4264,6 +4271,11 @@ function GamePageInner() {
   // since picking a specific row is already an explicit choice), just
   // sourced from the paginated my-parcels list instead of the map.
   function handleViewMyParcel(territory) {
+    // The only map reveal besides the territory view: a row the user tapped.
+    setMeReveal({
+      id: (meRevealIdRef.current += 1),
+      parcelId: territory.sourceIds[0],
+    })
     setTerritoryRunWarning(null)
     setHighlightedEntry({
       userId: user?.id,
@@ -5587,6 +5599,7 @@ function GamePageInner() {
           highlightOwnerId={highlightedOwnerId}
           highlightParcelId={highlightedEntry?.parcelId ?? null}
           focusTerritory={territoryFocus?.focus ?? null}
+          revealRequest={meReveal}
           avatarSrc={avatarSrc}
           playerHeading={playerHeading}
           playerColor={equippedShade}
@@ -7409,9 +7422,7 @@ function GamePageInner() {
                         >
                           <IconFlagScope className="game-menu-subtab-scope-icon" />
                           <span className="game-menu-subtab-scope-label">
-                            {(individualScope === 'city' &&
-                              leaderboardScopeLabel?.cityName) ||
-                              'City'}
+                            Local
                           </span>
                         </button>
                       </div>
@@ -7637,6 +7648,7 @@ function GamePageInner() {
               <div className="game-menu-panel">
                 <MailPanel
                   mailbox={mailbox}
+                  canDeleteNews={isAdmin(user)}
                   onClaimed={handleMailClaimed}
                   // Names a gifted item from the catalog when it is already
                   // loaded (no extra request); otherwise the chip says "Gift

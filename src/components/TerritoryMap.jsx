@@ -754,8 +754,7 @@ const SHIELD_COLOR = '#7CC6FF'
 const TERRITORY_BORDER_DAY = '#FFFFFF'
 const TERRITORY_BORDER_NIGHT = '#000000'
 
-// One claimed parcel's polygon. A tap also plays the outline + hex reveal
-// over it (see TerritoryReveal.jsx).
+// One claimed parcel's polygon.
 function TerritoryPolygon({
   t,
   isMine,
@@ -802,12 +801,7 @@ function TerritoryPolygon({
 // padded for a fingertip), innermost = smallest area wins, and tapping the same
 // spot again walks outward (utils/territoryPicker.js). While drawing a route a
 // tap is a draw point instead (DrawClickCatcher) and this stays out of the way.
-function TerritoryHitLayer({
-  territories,
-  drawActive,
-  onParcelClick,
-  onTapEffect,
-}) {
+function TerritoryHitLayer({ territories, drawActive, onParcelClick }) {
   const map = useMap()
   const index = useMemo(() => buildPickIndex(territories), [territories])
   const lastPickRef = useRef(null)
@@ -830,7 +824,6 @@ function TerritoryHitLayer({
       })
       lastPickRef.current = state
       if (!hit) return
-      onTapEffect(hit.territory, { lat: e.latlng.lat, lng: e.latlng.lng })
       onParcelClick?.(hit.territory)
     },
     // Desktop only: the pointer cursor is the hint that a shape is tappable
@@ -1976,6 +1969,9 @@ export default function TerritoryMap({
   highlightOwnerId,
   highlightParcelId,
   focusTerritory = null,
+  // { id, parcelId }: the Me tab asks for the reveal on one of the player's own
+  // territories. A fresh id replays it (tapping the same row again).
+  revealRequest = null,
   avatarSrc,
   playerHeading,
   playerColor,
@@ -2157,12 +2153,15 @@ export default function TerritoryMap({
     })
   }, [animatedMarkerHero])
 
-  // One reveal at a time: a new tap (same territory or another) replaces the
-  // running one - the fresh `id` re-keys TerritoryReveal, which cancels the old
-  // animation and replays. Colours follow the polygon's own (TerritoryPolygon).
+  // The reveal plays ONLY on a deliberate user action: a row tapped in the Me
+  // tab (revealRequest) or a territory opened from a history row (the focus
+  // view, below). Never on a plain map tap. One at a time: a new request
+  // replaces the running one - the fresh `id` re-keys TerritoryReveal, which
+  // cancels the old animation and replays. Colours follow the polygon's own
+  // (TerritoryPolygon).
   const [reveal, setReveal] = useState(null)
   const nextRevealIdRef = useRef(0)
-  function handleTapEffect(t, origin) {
+  function playReveal(t, origin) {
     const isMine = Boolean(currentUserId) && t.ownerId === currentUserId
     setReveal({
       id: nextRevealIdRef.current++,
@@ -2205,6 +2204,19 @@ export default function TerritoryMap({
       ),
     [mergedTerritories, shieldNow]
   )
+
+  const revealRequestId = revealRequest?.id ?? null
+  const revealParcelId = revealRequest?.parcelId ?? null
+  useEffect(() => {
+    if (revealRequestId == null || !revealParcelId) return
+    const t = mergedTerritories.find((m) =>
+      m.sourceIds?.includes(revealParcelId)
+    )
+    if (t) playReveal(t, null)
+    // Only a new request (its id) plays; the territory list refreshing under
+    // an old request must not replay it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealRequestId])
 
   return (
     <div
@@ -2266,7 +2278,6 @@ export default function TerritoryMap({
             territories={mergedTerritories}
             drawActive={drawActive || Boolean(focusTerritory)}
             onParcelClick={onParcelClick}
-            onTapEffect={handleTapEffect}
           />
 
           {livePath.length > 0 && (
@@ -2411,6 +2422,16 @@ export default function TerritoryMap({
             playerLocation={playerLocation}
           />
           <TerritoryFocusLayer focus={focusTerritory} />
+          {focusTerritory && (
+            <TerritoryReveal
+              key={`focus-${focusTerritory.key}`}
+              points={focusTerritory.points}
+              color={focusTerritory.color || '#FFFFFF'}
+              origin={null}
+              glMapRef={baseGlMapRef}
+              onDone={() => {}}
+            />
+          )}
           <InvalidateSizeOnMount />
           <SnapToPlayer active={snapToPlayer} playerLocation={playerLocation} />
           <InvalidateSizeOnResume />
@@ -2451,6 +2472,7 @@ export default function TerritoryMap({
               points={reveal.points}
               holes={reveal.holes}
               origin={reveal.origin}
+              glMapRef={baseGlMapRef}
               color={reveal.color}
               onDone={() => clearReveal(reveal.id)}
             />

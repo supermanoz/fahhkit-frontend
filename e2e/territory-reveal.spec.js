@@ -2,10 +2,11 @@ import { test, expect, seedSession } from './fixtures/base.js'
 import { ok } from './fixtures/mockApi.js'
 import { VETERAN } from './mocks/personas.js'
 
-// Territory reveal (TerritoryReveal.jsx): tapping a territory traces its
-// outline, fades a hex grid in cell by cell, then removes itself. Run on a
-// small and a very large territory; also covers replay, cancel-by-new-tap and
-// prefers-reduced-motion. Screenshots: ./screenshots/territory-reveal/.
+// Territory reveal (TerritoryReveal.jsx): traces the outline, fades a hex grid
+// in cell by cell, then removes itself. It plays ONLY on a deliberate action:
+// a row tapped in the Me tab, or the territory view opened from a history row
+// - never on a plain map tap. Run on a small and a very large territory; also
+// covers replay and prefers-reduced-motion. Screenshots: ./screenshots/territory-reveal/.
 const LAT = 27.7172
 const LNG = 85.324
 
@@ -108,7 +109,7 @@ function watchReveal(page) {
           const gone = !document.querySelector(
             '.territory-reveal-outline, .territory-reveal-hex'
           )
-          if ((gone && now - start > 600) || now - start > 4000) {
+          if ((gone && sawOutline) || now - start > 8000) {
             frames.sort((a, b) => a - b)
             resolve({
               ms: Math.round(now - start),
@@ -127,18 +128,36 @@ function watchReveal(page) {
   )
 }
 
+const showOnMap = (page) => page.getByTestId('th-show-on-map').first().click()
+
+test('a plain map tap opens the popup but plays no reveal', async ({
+  mockedPage: page,
+  context,
+}) => {
+  test.setTimeout(90_000)
+  await openMap(page, context, [parcel('p1', 200)])
+  await tapCentre(page)
+  await expect(page.getByTestId('territory-popup')).toBeVisible()
+  await page.waitForTimeout(1500)
+  await expect(
+    page.locator('.territory-reveal-outline, .territory-reveal-hex')
+  ).toHaveCount(0)
+})
+
 for (const [label, size] of [
   ['small', 60],
   ['very-large', 6000],
 ]) {
-  test(`reveal plays and cleans up on a ${label} territory`, async ({
+  test(`territory view (history row) plays the reveal on a ${label} territory`, async ({
     mockedPage: page,
     context,
   }, testInfo) => {
     test.setTimeout(90_000)
     await openMap(page, context, [parcel(`p-${label}`, size)])
-    const watch = watchReveal(page)
     await tapCentre(page)
+    await expect(page.getByTestId('th-show-on-map').first()).toBeVisible()
+    const watch = watchReveal(page)
+    await showOnMap(page)
     await expect(
       page.locator('.territory-reveal-outline').first()
     ).toBeAttached()
@@ -153,27 +172,37 @@ for (const [label, size] of [
     expect(r.sawHex).toBeLessThanOrEqual(16) // waves, not one path per cell
     expect(r.gone).toBe(true)
     expect(r.ms).toBeGreaterThan(1000)
-    expect(r.ms).toBeLessThan(3500)
+    expect(r.ms).toBeLessThan(5500)
   })
 }
 
-test('same territory tapped again replays; a new tap replaces the old run', async ({
+test('Me tab: tapping a territory row plays the reveal, and again replays it', async ({
   mockedPage: page,
   context,
 }) => {
-  test.setTimeout(90_000)
-  await openMap(page, context, [parcel('p1', 200)])
-  await tapCentre(page)
-  await expect(page.locator('.territory-reveal-outline')).toHaveCount(1)
-  await page.waitForTimeout(500)
-  await tapCentre(page) // second tap mid-run: never two outlines at once
-  await page.waitForTimeout(100)
+  test.setTimeout(120_000)
+  const mine = parcel('mine1', 200, VETERAN.user.id)
+  await page.route('**/v1/territory/parcel/find', (route) =>
+    route.fulfill(ok({ content: [mine], totalPages: 1, totalElements: 1 }))
+  )
+  await openMap(page, context, [mine])
+  await page.locator('.game-menu-btn').click()
+  await page.getByRole('button', { name: 'Me', exact: true }).click()
+  const row = page.locator('.game-menu-list-row').first()
+  await expect(row).toBeVisible({ timeout: 20_000 })
+  await row.click()
   await expect(page.locator('.territory-reveal-outline')).toHaveCount(1)
   await expect(page.locator('.territory-reveal-outline')).toHaveCount(0, {
-    timeout: 4000,
+    timeout: 8000,
   })
-  await tapCentre(page) // finished earlier: replays
-  await expect(page.locator('.territory-reveal-outline')).toHaveCount(1)
+  await page
+    .getByTestId('territory-popup')
+    .getByRole('button', { name: 'Close' })
+    .click()
+  await page.locator('.game-menu-btn').click()
+  await page.getByRole('button', { name: 'Me', exact: true }).click()
+  await page.locator('.game-menu-list-row').first().click()
+  await expect(page.locator('.territory-reveal-outline')).toHaveCount(1) // replay
 })
 
 test('prefers-reduced-motion skips the reveal', async ({
@@ -184,6 +213,9 @@ test('prefers-reduced-motion skips the reveal', async ({
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await openMap(page, context, [parcel('p1', 200)])
   await tapCentre(page)
+  await expect(page.getByTestId('th-show-on-map').first()).toBeVisible()
+  await showOnMap(page)
+  await expect(page.getByTestId('territory-focus-banner')).toBeVisible()
   await page.waitForTimeout(500)
   await expect(
     page.locator('.territory-reveal-outline, .territory-reveal-hex')

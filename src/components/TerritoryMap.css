@@ -380,6 +380,7 @@
    and animated by style writes only. Never interactive, so a tap still reaches
    the map; the browser may promote them to their own layer while they animate. */
 .territory-reveal-outline,
+.territory-reveal-glow,
 .territory-reveal-hex {
   pointer-events: none;
   stroke-linecap: round;
