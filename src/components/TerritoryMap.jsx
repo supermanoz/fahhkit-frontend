@@ -1978,9 +1978,6 @@ export default function TerritoryMap({
   highlightOwnerId,
   highlightParcelId,
   focusTerritory = null,
-  // { id, parcelId }: the Me tab asks for the reveal on one of the player's own
-  // territories. A fresh id replays it (tapping the same row again).
-  revealRequest = null,
   avatarSrc,
   playerHeading,
   playerColor,
@@ -2162,32 +2159,6 @@ export default function TerritoryMap({
     })
   }, [animatedMarkerHero])
 
-  // The reveal plays ONLY on a deliberate user action: a row tapped in the Me
-  // tab (revealRequest) or a territory opened from a history row (the focus
-  // view, below). Never on a plain map tap. One at a time: a new request
-  // replaces the running one - the fresh `id` re-keys TerritoryReveal, which
-  // cancels the old animation and replays. Colours follow the polygon's own
-  // (TerritoryPolygon).
-  const [reveal, setReveal] = useState(null)
-  const nextRevealIdRef = useRef(0)
-  function playReveal(t, origin) {
-    const isMine = Boolean(currentUserId) && t.ownerId === currentUserId
-    setReveal({
-      id: nextRevealIdRef.current++,
-      points: t.points,
-      holes: t.holes,
-      origin,
-      color: shieldedIds.has(t.id)
-        ? SHIELD_COLOR
-        : isMine
-          ? playerColor || PLAYER_COLOR
-          : t.color,
-    })
-  }
-  function clearReveal(id) {
-    setReveal((r) => (r && r.id === id ? null : r))
-  }
-
   // Biggest first = drawn first, so a smaller territory always paints ON TOP of
   // the bigger one it sits inside (SVG paints in document order).
   const mergedTerritories = useMemo(
@@ -2213,19 +2184,6 @@ export default function TerritoryMap({
       ),
     [mergedTerritories, shieldNow]
   )
-
-  const revealRequestId = revealRequest?.id ?? null
-  const revealParcelId = revealRequest?.parcelId ?? null
-  useEffect(() => {
-    if (revealRequestId == null || !revealParcelId) return
-    const t = mergedTerritories.find((m) =>
-      m.sourceIds?.includes(revealParcelId)
-    )
-    if (t) playReveal(t, null)
-    // Only a new request (its id) plays; the territory list refreshing under
-    // an old request must not replay it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [revealRequestId])
 
   return (
     <div
@@ -2475,16 +2433,6 @@ export default function TerritoryMap({
           )}
           <CaptureMapInstance onReady={setMapInstance} />
           <WeatherLayer ambience={ambience} />
-          {reveal && (
-            <TerritoryReveal
-              key={reveal.id}
-              points={reveal.points}
-              holes={reveal.holes}
-              origin={reveal.origin}
-              color={reveal.color}
-              onDone={() => clearReveal(reveal.id)}
-            />
-          )}
         </MapContainer>
       </div>
       {globeCamera && (

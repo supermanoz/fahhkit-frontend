@@ -1021,8 +1021,6 @@ function GamePageInner() {
   }, [menuOpen, tabPickerOpen, colorPreview])
 
   const [highlightedEntry, setHighlightedEntry] = useState(null)
-  const [meReveal, setMeReveal] = useState(null)
-  const meRevealIdRef = useRef(0)
   // Size/distance warning shown inline on the territory popup before
   // actually starting a generated "Run/Defend this territory" loop (see
   // handleRunTerritory) - null the rest of the time. A string, not a
@@ -4271,13 +4269,8 @@ function GamePageInner() {
   // since picking a specific row is already an explicit choice), just
   // sourced from the paginated my-parcels list instead of the map.
   function handleViewMyParcel(territory) {
-    // The only map reveal besides the territory view: a row the user tapped.
-    setMeReveal({
-      id: (meRevealIdRef.current += 1),
-      parcelId: territory.sourceIds[0],
-    })
     setTerritoryRunWarning(null)
-    setHighlightedEntry({
+    const entry = {
       userId: user?.id,
       fullName: user?.fullName,
       nickname: user?.nickname,
@@ -4300,8 +4293,24 @@ function GamePageInner() {
       // shape that id's parcel now belongs to, the visual result still
       // covers the entire merged territory, not just that one sub-parcel.
       parcelId: territory.sourceIds[0],
-    })
-    setMenuOpen(false)
+    }
+    // The popup covers most of the map, so a tap here opens the territory view
+    // (fly + neon reveal on the visible map, Back reopens the popup). A run in
+    // progress can't take over the map: show the popup as before.
+    if (mapFocusBlockedReason({ runBusy, offline })) {
+      setHighlightedEntry(entry)
+      setMenuOpen(false)
+      return
+    }
+    handleShowTerritoryOnMap(
+      {
+        id: territory.sourceIds[0],
+        outline: territory.points.map((p) => [p.lng, p.lat]),
+        areaSqMeters: territory.area,
+        currentScore: territory.currentScore,
+      },
+      { userId: user?.id, name: 'You', color: PLAYER_COLOR, from: { entry } }
+    )
   }
 
   function discardDraft() {
@@ -5599,7 +5608,6 @@ function GamePageInner() {
           highlightOwnerId={highlightedOwnerId}
           highlightParcelId={highlightedEntry?.parcelId ?? null}
           focusTerritory={territoryFocus?.focus ?? null}
-          revealRequest={meReveal}
           avatarSrc={avatarSrc}
           playerHeading={playerHeading}
           playerColor={equippedShade}

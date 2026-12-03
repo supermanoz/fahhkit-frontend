@@ -176,7 +176,7 @@ for (const [label, size] of [
   })
 }
 
-test('Me tab: tapping a territory row plays the reveal, and again replays it', async ({
+test('Me tab: tapping a territory row opens the territory view with the reveal; Back reopens the popup; again replays', async ({
   mockedPage: page,
   context,
 }) => {
@@ -186,22 +186,26 @@ test('Me tab: tapping a territory row plays the reveal, and again replays it', a
     route.fulfill(ok({ content: [mine], totalPages: 1, totalElements: 1 }))
   )
   await openMap(page, context, [mine])
-  await page.locator('.game-menu-btn').click()
-  await page.getByRole('button', { name: 'Me', exact: true }).click()
-  const row = page.locator('.game-menu-list-row').first()
-  await expect(row).toBeVisible({ timeout: 20_000 })
-  await row.click()
+  const openRow = async () => {
+    await page.locator('.game-menu-btn').click()
+    await page.getByRole('button', { name: 'Me', exact: true }).click()
+    const row = page.locator('.game-menu-list-row').first()
+    await expect(row).toBeVisible({ timeout: 20_000 })
+    await row.click()
+  }
+  await openRow()
+  await expect(page.getByTestId('territory-focus-banner')).toBeVisible()
   await expect(page.locator('.territory-reveal-outline')).toHaveCount(1)
   await expect(page.locator('.territory-reveal-outline')).toHaveCount(0, {
     timeout: 8000,
   })
+  await page.getByTestId('territory-focus-close').click()
+  await expect(page.getByTestId('territory-popup')).toBeVisible()
   await page
     .getByTestId('territory-popup')
     .getByRole('button', { name: 'Close' })
     .click()
-  await page.locator('.game-menu-btn').click()
-  await page.getByRole('button', { name: 'Me', exact: true }).click()
-  await page.locator('.game-menu-list-row').first().click()
+  await openRow()
   await expect(page.locator('.territory-reveal-outline')).toHaveCount(1) // replay
 })
 
