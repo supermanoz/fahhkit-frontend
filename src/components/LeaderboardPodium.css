@@ -97,11 +97,9 @@
 }
 
 .lb-podium-crown {
-  width: 34px;
-  height: 34px;
-  margin-bottom: -6px;
-  color: #f5b82e;
-  filter: none; /* static: no per-frame cost */
+  width: 40px;
+  height: 30px;
+  margin-bottom: -4px;
   flex: none;
 }
 
@@ -120,77 +118,103 @@
   pointer-events: none;
 }
 
-/* Platform: a static, painted-once cylinder (top disc + side + rank badge),
-   metal-coloured per place, with two wing wedges. No animation, no filter. */
+/* Platform: cartoon cylinder - thick ink outline, glossy top disc, banded
+   side, chunky drop shadow, outlined feather wings. Static and painted once
+   (no animation, no filter), metal-coloured per place. */
 .lb-podium-plat {
-  --plat-top: #ffe07a;
-  --plat-mid: #f0a81f;
-  --plat-low: #b86a0c;
-  --plat-wing: #f7c95b;
+  --plat-top: #fff0a8;
+  --plat-mid: #ffc233;
+  --plat-low: #d9820f;
+  --plat-ring: #fff6cf;
+  --plat-wing: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 28'><path d='M38 12 C28 2 12 0 2 4 C8 7 10 9 10 11 C5 11 3 13 1 16 C7 16 10 17 11 19 C7 20 5 22 4 25 C14 25 30 22 38 16 Z' fill='%23ffe27a' stroke='%232b2a24' stroke-width='2.4' stroke-linejoin='round'/><path d='M36 12 C28 5 16 3 8 5 M34 16 C26 19 18 20 11 20' fill='none' stroke='%23fff6cf' stroke-width='2' stroke-linecap='round'/></svg>");
   position: relative;
-  width: 92%;
-  max-width: 124px;
-  height: 40px;
+  width: 94%;
+  max-width: 104px;
+  height: 44px;
   flex: none;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  border-radius: 50% / 38%;
+  box-sizing: border-box;
+  border: 3px solid var(--game-ink);
+  border-radius: 50% / 42%;
   background:
     radial-gradient(
-        ellipse 50% 32% at 50% 24%,
-        var(--plat-top) 0%,
-        var(--plat-mid) 100%
-      )
-      top / 100% 62% no-repeat,
+      ellipse 46% 16% at 50% 16%,
+      rgba(255, 255, 255, 0.85) 0%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    radial-gradient(
+      ellipse 50% 30% at 50% 27%,
+      var(--plat-top) 0%,
+      var(--plat-mid) 100%
+    ),
     linear-gradient(180deg, var(--plat-mid) 0%, var(--plat-low) 100%);
   box-shadow:
-    0 3px 0 rgba(0, 0, 0, 0.28),
-    0 0 14px var(--plat-glow, rgba(255, 177, 40, 0.35));
+    inset 0 0 0 2.5px var(--plat-ring),
+    inset 0 -9px 0 rgba(0, 0, 0, 0.16),
+    0 4px 0 var(--game-ink),
+    0 8px 10px rgba(43, 42, 36, 0.22);
 }
 .lb-podium-plat::before,
 .lb-podium-plat::after {
   content: '';
   position: absolute;
-  bottom: 2px;
-  width: 30%;
-  height: 20px;
-  background: linear-gradient(180deg, #fff 0%, var(--plat-wing) 100%);
-  opacity: 0.95;
+  top: 12px;
+  width: 26px;
+  height: 18px;
+  background: var(--plat-wing) center / contain no-repeat;
+  pointer-events: none;
 }
 .lb-podium-plat::before {
-  left: -14%;
-  clip-path: polygon(100% 20%, 0 0, 18% 52%, 6% 100%, 100% 80%);
+  left: -17px;
 }
 .lb-podium-plat::after {
-  right: -14%;
-  clip-path: polygon(0 20%, 100% 0, 82% 52%, 94% 100%, 0 80%);
+  right: -17px;
+  transform: scaleX(-1);
 }
 .lb-podium-spot.place-2 .lb-podium-plat {
-  --plat-top: #f3f5fb;
-  --plat-mid: #b5bccd;
-  --plat-low: #6c7488;
-  --plat-wing: #dfe3ee;
-  --plat-glow: rgba(150, 120, 255, 0.35);
+  --plat-top: #fafbff;
+  --plat-mid: #c3cadb;
+  --plat-low: #7d869c;
+  --plat-ring: #ffffff;
+  --plat-wing: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 28'><path d='M38 12 C28 2 12 0 2 4 C8 7 10 9 10 11 C5 11 3 13 1 16 C7 16 10 17 11 19 C7 20 5 22 4 25 C14 25 30 22 38 16 Z' fill='%23eef1fa' stroke='%232b2a24' stroke-width='2.4' stroke-linejoin='round'/><path d='M36 12 C28 5 16 3 8 5 M34 16 C26 19 18 20 11 20' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round'/></svg>");
 }
 .lb-podium-spot.place-3 .lb-podium-plat {
-  --plat-top: #ffc79a;
-  --plat-mid: #d9834a;
-  --plat-low: #8c4a22;
-  --plat-wing: #f0a878;
-  --plat-glow: rgba(70, 160, 255, 0.35);
-}
-.lb-podium-plat .lb-podium-place {
-  margin-bottom: 3px;
-  padding: 1px 12px;
-  background: #fff;
-  border: 2px solid var(--game-ink);
-  color: var(--game-ink);
-  font-size: 13px;
+  --plat-top: #ffd2a8;
+  --plat-mid: #e58d52;
+  --plat-low: #9a4f22;
+  --plat-ring: #ffe4cc;
+  --plat-wing: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 28'><path d='M38 12 C28 2 12 0 2 4 C8 7 10 9 10 11 C5 11 3 13 1 16 C7 16 10 17 11 19 C7 20 5 22 4 25 C14 25 30 22 38 16 Z' fill='%23ffb98a' stroke='%232b2a24' stroke-width='2.4' stroke-linejoin='round'/><path d='M36 12 C28 5 16 3 8 5 M34 16 C26 19 18 20 11 20' fill='none' stroke='%23ffe4cc' stroke-width='2' stroke-linecap='round'/></svg>");
 }
 .lb-podium-spot.place-1 .lb-podium-plat {
-  max-width: 140px;
-  height: 44px;
+  max-width: 118px;
+  height: 50px;
+}
+.lb-podium-spot.place-1 .lb-podium-plat::before,
+.lb-podium-spot.place-1 .lb-podium-plat::after {
+  top: 14px;
+  width: 32px;
+  height: 22px;
+}
+.lb-podium-spot.place-1 .lb-podium-plat::before {
+  left: -21px;
+}
+.lb-podium-spot.place-1 .lb-podium-plat::after {
+  right: -21px;
+}
+/* Rank badge: chunky white pill with ink outline and a hard drop shadow. */
+.lb-podium-plat .lb-podium-place {
+  position: relative;
+  margin-bottom: 5px;
+  padding: 0 13px;
+  background: linear-gradient(180deg, #fff 0%, #ffeec2 100%);
+  border: 2.5px solid var(--game-ink);
+  box-shadow: 0 2px 0 var(--game-ink);
+  color: var(--game-ink);
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1.35;
 }
 .lb-podium-spot.has-hero .lb-podium-avatar-wrap {
   margin-top: 8px;

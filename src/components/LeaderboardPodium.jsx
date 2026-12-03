@@ -4,7 +4,6 @@ import { cloneElement, isValidElement } from 'react'
 import { AvatarWithBorder } from '../avatarBorders'
 import MedalMini from '../medals/MedalMini'
 import PodiumHero from './PodiumHero'
-import { IconCrown } from './GameIcons'
 import GameButton from './ui/GameButton'
 import { formatRank } from '../utils/leaderboardPaging'
 import './LeaderboardPodium.css'
@@ -42,6 +41,49 @@ const PODIUM_HERO_HEIGHT = { 1: 124, 2: 104, 3: 104 }
 // they decode one after another and never dance in lockstep.
 const PODIUM_HERO_DELAY_MS = { 1: 0, 2: 450, 3: 900 }
 
+// Solid gold cartoon crown (ink outline, gloss, jewels) for the #1 hero.
+function PodiumCrown() {
+  return (
+    <svg
+      className="lb-podium-crown"
+      viewBox="0 0 48 36"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M5 31 L3 10 L15 19 L24 4 L33 19 L45 10 L43 31 Z"
+        fill="#ffc933"
+        stroke="#2b2a24"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      <path d="M8 24 H40" stroke="#d9820f" strokeWidth="4" />
+      <path
+        d="M10 15 L16 21 M24 9 L21 16"
+        stroke="#fff6cf"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <circle
+        cx="24"
+        cy="26"
+        r="3"
+        fill="#ff5a8a"
+        stroke="#2b2a24"
+        strokeWidth="1.6"
+      />
+      <circle
+        cx="24"
+        cy="4"
+        r="2.6"
+        fill="#fff6cf"
+        stroke="#2b2a24"
+        strokeWidth="1.6"
+      />
+    </svg>
+  )
+}
+
 function PodiumSpot({ entry, place, heroes }) {
   if (!entry) return <div className={`lb-podium-spot place-${place}`} />
   const withHero = heroes && !entry.badge
@@ -58,9 +100,7 @@ function PodiumSpot({ entry, place, heroes }) {
     >
       {withHero && (
         <>
-          {place === 1 && (
-            <IconCrown className="lb-podium-crown" aria-hidden="true" />
-          )}
+          {place === 1 && <PodiumCrown />}
           {hero ? (
             <PodiumHero
               heroName={hero.heroName}
