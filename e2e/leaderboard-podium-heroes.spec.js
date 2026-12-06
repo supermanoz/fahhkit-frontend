@@ -24,34 +24,58 @@ test('podium heroes: laid out, animating, no overflow, paused when hidden', asyn
     )
   await expect.poll(shown, { timeout: 15_000 }).toBe(3)
 
-  // Nothing overflows the podium columns or the viewport horizontally.
-  const geom = await page.evaluate(() => {
-    const vw = document.documentElement.clientWidth
-    const spots = [...document.querySelectorAll('.lb-podium-spot')].map((s) => {
-      const r = s.getBoundingClientRect()
-      const hero = s.querySelector('.lb-podium-hero').getBoundingClientRect()
-      const plat = s.querySelector('.lb-podium-plat').getBoundingClientRect()
-      return {
-        left: r.left,
-        right: r.right,
-        heroBottom: hero.bottom,
-        platTop: plat.top,
-        platBottom: plat.bottom,
-        sprite: s.querySelector('.animated-sprite')?.getBoundingClientRect(),
-      }
+  // No platform anywhere; every spot keeps hero, pill, avatar in that order.
+  await expect(page.locator('.lb-podium-plat')).toHaveCount(0)
+
+  // At phone widths 360-430: nothing clips, the ground shadow (the sprite's
+  // ::before, ~5% below its box) clears the pill, the pill clears the avatar.
+  for (const width of [360, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 })
+    const geom = await page.evaluate(() => {
+      const vw = document.documentElement.clientWidth
+      const spots = [...document.querySelectorAll('.lb-podium-spot')].map(
+        (s) => {
+          const r = s.getBoundingClientRect()
+          const sprite = s
+            .querySelector('.animated-sprite')
+            .getBoundingClientRect()
+          const pill = s
+            .querySelector('.lb-podium-place')
+            .getBoundingClientRect()
+          const avatar = s
+            .querySelector('.lb-podium-avatar-wrap')
+            .getBoundingClientRect()
+          return {
+            left: r.left,
+            right: r.right,
+            spriteLeft: sprite.left,
+            spriteRight: sprite.right,
+            shadowBottom: sprite.bottom + sprite.height * 0.05,
+            pillTop: pill.top,
+            pillBottom: pill.bottom,
+            pillLeft: pill.left,
+            pillRight: pill.right,
+            avatarTop: avatar.top,
+          }
+        }
+      )
+      return { vw, spots, scrollW: document.documentElement.scrollWidth }
     })
-    return { vw, spots, scrollW: document.documentElement.scrollWidth }
-  })
-  expect(geom.scrollW).toBeLessThanOrEqual(geom.vw)
-  for (const s of geom.spots) {
-    expect(s.left).toBeGreaterThanOrEqual(0)
-    expect(s.right).toBeLessThanOrEqual(geom.vw)
-    // Feet stand on the platform: the hero box ends within the platform.
-    expect(s.heroBottom).toBeGreaterThan(s.platTop)
-    expect(s.heroBottom).toBeLessThan(s.platBottom)
-    expect(s.sprite.right).toBeLessThanOrEqual(geom.vw)
-    expect(s.sprite.left).toBeGreaterThanOrEqual(0)
+    expect(geom.scrollW, `${width}: no horizontal scroll`).toBeLessThanOrEqual(
+      geom.vw
+    )
+    for (const s of geom.spots) {
+      expect(s.left).toBeGreaterThanOrEqual(0)
+      expect(s.right).toBeLessThanOrEqual(geom.vw)
+      expect(s.spriteLeft).toBeGreaterThanOrEqual(0)
+      expect(s.spriteRight).toBeLessThanOrEqual(geom.vw)
+      expect(s.pillLeft).toBeGreaterThanOrEqual(s.left)
+      expect(s.pillRight).toBeLessThanOrEqual(s.right)
+      expect(s.pillTop).toBeGreaterThanOrEqual(s.shadowBottom)
+      expect(s.avatarTop).toBeGreaterThanOrEqual(s.pillBottom + 2) // + pill's 2px shadow
+    }
   }
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.screenshot({
     path: `${SHOT_DIR}/${testInfo.project.name}-podium.png`,
   })

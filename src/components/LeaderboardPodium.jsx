@@ -114,9 +114,7 @@ function PodiumSpot({ entry, place, heroes }) {
               style={{ height: PODIUM_HERO_HEIGHT[place] }}
             />
           )}
-          <span className="lb-podium-plat">
-            <span className="lb-podium-place">{PLACE_LABEL[place]}</span>
-          </span>
+          <span className="lb-podium-place">{PLACE_LABEL[place]}</span>
         </>
       )}
       {entry.badge ? (

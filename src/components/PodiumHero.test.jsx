@@ -90,7 +90,13 @@ describe('podium with heroes', () => {
     )
     expect(getAllByTestId('lb-podium-hero')).toHaveLength(2)
     expect(container.querySelectorAll('.lb-podium-crown')).toHaveLength(1)
-    expect(container.querySelectorAll('.lb-podium-plat')).toHaveLength(3)
+    // No platform; each hero spot keeps its 1st/2nd/3rd pill.
+    expect(container.querySelector('.lb-podium-plat')).toBeNull()
+    expect(
+      [...container.querySelectorAll('.lb-podium-place')].map(
+        (n) => n.textContent
+      )
+    ).toEqual(['2nd', '1st', '3rd'])
     expect(container.querySelector('.lb-list').textContent).toContain('R4')
   })
 
