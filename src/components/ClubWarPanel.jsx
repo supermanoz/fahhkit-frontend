@@ -366,30 +366,39 @@ export default function ClubWarPanel({
           <span className="club-perk-icon tone-red">
             <IconSwords />
           </span>
-          The captain sends a squad of 10-50 members. Entry fee comes from the
-          club treasury.
+          Captain sends a squad of 10-50 members (steps of 10). Entry fee
+          500-2,500 coins by squad size, paid from the club treasury.
         </li>
         <li>
           <span className="club-perk-icon tone-stone">
             <IconCheck />
           </span>
-          {CLUB_WAR_PREP_HOURS}h prep: every squad member locks in a hero.
+          {CLUB_WAR_PREP_HOURS}h prep: every squad member locks in a hero. You
+          must run with that hero equipped.
         </li>
         <li>
           <span className="club-perk-icon tone-green">
             <IconRunning />
           </span>
-          {CLUB_WAR_BATTLE_HOURS}h battle: one run each, with your locked hero
-          equipped. Pace + effort points add up for the team.
+          {CLUB_WAR_BATTLE_HOURS}h battle: one run each. Your score is mostly
+          distance, counted up to 10 km (pace only needs to be between 4:00 and
+          12:00 min/km). Cheated runs score 0.
+        </li>
+        <li>
+          <span className="club-perk-icon tone-stone">
+            <IconClock />
+          </span>
+          The club with the higher total score wins. A tie goes to the club that
+          finished first.
         </li>
         <li>
           <span className="club-perk-icon tone-gold club-perk-icon-trophy">
             <ClubTrophyIcon size={26} />
           </span>
-          Winners: system-assigned trophies, and{' '}
+          Winners earn trophies (more for beating a stronger club) and{' '}
           {formatNumber(CLUB_WAR_REWARDS.winXp)} XP +{' '}
-          {formatNumber(CLUB_WAR_REWARDS.winCoins)} Fahhcoin for everyone who
-          ran.
+          {formatNumber(CLUB_WAR_REWARDS.winCoins)} Fahhcoin for each member who
+          ran. A draw changes nothing.
         </li>
       </ul>
     </section>
