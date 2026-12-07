@@ -11,6 +11,7 @@ import {
   setAccessibilityModeEnabled,
 } from '../utils/antiCheatSettings'
 import VehicleDebugOverlay from './VehicleDebugOverlay'
+import { exportRawTraceFile } from '../utils/exportGpx'
 import VehicleAlert from './VehicleAlert'
 import {
   PARTLY_FAST_TITLE,
@@ -54,6 +55,7 @@ export default function TrackRunPanel({ eventId, onSaved }) {
     suspectDismissed,
     dismissSuspect,
     getDebugInfo,
+    getRawTraceExport,
     livePace,
   } = useRunTracker()
   const [saving, setSaving] = useState(false)
@@ -64,7 +66,11 @@ export default function TrackRunPanel({ eventId, onSaved }) {
   )
   const [debugEnabled] = useState(isAntiCheatDebugEnabled)
 
-  const pace = calculatePaceMinPerKm(distance, elapsedSeconds)
+  // Whole-run average: moving time / distance from the run's one metrics curve
+  // (the finished run carries it); wall clock only as a fallback.
+  const pace =
+    pendingRun?.avgPaceMinPerKm ??
+    calculatePaceMinPerKm(distance, elapsedSeconds)
   const tracking = status === 'tracking'
 
   // While tracking: the current (windowed) pace, refreshed with the distance
@@ -358,6 +364,19 @@ export default function TrackRunPanel({ eventId, onSaved }) {
           </>
         )}
       </div>
+
+      {debugEnabled && !tracking && getRawTraceExport() && (
+        <button
+          type="button"
+          className="btn btn-outline btn-block"
+          onClick={() => {
+            const t = getRawTraceExport()
+            if (t) exportRawTraceFile(t.json, t.filename).catch(() => {})
+          }}
+        >
+          Share raw trace
+        </button>
+      )}
 
       {debugEnabled && tracking && (
         <VehicleDebugOverlay
