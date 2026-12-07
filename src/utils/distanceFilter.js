@@ -64,10 +64,16 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   // peak detector missed, e.g. an armband): see secondsSinceStep().
   stepQuietSeconds: 10,
   stepQuietMaxSpeedMs: 0.6,
-  // A fix worse than this (either end of a hop) is credited from the chip's own
-  // speed x dt when the chip gives a valid one: Doppler is good to ~0.3 m/s and
-  // position wobble cannot inflate it.
+  // Fixes worse than this get the lighter smoothing weight. (Chip speed is no
+  // longer credited directly - see estimate().)
   dopplerAboveAccuracyM: 3,
+  // A hop longer than dopplerCapFactor x max(speed, dopplerCapMinSpeedMs) x dt
+  // is cut to that. The floor stops a chip that wrongly reports ~0 from
+  // zeroing a real hop.
+  dopplerCapFactor: 1.5,
+  dopplerCapMinSpeedMs: 1,
+  // Longest the smoothed path can trail the real position (flushTail()).
+  tailLagSeconds: 10,
   // Position smoothing (EMA weight of the newest fix; the lighter weight is
   // used for imprecise fixes) and the minimum spacing between counted vertices
   // of the smoothed path (grows with the fix's accuracy: tiny zigzags and
@@ -78,8 +84,11 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   vertexAccuracyFactor: 0.8,
   // Fixes in a row at ~0 speed that end MOVING.
   stopConfirmFixes: 3,
-  // Longer than this between fixes = signal gap: the straight line is used.
+  // Longer than this between fixes = signal gap: the straight line is NOT
+  // credited beyond gapCreditSpeedMs x dt (0 when stationary), and the filter
+  // restarts from the new fix.
   gapSeconds: GAP_SECONDS,
+  gapCreditSpeedMs: 1.5,
   // Fixes remembered since the anchor (movement-start credit / direction).
   bufferMax: 8,
   // Calibration histogram upper bounds (m); the last bucket is "above".
@@ -112,6 +121,7 @@ export function createDistanceFilter(overrides = {}) {
   let lastFix = null
   let smoothed = null
   let vertex = null
+  let vertexTs = 0 // timestamp the vertex was last set
   let buffer = [] // {fix, est}
   let lowSpeedStreak = 0
   let recent = [] // last fixes while moving (no-speed stop detection)
@@ -152,28 +162,42 @@ export function createDistanceFilter(overrides = {}) {
           lng: smoothed.lng + alpha * (fix.lng - smoothed.lng),
         }
       : { lat: fix.lat, lng: fix.lng }
-    if (!vertex) vertex = smoothed
+    if (!vertex) {
+      vertex = smoothed
+      vertexTs = fix.timestamp
+    }
   }
 
-  // Credited length of the hop lastFix -> fix.
+  function setVertex(ts) {
+    vertex = smoothed
+    vertexTs = ts
+  }
+
+  // Credited length of the hop lastFix -> fix. POSITION-FIRST: always the chord
+  // between lightly smoothed positions, decimated to a minimum vertex spacing
+  // (tiny zigzags and wobble smaller than the uncertainty add nothing). The
+  // chip's own (Doppler) speed is only a CAP, never the credited value: a hop
+  // longer than dopplerCapFactor x speed x (time since the vertex) is cut down
+  // to that. Speed readings are biased/lagged/smoothed on real phones, so
+  // crediting speed x dt directly skewed distance and pace. Every increment is
+  // also capped at maxSpeed x dt.
   function estimate(prev, fix, dt, speed) {
-    const cap = cfg.maxSpeedMs * dt
-    const chord = haversineDistance(prev, fix)
-    if (dt > cfg.gapSeconds) {
-      vertex = smoothed
-      return Math.min(chord, cap)
-    }
     const accuracy = Math.max(prev.accuracy ?? 0, fix.accuracy ?? 0)
-    if (speed != null && accuracy > cfg.dopplerAboveAccuracyM) {
-      vertex = smoothed
-      return Math.min(speed * dt, cap)
-    }
-    // Position-based: chord between smoothed vertices, decimated.
     const hop = haversineDistance(vertex, smoothed)
     const minHop = Math.max(cfg.vertexMinM, cfg.vertexAccuracyFactor * accuracy)
     if (hop < minHop) return 0
-    vertex = smoothed
-    return Math.min(hop, cap)
+    const sinceVertex = Math.max(dt, (fix.timestamp - vertexTs) / 1000)
+    let credited = Math.min(hop, cfg.maxSpeedMs * sinceVertex)
+    if (speed != null) {
+      credited = Math.min(
+        credited,
+        cfg.dopplerCapFactor *
+          Math.max(speed, cfg.dopplerCapMinSpeedMs) *
+          sinceVertex
+      )
+    }
+    setVertex(fix.timestamp)
+    return credited
   }
 
   function radiusFor(fix) {
@@ -216,6 +240,24 @@ export function createDistanceFilter(overrides = {}) {
     const dt = (fix.timestamp - lastFix.timestamp) / 1000
     if (dt <= 0) return { meters: 0, dropped: true, state }
     stats.rawMeters += haversineDistance(lastFix, fix)
+    if (dt > cfg.gapSeconds) {
+      // Signal / background gap: the straight line across it is not walked
+      // distance. Credit at most gapCreditSpeedMs x dt (and only if we were
+      // MOVING), then restart anchor, smoothing and vertex at this fix.
+      const meters =
+        state === FilterState.MOVING
+          ? Math.min(haversineDistance(lastFix, fix), cfg.gapCreditSpeedMs * dt)
+          : 0
+      lastFix = fix
+      smoothed = { lat: fix.lat, lng: fix.lng }
+      setVertex(fix.timestamp)
+      anchor = { lat: fix.lat, lng: fix.lng }
+      buffer = []
+      recent = [fix]
+      lowSpeedStreak = 0
+      stats.countedMeters += meters
+      return { meters, dropped: false, state }
+    }
     smooth(fix)
     const est = estimate(lastFix, fix, dt, speed)
     lastFix = fix
@@ -238,8 +280,7 @@ export function createDistanceFilter(overrides = {}) {
             buffer
               .slice(-cfg.movingConfirmFixes)
               .every((b) => b.speed != null && b.speed >= cfg.movingSpeedMs)) ||
-          (!chipSaysStill && sustained()) ||
-          dt > cfg.gapSeconds
+          (!chipSaysStill && sustained())
       }
       if (!confirmed) {
         stats.driftDrops += 1
@@ -288,9 +329,32 @@ export function createDistanceFilter(overrides = {}) {
       anchor = { lat: fix.lat, lng: fix.lng }
       buffer = []
       lowSpeedStreak = 0
-      vertex = smoothed
+      setVertex(fix.timestamp)
     }
     return { meters: est, dropped: false, state }
+  }
+
+  // The smoothed path trails the real position by a few hops, so the last
+  // stretch of a moving run is not credited yet. Called once when the run
+  // ends: credits that tail (minus half the last fix's uncertainty), capped at
+  // maxSpeed x time. 0 unless MOVING.
+  function flushTail() {
+    if (state !== FilterState.MOVING || !lastFix || !vertex) return 0
+    const tail = haversineDistance(vertex, lastFix)
+    // The smoother's lag is ~3 hops (<= tailLagSeconds), so that is all the
+    // tail can be worth at the speed ceiling.
+    const seconds = Math.max(
+      cfg.tailLagSeconds,
+      (lastFix.timestamp - vertexTs) / 1000
+    )
+    const meters = Math.max(
+      0,
+      Math.min(tail - 0.5 * (lastFix.accuracy ?? 0), cfg.maxSpeedMs * seconds)
+    )
+    vertex = { lat: lastFix.lat, lng: lastFix.lng }
+    vertexTs = lastFix.timestamp
+    stats.countedMeters += meters
+    return meters
   }
 
   // After a pause/resume (or any deliberate break): start fresh from here.
@@ -299,7 +363,7 @@ export function createDistanceFilter(overrides = {}) {
     anchor = { lat: fix.lat, lng: fix.lng }
     lastFix = fix
     smoothed = { lat: fix.lat, lng: fix.lng }
-    vertex = smoothed
+    setVertex(fix.timestamp)
     buffer = []
     recent = []
     lowSpeedStreak = 0
@@ -308,6 +372,7 @@ export function createDistanceFilter(overrides = {}) {
   return {
     process,
     rebase,
+    flushTail,
     noteRejectedFix,
     getState: () => state,
     // Calibration numbers (dev/debug only): raw path length of the fixes
