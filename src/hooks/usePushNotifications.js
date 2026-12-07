@@ -22,7 +22,7 @@ import { foregroundToastText, resolvePendingTap } from '../utils/pushRouting'
 //   (game loaded, no run in progress) and only once automatically; after that
 //   it comes from the Settings toggles.
 // - onRoute(route): see pushRouting.routeForPush.
-// - onForeground(text): a push arrived while the app is open - show the
+// - onForeground(text, notification): text may be null (data-only push). A push arrived while the app is open - show the
 //   in-app toast instead of an OS banner.
 export function usePushNotifications({
   userId,
@@ -48,8 +48,10 @@ export function usePushNotifications({
     addPushListeners({
       onToken: (token) => syncPushToken(token),
       onForeground: (notification) => {
-        const text = foregroundToastText(notification)
-        if (text) onForegroundRef.current?.(text)
+        onForegroundRef.current?.(
+          foregroundToastText(notification),
+          notification
+        )
       },
       onTap: (data) => setPendingTap(data),
     })

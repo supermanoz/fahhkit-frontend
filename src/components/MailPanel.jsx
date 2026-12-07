@@ -96,8 +96,14 @@ function useKeepScrollOnPrepend(containerRef, ids) {
 // player sees) are separate lists server-side, so they're separate tabs
 // here too. Tapping a row opens it (and marks it read); claimable mail (club
 // invites, gifted items) gets its action buttons in the opened view.
-export default function MailPanel({ mailbox, onClaimed, resolveStoreItem }) {
-  const [view, setView] = useState('inbox')
+export default function MailPanel({
+  mailbox,
+  onClaimed,
+  resolveStoreItem,
+  initialView = 'inbox',
+  onViewChange,
+}) {
+  const [view, setView] = useState(initialView)
   const [openId, setOpenId] = useState(null)
   // Pending confirm popup - { kind: 'single', item } or
   // { kind: 'bulk', count }, null when no popup is showing.
@@ -227,6 +233,11 @@ export default function MailPanel({ mailbox, onClaimed, resolveStoreItem }) {
     view === 'inbox' ? mail.find((m) => m.id === openId) : null
   const openNewsItem =
     view === 'news' ? broadcasts.find((b) => b.id === openId) : null
+
+  // Lets the menu know which tab is showing (opening News marks it seen).
+  useEffect(() => {
+    onViewChange?.(view)
+  }, [view, onViewChange])
 
   function switchView(next) {
     setView(next)

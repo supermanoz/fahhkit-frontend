@@ -254,6 +254,8 @@ import EmoteShowcase from '../components/EmoteShowcase'
 import MyMedalShelf from '../medals/MyMedalShelf'
 import ChallengePrompt from '../components/ChallengePrompt'
 import BroadcastPrompt from '../components/BroadcastPrompt'
+import { useNewsPopup } from '../hooks/useNewsPopup'
+import { isBroadcastPush } from '../utils/newsPopupState'
 import GameTour from '../components/GameTour'
 import { useGameTour } from '../hooks/useGameTour'
 import { tourWaitReason } from '../utils/tour'
@@ -984,6 +986,8 @@ function GamePageInner() {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [tracker.status, menuOpen])
   const [menuTab, setMenuTab] = useState('me')
+  const [mailView, setMailView] = useState('inbox')
+  const [mailStartView, setMailStartView] = useState('inbox')
   // Me tab sub-sections (same idea as the Shop's shopSection).
   const [meSection, setMeSection] = useState('profile')
   // Run Conquest terms/privacy overlay opened from Settings ('terms'|'privacy').
@@ -2288,6 +2292,7 @@ function GamePageInner() {
   // FCM push: token registration + permission ask (never mid-run), and tap
   // routing - a cold-start tap is held until login + game load are done.
   // Foreground pushes use the in-app toast instead of an OS banner.
+  const newsCheckRef = useRef(null)
   const push = usePushNotifications({
     userId: isAuthed ? user?.id : null,
     gameReady,
@@ -2299,12 +2304,21 @@ function GamePageInner() {
           route.tab,
           route.tab === 'race' ? PVP_SOURCES.PUSH_TAP : undefined
         )
-      } else if (route.map) {
+      } else if (route.map || route.news) {
         setMenuOpen(false)
         setRadialOpen(false)
+        // Tapped news push: show the news popup on the HUD.
+        if (route.news) newsCheckRef.current?.()
       }
     },
-    onForeground: (text) => toast.push(text, { type: 'info', duration: 6000 }),
+    onForeground: (text, notification) => {
+      // Broadcast push while the app is open: the popup replaces the toast.
+      if (isBroadcastPush(notification?.data)) {
+        newsCheckRef.current?.()
+        return
+      }
+      if (text) toast.push(text, { type: 'info', duration: 6000 })
+    },
   })
   // Plays the globe rotate-and-dive reveal (GameIntroGlobe) once gameReady
   // flips true, right before the loading overlay lifts - see the overlay's
@@ -5468,6 +5482,32 @@ function GamePageInner() {
   }, [welcomeOpen])
   // The claim popup shows the balance too: re-read it as it opens.
   const dailyRewardOpen = dailyReward.state.open
+  // Admin news popup on the HUD. Waits (queued) for runs, every other popup,
+  // open menus/sheets and the walkthrough; important notices keep their own
+  // popup and go first.
+  const newsPopup = useNewsPopup({
+    userId: isAuthed ? user?.id : null,
+    blocked:
+      popupBase ||
+      tourWait !== null ||
+      tour.active ||
+      tour.pending ||
+      dailyReward.state.open,
+  })
+  newsCheckRef.current = newsPopup.check
+  // Opening the Mailbox News tab marks everything in it as seen.
+  const markNewsSeen = newsPopup.markSeen
+  useEffect(() => {
+    if (!menuOpen || menuTab !== 'mail') {
+      setMailStartView('inbox')
+      setMailView('inbox')
+    }
+  }, [menuOpen, menuTab])
+  useEffect(() => {
+    if (menuOpen && menuTab === 'mail' && mailView === 'news') {
+      markNewsSeen(mailbox.broadcasts.map((b) => b.id))
+    }
+  }, [menuOpen, menuTab, mailView, mailbox.broadcasts, markNewsSeen])
   useEffect(() => {
     if (dailyRewardOpen) refreshFahhcoin()
   }, [dailyRewardOpen])
@@ -6121,6 +6161,19 @@ function GamePageInner() {
           <BroadcastPrompt
             notices={announcementNotices.queue}
             onDismiss={announcementNotices.dismiss}
+          />
+        )}
+        {newsPopup.current && announcementNotices.queue.length === 0 && (
+          <BroadcastPrompt
+            key={newsPopup.current.id}
+            notices={[newsPopup.current]}
+            onDismiss={newsPopup.dismiss}
+            onOpenMailbox={() => {
+              newsPopup.dismiss()
+              setMailStartView('news')
+              setMailView('news')
+              openMenu('mail')
+            }}
           />
         )}
       </AnimatePresence>
@@ -7656,6 +7709,8 @@ function GamePageInner() {
               <div className="game-menu-panel">
                 <MailPanel
                   mailbox={mailbox}
+                  initialView={mailStartView}
+                  onViewChange={setMailView}
                   canDeleteNews={isAdmin(user)}
                   onClaimed={handleMailClaimed}
                   // Names a gifted item from the catalog when it is already
