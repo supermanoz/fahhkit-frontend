@@ -489,3 +489,81 @@ export function openLoopHint(subLoop, rules = active) {
 export function minAreaHint(rules = active) {
   return `Territory needs at least ${formatArea(rules.minEnclosedAreaSqMeters)} inside the loop.`
 }
+
+// --- pre-submit check -------------------------------------------------------
+
+export const PreSubmitIssue = Object.freeze({
+  NOT_CLOSED: 'NOT_CLOSED',
+  TOO_SMALL: 'TOO_SMALL',
+  TOO_FEW_POINTS: 'TOO_FEW_POINTS',
+})
+
+// Run on End/Finish of a territory run, BEFORE it is submitted. Returns null
+// when the track would capture territory OR when we are not sure (cheat flag,
+// unusable geometry, no usable fixes): the backend decides those. Otherwise
+// `{ issue, ...numbers }` for the warning popup:
+//   NOT_CLOSED     { gapMeters }        never came back within the closure distance
+//   TOO_SMALL      { areaSqMeters }     a loop closes but encloses too little
+//   TOO_FEW_POINTS { points, minPoints }
+// Uses the same filters, sub-range rule and thresholds as the server.
+export function checkLoopBeforeSubmit(points, options = {}) {
+  const rules = options.rules ?? active
+  if (!Array.isArray(points) || points.length < 2) return null
+  const kept = filterTeleportingPoints(filterAccuracy(points, rules), rules)
+  // GPS gaps / bad fixes that leave nothing to judge: not our call.
+  if (kept.length < 2) return null
+  const result = diagnoseLoop(points, { ...options, rules })
+  switch (result.outcome) {
+    case 'CLOSED':
+      return null
+    case LoopRejection.NOT_ENOUGH_POINTS:
+      return {
+        issue: PreSubmitIssue.TOO_FEW_POINTS,
+        points: kept.length,
+        minPoints: rules.minPoints,
+      }
+    case LoopRejection.AREA_TOO_SMALL:
+      return result.areaSqMeters != null
+        ? { issue: PreSubmitIssue.TOO_SMALL, areaSqMeters: result.areaSqMeters }
+        : null
+    case LoopRejection.LOOP_NOT_CLOSED: {
+      if (result.subLoop == null) {
+        return {
+          issue: PreSubmitIssue.NOT_CLOSED,
+          gapMeters: haversineMeters(kept[0], kept[kept.length - 1]),
+        }
+      }
+      return result.subLoop.areaSqMeters != null
+        ? {
+            issue: PreSubmitIssue.TOO_SMALL,
+            areaSqMeters: result.subLoop.areaSqMeters,
+          }
+        : null
+    }
+    default:
+      return null // CHEAT_DETECTED, INVALID_GEOMETRY_AFTER_REPAIR: server decides
+  }
+}
+
+// Popup copy for a checkLoopBeforeSubmit result (thresholds come from the live
+// rules, never hardcoded).
+export function preSubmitCopy(check, rules = active) {
+  const limit = Math.round(rules.closureThresholdMeters)
+  const area = (v) => `${Math.round(v).toLocaleString('en-US')} m²`
+  if (check.issue === PreSubmitIssue.NOT_CLOSED) {
+    return {
+      title: 'Loop not closed',
+      why: `You ended ${Math.round(check.gapMeters)} m from the start. Get within ${limit} m.`,
+    }
+  }
+  if (check.issue === PreSubmitIssue.TOO_FEW_POINTS) {
+    return {
+      title: 'Loop too small',
+      why: `Only ${check.points} GPS points were recorded. You need at least ${check.minPoints}.`,
+    }
+  }
+  return {
+    title: 'Loop too small',
+    why: `Your loop covers ${area(check.areaSqMeters)}. You need at least ${area(rules.minEnclosedAreaSqMeters)}.`,
+  }
+}

@@ -182,6 +182,8 @@ import {
   toDisplayParcel,
 } from '../utils/territoryGame'
 import {
+  checkLoopBeforeSubmit,
+  preSubmitCopy,
   diagnoseLoop,
   openLoopHint,
   getTerritoryRules,
@@ -1317,18 +1319,14 @@ function GamePageInner() {
   // Server-equivalent "loop not closed" check (territoryRules.js). It can scan
   // the whole trace for a sub-loop, so it only runs on End and while the
   // popup is open - never on every GPS render.
-  const liveLoopOpen = useMemo(
-    () => (confirmAction === 'loop' ? isLoopOpen(tracker.path) : false),
-    [confirmAction, tracker.path]
-  )
-  // Why it's open (never came back vs. closed-but-too-small), for the popup copy.
-  const liveSubLoop = useMemo(
+  const liveLoopCheck = useMemo(
     () =>
       confirmAction === 'loop'
-        ? (diagnoseLoop(tracker.path).subLoop ?? null)
+        ? checkLoopBeforeSubmit(tracker.path, { rules: getTerritoryRules() })
         : null,
     [confirmAction, tracker.path]
   )
+  const liveLoopOpen = liveLoopCheck != null
   const endClickedRef = useRef(false)
   // End: a Conquer run whose loop isn't closed gets the "Loop not closed yet"
   // popup INSTEAD of "End this run?" (one popup, never two).
@@ -1337,7 +1335,7 @@ function GamePageInner() {
     setConfirmAction(
       tracker.status === 'tracking' &&
         liveRunIsConquer &&
-        isLoopOpen(tracker.path)
+        checkLoopBeforeSubmit(tracker.path, { rules: getTerritoryRules() })
         ? 'loop'
         : 'end'
     )
@@ -6773,7 +6771,11 @@ function GamePageInner() {
         open={confirmAction === 'loop'}
         onClose={() => setConfirmAction(null)}
         tone="warning"
-        title="Loop not closed yet"
+        title={
+          liveLoopCheck
+            ? preSubmitCopy(liveLoopCheck, territoryRules).title
+            : 'Loop not closed'
+        }
         overlayClassName="game-end-run-overlay"
       >
         <p className="game-end-run-summary" data-testid="loop-warning-stats">
@@ -6783,9 +6785,9 @@ function GamePageInner() {
           {formatDuration(tracker.elapsedSeconds)}
         </p>
         <p className="game-end-run-summary">
-          Close your loop to capture territory.{' '}
-          {openLoopHint(liveSubLoop, territoryRules)} If you end now, no
-          territory will be claimed.
+          {liveLoopCheck && preSubmitCopy(liveLoopCheck, territoryRules).why} If
+          you end now, the run still counts for distance and XP, but no
+          territory will be captured.
         </p>
         <GameActions>
           <GameButton onClick={() => setConfirmAction(null)}>
