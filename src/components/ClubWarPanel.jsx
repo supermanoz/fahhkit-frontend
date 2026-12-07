@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import StreakBadge from './StreakBadge'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   IconCheck,
   IconClock,
@@ -39,6 +39,7 @@ import { playerNameOf } from '../utils/playerName'
 import { formatNumber } from '../utils/format'
 import { visibleInterval } from '../utils/visibleInterval'
 import GameButton from './ui/GameButton'
+import { GameActions, GameModal } from '../game/ui/GameModal'
 
 // While queued or at war, re-check this often - matching and the phase
 // changes happen server-side on a schedule, with no push event for them.
@@ -128,6 +129,10 @@ export default function ClubWarPanel({
   const [busy, setBusy] = useState(null)
   const [actionError, setActionError] = useState(null)
   const [now, setNow] = useState(() => Date.now())
+  // Confirm popup before the one-shot war run starts. The ref blocks a
+  // double tap from starting twice before the popup has finished closing.
+  const [confirmStart, setConfirmStart] = useState(false)
+  const startingRef = useRef(false)
   // Set when the server rejects a queue attempt as a duplicate (see
   // ALREADY_AT_WAR_MESSAGE below) but a refresh still can't find that war
   // or queue entry to show instead - a stuck/orphaned state the leader
@@ -229,6 +234,18 @@ export default function ClubWarPanel({
     } finally {
       setBusy(null)
     }
+  }
+
+  // Same checks for opening the popup and for confirming it, so a window
+  // that closes (or a hero swap) while the popup is open still errors out.
+  function warRunBlocker(war, lockedHeroEquipped) {
+    if (war.status !== 'BATTLE' || Date.now() >= Date.parse(war.battleEndsAt)) {
+      return 'The battle window has ended.'
+    }
+    if (!lockedHeroEquipped) {
+      return 'Equip your locked-in hero before starting your war run.'
+    }
+    return null
   }
 
   function toggleMember(memberId) {
@@ -722,12 +739,15 @@ export default function ClubWarPanel({
                     size="lg"
                     fullWidth
                     disabled={racing}
-                    onClick={() =>
-                      onStartWarRun(war, {
-                        ourName: ours.name,
-                        theirName: theirs.name,
-                      })
-                    }
+                    onClick={() => {
+                      const blocked = warRunBlocker(war, lockedHeroEquipped)
+                      if (blocked) {
+                        setActionError(blocked)
+                        return
+                      }
+                      setActionError(null)
+                      setConfirmStart(true)
+                    }}
                   >
                     {racing ? 'Finish your current run first' : 'Start War Run'}
                   </GameButton>
@@ -739,6 +759,54 @@ export default function ClubWarPanel({
                 {actionError}
               </p>
             )}
+            <GameModal
+              open={confirmStart}
+              onClose={() => setConfirmStart(false)}
+              tone="info"
+              title="Ready to start your war run?"
+              overlayClassName="club-war-confirm-overlay"
+            >
+              <p>
+                You only get one run in this war, and the hero you locked in
+                must be equipped. Once it starts, it can&apos;t be redone. Make
+                sure you&apos;re ready and in a good spot to run.
+              </p>
+              <GameActions stacked>
+                <GameButton
+                  size="lg"
+                  fullWidth
+                  onClick={() => {
+                    if (startingRef.current) return
+                    startingRef.current = true
+                    setConfirmStart(false)
+                    const blocked = warRunBlocker(war, lockedHeroEquipped)
+                    if (blocked) {
+                      setActionError(blocked)
+                    } else {
+                      onStartWarRun(war, {
+                        ourName: ours.name,
+                        theirName: theirs.name,
+                      })
+                    }
+                    // Released after the close animation; the start itself
+                    // swaps this panel for the live run view.
+                    setTimeout(() => {
+                      startingRef.current = false
+                    }, 600)
+                  }}
+                >
+                  Start run
+                </GameButton>
+                <GameButton
+                  variant="neutral"
+                  size="lg"
+                  fullWidth
+                  onClick={() => setConfirmStart(false)}
+                >
+                  Not yet
+                </GameButton>
+              </GameActions>
+            </GameModal>
           </section>
         )}
 

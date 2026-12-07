@@ -1957,3 +1957,17 @@
   object-position: top center;
   background: var(--row);
 }
+
+/* "Ready to start your war run?" confirm - clear of the status bar / home
+   indicator on notched iOS and Android, dark text on the light card. */
+.club-war-confirm-overlay {
+  padding: max(20px, var(--overlay-top, 0px)) 18px
+    max(20px, var(--overlay-bottom, 0px));
+}
+.club-war-confirm-overlay .gm-panel-inner p {
+  color: var(--text-body-dark);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 0 0 14px;
+}
