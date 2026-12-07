@@ -88,7 +88,9 @@
 }
 .lb-podium-spot.place-2.has-hero,
 .lb-podium-spot.place-3.has-hero {
-  padding-top: 28px; /* 2nd/3rd stand lower than the winner */
+  /* 2nd/3rd stand clearly below the winner: their feet land ~22px under
+     1st's (1st = crown 26px + 124px hero; these = 104px hero). */
+  padding-top: 68px;
 }
 /* No gold edge box around #1 in the hero podium. */
 .lb-podium-spot.place-1.has-hero {
