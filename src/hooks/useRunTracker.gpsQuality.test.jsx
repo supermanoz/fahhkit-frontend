@@ -129,8 +129,14 @@ describe('GPS wobble stays out of the trace', () => {
     // 15 m fixes: the first 3 (9 s) are held while waiting for a good first fix
     // (accuracy <= 10 m or 8 s); the rest are recorded.
     expect(result.current.path.length).toBe(9)
-    // (the smoothed path trails the walker; the tail is credited at stop)
-    expect(result.current.distance).toBeGreaterThan(10)
+    // The smoothed path trails the walker; the tail is credited at stop. What
+    // was walked from the first recorded point is 8 hops x 4.2 m = 33.6 m.
+    let finished
+    act(() => {
+      finished = result.current.stop()
+    })
+    expect(finished.distance).toBeGreaterThan(30)
+    expect(finished.distance).toBeLessThan(37)
   })
 })
 

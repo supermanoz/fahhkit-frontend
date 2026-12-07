@@ -101,9 +101,14 @@ describe('stationary anchor', () => {
     for (let i = 21; i <= 40; i += 1)
       total += f.process(fix(80 + (i % 2 ? 6 : -5), i * 3, 12, 0)).meters
     expect(f.getState()).toBe(FilterState.STATIONARY)
-    // Position-first: the smoothed path still catches up on the last few
-    // metres really walked before the stop (a lag of ~3 hops), then nothing.
+    // Position-first: the smoothed path trails the walker by ~3 hops, so the
+    // last metres really walked are credited just after the stop - never more
+    // than were walked (80 m), and nothing once settled.
     expect(total).toBeLessThan(15)
+    let settled = 0
+    for (let i = 41; i <= 60; i += 1)
+      settled += f.process(fix(80 + (i % 2 ? 6 : -5), i * 3, 12, 0)).meters
+    expect(settled).toBe(0)
   })
 })
 

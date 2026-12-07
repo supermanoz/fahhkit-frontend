@@ -114,6 +114,8 @@ const angleDiff = (a, b) => {
   return d > 180 ? 360 - d : d
 }
 
+const tailNoiseFactor = 0.6
+
 export function createDistanceFilter(overrides = {}) {
   const cfg = { ...DISTANCE_FILTER_CONFIG, ...overrides }
   let state = FilterState.STATIONARY
@@ -340,17 +342,19 @@ export function createDistanceFilter(overrides = {}) {
   // maxSpeed x time. 0 unless MOVING.
   function flushTail() {
     if (state !== FilterState.MOVING || !lastFix || !vertex) return 0
-    const tail = haversineDistance(vertex, lastFix)
+    // lastFix is a raw (noisy) fix: remove the noise's share of the chord in
+    // quadrature (a chord of true length L between noisy ends reads ~sqrt(L^2 +
+    // noise^2)), so small tails vanish but a real tail keeps almost all of it.
+    const noise = tailNoiseFactor * (lastFix.accuracy ?? 0)
+    const chord = haversineDistance(vertex, lastFix)
+    const tail = Math.sqrt(Math.max(0, chord * chord - noise * noise))
     // The smoother's lag is ~3 hops (<= tailLagSeconds), so that is all the
     // tail can be worth at the speed ceiling.
     const seconds = Math.max(
       cfg.tailLagSeconds,
       (lastFix.timestamp - vertexTs) / 1000
     )
-    const meters = Math.max(
-      0,
-      Math.min(tail - 0.5 * (lastFix.accuracy ?? 0), cfg.maxSpeedMs * seconds)
-    )
+    const meters = Math.max(0, Math.min(tail, cfg.maxSpeedMs * seconds))
     vertex = { lat: lastFix.lat, lng: lastFix.lng }
     vertexTs = lastFix.timestamp
     stats.countedMeters += meters

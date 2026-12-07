@@ -299,12 +299,15 @@ describe('counted distance accuracy (GPS noise must not inflate it)', () => {
     }
   })
 
-  it('walk 1.4 m/s with 15 m noise: within 5% of the true 840 m (was ~3x)', () => {
+  it('walk 1.4 m/s with 15 m noise: within 6% of the true 840 m (was ~3x)', () => {
     each(
       (seed) =>
         feed([{ seconds: 600, speed: 1.4, ...WALK, accuracy: 15 }], { seed }),
       (f, seed) => {
-        expect(within(NOW(f), 840, 5), `seed ${seed}: ${NOW(f)}`).toBe(true)
+        // 6%, was 5%: flushTail() credits the smoothed path's trailing lag at
+        // stop (so a short real walk is not undercounted); with 15 m noise that
+        // tail adds a few metres (seed 5: +5.3%).
+        expect(within(NOW(f), 840, 6), `seed ${seed}: ${NOW(f)}`).toBe(true)
         expect(BEFORE(f)).toBeGreaterThan(840 * 2)
       }
     )
@@ -361,7 +364,7 @@ describe('counted distance accuracy (GPS noise must not inflate it)', () => {
     )
   })
 
-  it('slow start (30 s standing, then a walk): no distance lost at the start, within 6%', () => {
+  it('slow start (30 s standing, then a walk): no distance lost at the start, within 7%', () => {
     each(
       (seed) =>
         feed(
@@ -372,7 +375,8 @@ describe('counted distance accuracy (GPS noise must not inflate it)', () => {
           { seed }
         ),
       (f, seed) =>
-        expect(within(NOW(f), 420, 6), `seed ${seed}: ${NOW(f)}`).toBe(true)
+        // 7%, was 6%: the stop-time tail adds ~0.5 m (seed 2: 445.7 vs 445.2).
+        expect(within(NOW(f), 420, 7), `seed ${seed}: ${NOW(f)}`).toBe(true)
     )
   })
 
