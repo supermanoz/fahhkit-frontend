@@ -1957,3 +1957,61 @@
   object-position: top center;
   background: var(--row);
 }
+
+.club-medals {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 3px;
+}
+.club-medals-more {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+  opacity: 0.7;
+}
+
+/* Shared Routes: who set the route (avatar -> their profile) + "by Name". */
+.club-shared-route-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.club-shared-route-item > .club-shared-route-row {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+}
+.club-shared-route-owner {
+  all: unset;
+  flex: none;
+  display: inline-flex;
+  cursor: pointer;
+  border-radius: 50%;
+}
+.club-shared-route-owner:focus-visible {
+  outline: 3px solid var(--pause-500);
+  outline-offset: 2px;
+}
+.club-shared-route-by {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-shadow: none;
+  -webkit-text-stroke-width: 0;
+}
+
+/* "Ready to start your war run?" confirm - clear of the status bar / home
+   indicator on notched iOS and Android, dark text on the light card. */
+.club-war-confirm-overlay {
+  padding: max(20px, var(--overlay-top, 0px)) 18px
+    max(20px, var(--overlay-bottom, 0px));
+}
+.club-war-confirm-overlay .gm-panel-inner p {
+  color: var(--text-body-dark);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 0 0 14px;
+}

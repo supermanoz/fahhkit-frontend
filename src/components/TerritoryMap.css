@@ -591,7 +591,26 @@
 
 /* "Show on map" focus overlay (TerritoryFocusLayer): pulse ~3 s, then steady. */
 .territory-poly-focus {
-  animation: territory-highlight-pulse 1s ease-in-out infinite;
+  /* The steady outline fades in AFTER the neon reveal has traced it (the
+     reveal runs ~1.7 s); showing it at full strength on the tap made the
+     outline pop in on top of the trace. The fade is on this (first) class
+     only, so it does not replay when the pulse ends. */
+  animation:
+    territory-highlight-pulse 1s ease-in-out infinite,
+    territory-focus-in 0.6s ease-out 0.9s backwards;
+}
+@keyframes territory-focus-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .territory-poly-focus {
+    animation: territory-highlight-pulse 1s ease-in-out infinite;
+  }
 }
 .territory-focus-label.leaflet-tooltip {
   background: rgba(255, 255, 255, 0.95);
@@ -954,4 +973,23 @@
 .territory-map-shield svg {
   display: block;
   margin: 4px;
+}
+
+/* Territory view: refit button (bottom-right, above the safe area). */
+.territory-recenter-btn {
+  position: absolute;
+  right: 12px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  z-index: 700;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  background: rgba(10, 14, 40, 0.82);
+  color: #fff;
+  cursor: pointer;
+  pointer-events: auto;
 }

@@ -3,7 +3,7 @@ import { test, expect, seedSession } from './fixtures/base.js'
 import { VETERAN } from './mocks/personas.js'
 import { ok } from './fixtures/mockApi.js'
 
-// "Loop not closed yet": ending a CONQUER run whose path hasn't come back near
+// "Loop not closed": ending a CONQUER run whose path hasn't come back near
 // its start shows a warning INSTEAD of "End this run?". Training/PvP/War and a
 // closed loop keep the normal confirm. GPS is mocked: the run is restored from
 // a seeded active run and further fixes are pushed through window.__gps(lat,lng).
@@ -92,7 +92,7 @@ async function openGame(page, shape, extra) {
 }
 
 const warning = (page) =>
-  page.getByRole('dialog').filter({ hasText: 'Loop not closed yet' })
+  page.getByRole('dialog').filter({ hasText: 'Loop not closed' })
 const normalConfirm = (page) => page.getByText('End this run?')
 const km = async (page) => {
   const t = await page.getByTestId('loop-warning-stats').innerText()

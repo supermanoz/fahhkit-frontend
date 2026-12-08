@@ -290,10 +290,10 @@
   }
 }
 
-/* Backdrop: a soft scrim behind the card; tapping it closes the popup. */
-.game-popup-layer:has(> .tp-card) {
+/* No backdrop: the map stays interactive around the card and only the X
+   closes it. The layer ignores pointer events, the card takes them back. */
+.game-territory-popup.tp-card {
   pointer-events: auto;
-  background: rgba(10, 14, 36, 0.35);
 }
 /* iOS: no bottom edge clipping under the home indicator. */
 @media (max-width: 640px) {

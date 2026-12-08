@@ -111,8 +111,7 @@
         "emote6",
         "emote7",
         "emote8",
-        "emote9",
-        "emote10"
+        "emote9"
       ],
       "idleAliasKey": "emote1",
       "hiddenFromShop": ["emote6"]

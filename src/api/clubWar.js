@@ -47,6 +47,12 @@ export function getClubWarQueueStatus() {
   return getJson('/v1/club-war/queue/status')
 }
 
+// The players locked in when the leader queued (visible to every club member):
+// [{ userId, ... }]. NOTE: endpoint path is assumed, confirm with the backend.
+export function getClubWarQueuePlayers() {
+  return getJson('/v1/club-war/queue/players')
+}
+
 // The caller's club's PREPARING/BATTLE war, or null.
 export function getActiveClubWar() {
   return getJson('/v1/club-war/active')

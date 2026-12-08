@@ -65,6 +65,18 @@ function installUnlock() {
   }
 }
 
+// Backgrounding: stop the whole graph so iOS drops its Now Playing entry
+// (a suspended context + paused element = nothing left to show). Resume is
+// resumeAudio() on return. Safe without a context.
+export function suspendAudio() {
+  if (!ctx || ctx.state === 'closed') return
+  try {
+    ctx.suspend()?.catch?.(() => {})
+  } catch {
+    // ignore
+  }
+}
+
 export function isAudioRunning() {
   return !ctx || ctx.state === 'running'
 }

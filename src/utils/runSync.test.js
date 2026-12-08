@@ -282,6 +282,21 @@ describe('offline queue + retry without duplicates (Training and Conquer)', () =
     expect(r.error.errorCode).toBe('RUN_TOO_OLD')
     expect(await listOutbox('u1')).toHaveLength(1)
   })
+
+  it('RUN_TOO_OLD is never retried: failed after one attempt, even on a 5xx status', async () => {
+    await enqueueRun(rec('run-old2', 1))
+    const refuse = Object.assign(new Error('RUN_TOO_OLD'), {
+      status: 503,
+      errorCode: 'RUN_TOO_OLD',
+    })
+    const send = vi.fn().mockRejectedValue(refuse)
+    await flushOutbox({ userId: 'u1', send })
+    await flushOutbox({ userId: 'u1', send })
+    expect(send).toHaveBeenCalledTimes(1)
+    const r = await getOutboxRun('run-old2')
+    expect(r.status).toBe(RUN_STATUS.FAILED)
+    expect(r.nextAttemptAt).toBe(0)
+  })
 })
 
 describe('interrupted and repeated syncs', () => {

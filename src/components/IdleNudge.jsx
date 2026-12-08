@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { useMemo } from 'react'
-import { motion, useIsPresent } from 'framer-motion'
-import GuruMonk from './mascot/GuruMonk'
+import { motion } from 'framer-motion'
+import HeroSprite from './HeroSprite'
 import './IdleNudge.css'
 
 // Rotated so a player who idles a lot doesn't get the exact same line every
@@ -46,12 +46,12 @@ const NUDGE_LINES = [
   },
 ]
 
-const MONK_HEIGHT = 190 // px; frame ratio 1:2 -> ~95px wide
+const MONK_HEIGHT = 190 // px
 
 // Pops up when the player's been sitting on the map doing nothing (see the
 // idle timer in GamePage) - a centered card over a dark scrim, same as the
-// game's other pop-ups (ChallengePrompt, the confirm/buy cards), with the Guru Monk
-// (fly animation: stands, settles, hovers with a glow) rising over the top of the speech bubble instead of standing beside it.
+// game's other pop-ups (ChallengePrompt, the confirm/buy cards), with Blaze
+// (looping idle animation) rising over the top of the speech bubble instead of standing beside it.
 // Tapping the scrim dismisses it, same as everywhere else in the game.
 export default function IdleNudge({
   onRun,
@@ -60,9 +60,6 @@ export default function IdleNudge({
   character,
   showBattle = true, // false = PvP hidden: only the "run" lines
 }) {
-  // false while AnimatePresence plays the exit: the monk then plays his
-  // closing frames (lands, stands up) instead of freezing mid-hover.
-  const present = useIsPresent()
   const { shout, line, cta, action } = useMemo(() => {
     const lines = showBattle
       ? NUDGE_LINES
@@ -99,14 +96,7 @@ export default function IdleNudge({
             delay: 0.1,
           }}
         >
-          {character || (
-            <GuruMonk
-              animation="fly"
-              height={MONK_HEIGHT}
-              phase={present ? 'enter' : 'leave'}
-              glow
-            />
-          )}
+          {character || <HeroSprite hero="blaze" size={MONK_HEIGHT} />}
         </motion.div>
 
         <div className="idle-nudge-bubble">

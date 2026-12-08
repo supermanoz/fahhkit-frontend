@@ -66,6 +66,19 @@ describe('ConnectionBanner', () => {
     )
     expect(screen.getByTestId('map-offline-chip')).toBeTruthy()
   })
+  it('queued runs: shows the 7-day territory line and the oldest run age', () => {
+    const oldest = Date.now() - 3 * 24 * 3600 * 1000
+    render(<ConnectionBanner waiting={2} oldestQueuedEndedAt={oldest} />)
+    setOnline(false)
+    const t = screen.getByTestId('connection-banner-queued').textContent
+    expect(t).toMatch(/Upload within 7 days to still claim territory/)
+    expect(t).toMatch(/oldest run: 3 days ago/)
+  })
+  it('no queued runs: no territory line', () => {
+    render(<ConnectionBanner waiting={0} />)
+    setOnline(false)
+    expect(screen.queryByTestId('connection-banner-queued')).toBeNull()
+  })
   it('offline with nothing waiting keeps the plain wording', () => {
     render(<ConnectionBanner waiting={0} />)
     setOnline(false)

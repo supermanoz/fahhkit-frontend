@@ -1,23 +1,25 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
-import StreakBadge from './StreakBadge'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   IconCheck,
   IconClock,
-  IconClose,
-  IconHelmet,
-  IconLock,
   IconRunning,
   IconSwords,
   IconTrophy,
 } from './GameIcons'
 import ClubTrophyIcon from './ClubTrophyIcon'
 import ClubBadge from './ClubBadge'
-import ClubWarMemberAvatar from './ClubWarMemberAvatar'
+import {
+  ClubWarRosterSkeleton,
+  ClubWarSquadList,
+  ClubWarStatSheet,
+} from './ClubWarRoster'
 import ClubWarHistory from './ClubWarHistory'
 import ClubWarHeroPicker from './ClubWarHeroPicker'
+import ClubWarQueueSquad from './ClubWarQueueSquad'
 import { ClubError } from './ClubStates'
 import { ApiError } from '../api/client'
+import { getRunScore } from '../api/runs'
 import {
   CLUB_WAR_BATTLE_HOURS,
   CLUB_WAR_ENTRY_FEE,
@@ -39,6 +41,7 @@ import { playerNameOf } from '../utils/playerName'
 import { formatNumber } from '../utils/format'
 import { visibleInterval } from '../utils/visibleInterval'
 import GameButton from './ui/GameButton'
+import { GameActions, GameModal } from '../game/ui/GameModal'
 
 // While queued or at war, re-check this often - matching and the phase
 // changes happen server-side on a schedule, with no push event for them.
@@ -128,6 +131,12 @@ export default function ClubWarPanel({
   const [busy, setBusy] = useState(null)
   const [actionError, setActionError] = useState(null)
   const [now, setNow] = useState(() => Date.now())
+  // Confirm popup before the one-shot war run starts. The ref blocks a
+  // double tap from starting twice before the popup has finished closing.
+  const [confirmStart, setConfirmStart] = useState(false)
+  const startingRef = useRef(false)
+  // Bumped on every refresh so the queued-squad list re-fetches with the poll.
+  const [refreshTick, setRefreshTick] = useState(0)
   // Set when the server rejects a queue attempt as a duplicate (see
   // ALREADY_AT_WAR_MESSAGE below) but a refresh still can't find that war
   // or queue entry to show instead - a stuck/orphaned state the leader
@@ -135,6 +144,13 @@ export default function ClubWarPanel({
   // dumping them back on the (still-queueable-looking) squad picker.
   const [warConflict, setWarConflict] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  // My own war score while the battle is live. The roster carries no scores
+  // until the war completes, but the run's own score endpoint does answer for
+  // the runner, so my row can show it right away.
+  const [myLiveScore, setMyLiveScore] = useState(null)
+  const myLiveScoreRef = useRef(null)
+  // Roster row whose stat sheet is open: { member, masked }.
+  const [sheet, setSheet] = useState(null)
 
   // Squad picker (leader, before queueing).
   const eligibleSizes = CLUB_WAR_SQUAD_SIZES.filter((n) => n <= roster.length)
@@ -166,6 +182,7 @@ export default function ClubWarPanel({
         }
       }
       setQueueEntry(queued)
+      setRefreshTick((t) => t + 1)
       setWar(shownWar)
       setWarRoster(shownWar ? (await getClubWarRoster(shownWar.id)) || [] : [])
       return { war: shownWar, queueEntry: queued }
@@ -210,6 +227,30 @@ export default function ClubWarPanel({
     )
   }, [nearFlip])
 
+  const myRunId = warRoster.find((p) => p.userId === userId)?.runId ?? null
+  const liveBattle = war?.status === 'BATTLE'
+  useEffect(() => {
+    if (!myRunId || !liveBattle) {
+      myLiveScoreRef.current = null
+      setMyLiveScore(null)
+      return undefined
+    }
+    if (myLiveScoreRef.current != null) return undefined
+    let cancelled = false
+    getRunScore(myRunId)
+      .then((res) => {
+        const total = res?.status === 'READY' ? res.breakdown?.totalScore : null
+        if (!cancelled && total != null) {
+          myLiveScoreRef.current = total
+          setMyLiveScore(total)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [myRunId, liveBattle, now])
+
   async function runAction(key, action, fallback) {
     setBusy(key)
     setActionError(null)
@@ -229,6 +270,18 @@ export default function ClubWarPanel({
     } finally {
       setBusy(null)
     }
+  }
+
+  // Same checks for opening the popup and for confirming it, so a window
+  // that closes (or a hero swap) while the popup is open still errors out.
+  function warRunBlocker(war, lockedHeroEquipped) {
+    if (war.status !== 'BATTLE' || Date.now() >= Date.parse(war.battleEndsAt)) {
+      return 'The battle window has ended.'
+    }
+    if (!lockedHeroEquipped) {
+      return 'Equip your locked-in hero before starting your war run.'
+    }
+    return null
   }
 
   function toggleMember(memberId) {
@@ -298,20 +351,8 @@ export default function ClubWarPanel({
                 <span className="g-skeleton club-war-skeleton-name" />
                 <span className="g-skeleton club-war-skeleton-trophies" />
               </div>
-              <ul className="game-rows club-war-roster">
-                {SKELETON_ROSTER_ROWS.map((row) => (
-                  <li key={row}>
-                    <div className="game-row club-war-row">
-                      <span className="g-skeleton club-war-skeleton-avatar" />
-                      <span className="g-skeleton club-war-skeleton-row-name" />
-                      <span className="g-skeleton club-war-skeleton-row-pill" />
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <ClubWarRosterSkeleton rows={SKELETON_ROSTER_ROWS.length} />
             </div>
-
-            <span className="g-skeleton club-war-skeleton-matchup-vs" />
 
             <div className="club-war-matchup-col">
               <div className="club-war-matchup-col-head">
@@ -319,17 +360,7 @@ export default function ClubWarPanel({
                 <span className="g-skeleton club-war-skeleton-name" />
                 <span className="g-skeleton club-war-skeleton-trophies" />
               </div>
-              <ul className="game-rows club-war-roster">
-                {SKELETON_ROSTER_ROWS.map((row) => (
-                  <li key={row}>
-                    <div className="game-row club-war-row">
-                      <span className="g-skeleton club-war-skeleton-avatar" />
-                      <span className="g-skeleton club-war-skeleton-row-name" />
-                      <span className="g-skeleton club-war-skeleton-row-pill" />
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <ClubWarRosterSkeleton rows={SKELETON_ROSTER_ROWS.length} />
             </div>
           </div>
         </section>
@@ -366,30 +397,39 @@ export default function ClubWarPanel({
           <span className="club-perk-icon tone-red">
             <IconSwords />
           </span>
-          The captain sends a squad of 10-50 members. Entry fee comes from the
-          club treasury.
+          Captain sends a squad of 10-50 members (steps of 10). Entry fee
+          500-2,500 coins by squad size, paid from the club treasury.
         </li>
         <li>
           <span className="club-perk-icon tone-stone">
             <IconCheck />
           </span>
-          {CLUB_WAR_PREP_HOURS}h prep: every squad member locks in a hero.
+          {CLUB_WAR_PREP_HOURS}h prep: every squad member locks in a hero. You
+          must run with that hero equipped.
         </li>
         <li>
           <span className="club-perk-icon tone-green">
             <IconRunning />
           </span>
-          {CLUB_WAR_BATTLE_HOURS}h battle: one run each, with your locked hero
-          equipped. Pace + effort points add up for the team.
+          {CLUB_WAR_BATTLE_HOURS}h battle: one run each. Your score is mostly
+          distance, counted up to 10 km (pace only needs to be between 4:00 and
+          12:00 min/km). Cheated runs score 0.
+        </li>
+        <li>
+          <span className="club-perk-icon tone-stone">
+            <IconClock />
+          </span>
+          The club with the higher total score wins. A tie goes to the club that
+          finished first.
         </li>
         <li>
           <span className="club-perk-icon tone-gold club-perk-icon-trophy">
             <ClubTrophyIcon size={26} />
           </span>
-          Winners: system-assigned trophies, and{' '}
+          Winners earn trophies (more for beating a stronger club) and{' '}
           {formatNumber(CLUB_WAR_REWARDS.winXp)} XP +{' '}
-          {formatNumber(CLUB_WAR_REWARDS.winCoins)} Fahhcoin for everyone who
-          ran.
+          {formatNumber(CLUB_WAR_REWARDS.winCoins)} Fahhcoin for each member who
+          ran. A draw changes nothing.
         </li>
       </ul>
     </section>
@@ -403,15 +443,17 @@ export default function ClubWarPanel({
   // the live war keeps ticking in the background and is exactly where it
   // was when the player comes back (see the historyOpen branch up top).
   const historyButton = (
-    <GameButton
-      variant="neutral"
-      fullWidth
-      className="club-war-history-btn"
-      icon={<IconClock aria-hidden="true" />}
-      onClick={() => setHistoryOpen(true)}
-    >
-      War History
-    </GameButton>
+    <>
+      <GameButton
+        variant="neutral"
+        fullWidth
+        className="club-war-history-btn"
+        icon={<IconClock aria-hidden="true" />}
+        onClick={() => setHistoryOpen(true)}
+      >
+        War History
+      </GameButton>
+    </>
   )
 
   // --- A war is on (or just finished) ---
@@ -462,106 +504,45 @@ export default function ClubWarPanel({
     const lockedHeroEquipped =
       equippedHero?.storeItem.id === me?.lockedHeroStoreItemId
 
-    const squadList = (squad, masked) => (
-      <ul className="game-rows club-war-roster">
-        {squad.map((p, i) => {
-          const isMe = p.userId === userId
-          const locked = Boolean(p.lockedHeroStoreItemId)
-          const openProfile = () =>
-            onViewProfile?.({
-              userId: p.userId,
-              fullName: p.fullName,
-              nickname: p.nickname,
-              profilePictureUrl: p.profilePictureUrl,
-            })
-          return (
-            <li key={p.userId}>
-              <div
-                className={`game-row club-war-row game-row-clickable ${isMe ? 'is-me' : ''}`}
-                role="button"
-                tabIndex={0}
-                aria-label={`View ${isMe ? 'your' : `${playerNameOf(p)}'s`} profile`}
-                onClick={openProfile}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    openProfile()
-                  }
-                }}
-              >
-                <span className="club-war-rank">{i + 1}</span>
-                <span
-                  className={`club-war-avatar ${masked ? 'is-masked' : ''} ${!masked && !locked ? 'is-unlocked' : ''}`}
-                >
-                  {masked ? (
-                    <IconLock />
-                  ) : locked ? (
-                    <ClubWarMemberAvatar player={p} />
-                  ) : (
-                    <IconHelmet />
-                  )}
-                </span>
-                <span className="game-row-info">
-                  <span className="game-row-name">
-                    {isMe ? 'You' : playerNameOf(p)}
-                    <StreakBadge count={p.streakCount} size="sm" />
-                  </span>
-                  {/* A genuinely unlocked player shows a neutral "Not
-                      locked" label instead of heroName's Comet fallback -
-                      that fallback is only for a locked pick whose
-                      StoreItem can't be resolved, never for "hasn't picked
-                      yet". Masked stays hidden along with the avatar - no
-                      partial reveal of an opposing squad's pick. */}
-                  {!masked && (
-                    <span
-                      className={`game-row-meta club-war-row-hero ${!locked ? 'is-unlocked' : ''}`}
-                    >
-                      {locked
-                        ? heroName(p.lockedHeroStoreItemId)
-                        : 'Not locked'}
-                    </span>
-                  )}
-                </span>
-                {war.status !== 'PREPARING' && (
-                  <span
-                    className={`club-war-run-badge ${p.runId ? 'is-done' : completed ? 'is-missed' : 'is-pending'}`}
-                    title={
-                      p.runId ? 'Ran' : completed ? "Didn't run" : 'No run yet'
-                    }
-                  >
-                    {p.runId ? <IconCheck /> : completed ? <IconClose /> : '·'}
-                  </span>
-                )}
-                {completed && (
-                  <span className="club-war-points">
-                    {formatScore(p.contributedScore)}
-                  </span>
-                )}
-              </div>
-            </li>
-          )
-        })}
-      </ul>
+    const squadList = (squad, masked, winner = false) => (
+      <ClubWarSquadList
+        squad={squad}
+        masked={masked}
+        userId={userId}
+        status={war.status}
+        winner={winner}
+        ownScore={myLiveScore}
+        heroLabel={heroName}
+        onSelect={(member) => setSheet({ member, masked })}
+      />
     )
 
     return (
       <div className="game-cards">
         <section className="game-card game-card-dark club-war-banner">
-          <span
-            className={`club-war-phase phase-${war.status.toLowerCase()} ${completed ? (won ? 'is-won' : lost ? 'is-lost' : 'is-draw') : ''}`}
-          >
-            {completed
-              ? won
-                ? 'Victory!'
-                : lost
-                  ? 'Defeat'
-                  : 'Draw'
-              : war.status === 'PREPARING'
-                ? `Prep · battle in ${formatCountdown(war.prepEndsAt, now)}`
-                : `Battle · ends in ${formatCountdown(war.battleEndsAt, now)}`}
-          </span>
+          {completed ? (
+            <span
+              className={`club-war-result-banner ${won ? 'is-won' : lost ? 'is-lost' : 'is-draw'}`}
+            >
+              {won ? 'Victory!' : lost ? 'Defeat' : 'Draw'}
+            </span>
+          ) : (
+            <span
+              className={`club-war-phase phase-${war.status.toLowerCase()} ${completed ? (won ? 'is-won' : lost ? 'is-lost' : 'is-draw') : ''}`}
+            >
+              {completed
+                ? won
+                  ? 'Victory!'
+                  : lost
+                    ? 'Defeat'
+                    : 'Draw'
+                : war.status === 'PREPARING'
+                  ? `Prep · battle in ${formatCountdown(war.prepEndsAt, now)}`
+                  : `Battle · ends in ${formatCountdown(war.battleEndsAt, now)}`}
+            </span>
+          )}
           <div className="club-war-vs">
-            <div className="club-war-side">
+            <div className={`club-war-side ${won ? 'is-winner' : ''}`}>
               <ClubBadge name={ours.name} size={56} />
               <span className="game-row-name">{ours.name}</span>
               <span className="game-row-meta">
@@ -576,7 +557,7 @@ export default function ClubWarPanel({
             <span className="club-war-vs-badge" aria-hidden="true">
               <IconSwords />
             </span>
-            <div className="club-war-side">
+            <div className={`club-war-side ${lost ? 'is-winner' : ''}`}>
               <ClubBadge name={theirs.name} size={56} />
               <span className="game-row-name">{theirs.name}</span>
               <span className="game-row-meta">
@@ -713,12 +694,15 @@ export default function ClubWarPanel({
                     size="lg"
                     fullWidth
                     disabled={racing}
-                    onClick={() =>
-                      onStartWarRun(war, {
-                        ourName: ours.name,
-                        theirName: theirs.name,
-                      })
-                    }
+                    onClick={() => {
+                      const blocked = warRunBlocker(war, lockedHeroEquipped)
+                      if (blocked) {
+                        setActionError(blocked)
+                        return
+                      }
+                      setActionError(null)
+                      setConfirmStart(true)
+                    }}
                   >
                     {racing ? 'Finish your current run first' : 'Start War Run'}
                   </GameButton>
@@ -730,6 +714,54 @@ export default function ClubWarPanel({
                 {actionError}
               </p>
             )}
+            <GameModal
+              open={confirmStart}
+              onClose={() => setConfirmStart(false)}
+              tone="info"
+              title="Ready to start your war run?"
+              overlayClassName="club-war-confirm-overlay"
+            >
+              <p>
+                You only get one run in this war, and the hero you locked in
+                must be equipped. Once it starts, it can&apos;t be redone. Make
+                sure you&apos;re ready and in a good spot to run.
+              </p>
+              <GameActions stacked>
+                <GameButton
+                  size="lg"
+                  fullWidth
+                  onClick={() => {
+                    if (startingRef.current) return
+                    startingRef.current = true
+                    setConfirmStart(false)
+                    const blocked = warRunBlocker(war, lockedHeroEquipped)
+                    if (blocked) {
+                      setActionError(blocked)
+                    } else {
+                      onStartWarRun(war, {
+                        ourName: ours.name,
+                        theirName: theirs.name,
+                      })
+                    }
+                    // Released after the close animation; the start itself
+                    // swaps this panel for the live run view.
+                    setTimeout(() => {
+                      startingRef.current = false
+                    }, 600)
+                  }}
+                >
+                  Start run
+                </GameButton>
+                <GameButton
+                  variant="neutral"
+                  size="lg"
+                  fullWidth
+                  onClick={() => setConfirmStart(false)}
+                >
+                  Not yet
+                </GameButton>
+              </GameActions>
+            </GameModal>
           </section>
         )}
 
@@ -743,12 +775,8 @@ export default function ClubWarPanel({
                   <IconTrophy /> {ours.trophies ?? 0}
                 </span>
               </div>
-              {squadList(ourSquad, false)}
+              {squadList(ourSquad, false, won)}
             </div>
-
-            <span className="club-war-matchup-vs" aria-hidden="true">
-              <IconSwords />
-            </span>
 
             <div className="club-war-matchup-col">
               <div className="club-war-matchup-col-head">
@@ -767,7 +795,7 @@ export default function ClubWarPanel({
                   Opponent details aren&apos;t in yet - check back shortly.
                 </p>
               ) : (
-                squadList(theirSquad, war.status === 'PREPARING')
+                squadList(theirSquad, war.status === 'PREPARING', lost)
               )}
             </div>
           </div>
@@ -777,6 +805,18 @@ export default function ClubWarPanel({
             here, same view. PREPARING/BATTLE never had one at all until
             now, which was the actual bug. */}
         {!completed && historyButton}
+        <ClubWarStatSheet
+          member={sheet?.member}
+          masked={Boolean(sheet?.masked)}
+          isMe={sheet?.member?.userId === userId}
+          ownScore={sheet?.member?.userId === userId ? myLiveScore : null}
+          completed={completed}
+          preparing={war.status === 'PREPARING'}
+          heroLabel={heroName}
+          now={now}
+          onViewProfile={onViewProfile}
+          onClose={() => setSheet(null)}
+        />
       </div>
     )
   }
@@ -812,6 +852,14 @@ export default function ClubWarPanel({
             </p>
           )}
         </section>
+        <ClubWarQueueSquad
+          userId={userId}
+          leaderId={roster.find((m) => m.role === 'LEADER')?.userId}
+          joinedAt={queueEntry.joinedAt}
+          squadSize={queueEntry.squadSize}
+          refreshKey={refreshTick}
+          now={now}
+        />
         {rules}
         {historyButton}
       </div>

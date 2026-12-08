@@ -8,14 +8,17 @@ import EmoteGlyph from './EmoteGlyph'
 import ProfileAvatar from './ProfileAvatar'
 import LevelBar from './LevelBar'
 import StreakBadge from './StreakBadge'
+import PlayerNameRow from './PlayerNameRow'
+import RunnerLabelPill from './RunnerLabelPill'
 import ClubBadge from './ClubBadge'
 import { playerName } from '../utils/playerName'
 import { getTerritoryProfileByUserId } from '../api/territory'
-import { resolveFileUrl } from '../api/client'
+import { getJson, resolveFileUrl } from '../api/client'
 import { describeLoadError, logLoadFailure } from '../utils/loadError'
 import { normalizeProfile } from '../utils/normalizeProfile'
 import { PARCELS_PER_FLAG } from '../utils/territoryGame'
 import AreaText from './AreaText'
+import TotalKmText from './TotalKmText'
 import { DEFAULT_HERO_NAME, isPlaceholderHero } from '../utils/hero'
 import { resolveAthleteProfileHero } from '../utils/athleteProfileHero'
 import defaultAvatarImage from '../assets/avatars/blaze.png'
@@ -159,6 +162,22 @@ export default function AthleteTerritoryProfilePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, reloadKey])
 
+  // Runner label lives on the public details endpoint, not the territory
+  // profile. Best effort: a failure just means no pill (never an error).
+  const [labelSource, setLabelSource] = useState(null)
+  useEffect(() => {
+    let cancelled = false
+    setLabelSource(null)
+    Promise.resolve(getJson(`/v1/user/${userId}/details`))
+      .then((d) => {
+        if (!cancelled) setLabelSource(d)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [userId])
+
   // Their equipped cosmetics, resolved the same way GamePage does for the
   // player's own: the placeholder "Default Hero" counts as none, and no
   // hero means Comet (the default for now) - Blaze, Comet and Bolt all
@@ -298,12 +317,16 @@ export default function AthleteTerritoryProfilePanel({
           loading={!profile}
         />
 
-        <p className="game-menu-player-name game-menu-player-name-row">
-          <span className="game-menu-player-name-text">
-            {fullName === 'You' ? 'You' : playerName(nickname, fullName)}
-          </span>
+        <PlayerNameRow
+          name={fullName === 'You' ? 'You' : playerName(nickname, fullName)}
+        >
+          <RunnerLabelPill
+            player={labelSource}
+            isSelf={isSelf}
+            loaded={!!labelSource}
+          />
           <StreakBadge count={profile?.streakCount} />
-        </p>
+        </PlayerNameRow>
 
         {!profile ? (
           <p className="game-menu-empty">Loading…</p>
@@ -330,9 +353,11 @@ export default function AthleteTerritoryProfilePanel({
                 SHOW_FLAGS_AND_MEDALS ? undefined : { borderBottom: 'none' }
               }
             >
-              <span className="game-menu-summary-value">
+              <span className="game-menu-summary-value game-menu-km">
+                <IconFlag width="0.8em" height="0.8em" />
                 <AreaText value={profile.totalAreaSqMeters} />
               </span>
+              <TotalKmText value={profile.totalKm} />
               {SHOW_FLAGS_AND_MEDALS && (
                 <span
                   className="game-menu-parcel-flags"

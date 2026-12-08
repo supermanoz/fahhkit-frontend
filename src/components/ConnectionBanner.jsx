@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useIsOnline } from '../utils/connectivity'
+import { LATE_TERRITORY_COPY, formatRunAge } from '../utils/runLate'
 import { formatLastUpdated } from '../utils/profileCache'
 import {
   getStorageProblem,
@@ -52,6 +53,7 @@ export default function ConnectionBanner({
   enabled = true,
   waiting = 0,
   territoryUpdatedAt = null,
+  oldestQueuedEndedAt = null,
   onOpen,
 }) {
   const online = useIsOnline()
@@ -97,6 +99,14 @@ export default function ConnectionBanner({
     syncing: `Uploading ${runsWord} saved on your phone…`,
     back: 'Back online',
   }[shown]
+  // While runs are queued: the 7-day territory deadline and how old the
+  // oldest queued run is.
+  const queuedNote =
+    waiting > 0 && (isOffline || shown === 'syncing')
+      ? oldestQueuedEndedAt != null
+        ? `${LATE_TERRITORY_COPY.queuedWarning} · oldest run: ${formatRunAge(oldestQueuedEndedAt)} ago`
+        : LATE_TERRITORY_COPY.queuedWarning
+      : null
   return (
     <div className="conn-banner-layer" data-testid="connection-banner-layer">
       {/* wait: the offline pill finishes leaving before "Back online" enters,
@@ -122,7 +132,22 @@ export default function ConnectionBanner({
             <span className="conn-banner-icon">
               {isWarn ? <CloudOffIcon /> : <CheckIcon />}
             </span>
-            <span className="conn-banner-text">{text}</span>
+            <span className="conn-banner-text">
+              {text}
+              {queuedNote && (
+                <small
+                  className="conn-banner-sub"
+                  data-testid="connection-banner-queued"
+                  style={{
+                    display: 'block',
+                    opacity: 0.85,
+                    fontSize: '0.85em',
+                  }}
+                >
+                  {queuedNote}
+                </small>
+              )}
+            </span>
           </motion.div>
         )}
       </AnimatePresence>

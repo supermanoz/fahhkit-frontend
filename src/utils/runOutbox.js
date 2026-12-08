@@ -102,6 +102,17 @@ export async function pruneDone(now = Date.now()) {
   if (old.length) notify()
 }
 
+// When the oldest run still waiting to upload ended (ms), or null when none.
+export function oldestPendingEndedAt(runs) {
+  const ts = (runs ?? [])
+    .filter(
+      (r) =>
+        r.status === RUN_STATUS.WAITING || r.status === RUN_STATUS.UPLOADING
+    )
+    .map(runEndedAtMs)
+  return ts.length ? Math.min(...ts) : null
+}
+
 // What still needs the player's attention / will still be sent.
 export function pendingCount(runs) {
   return runs.filter(

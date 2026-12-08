@@ -506,7 +506,17 @@ function endSession(reason, detail) {
   }
 }
 
-async function parseResponse(response) {
+// `conditional`: the caller sent If-None-Match, so a 304 is an ANSWER ("your
+// copy is current"), not an error (fetch's `ok` is false for it), and the
+// result carries the ETag header: { notModified, etag, data }.
+async function parseResponse(response, conditional = false) {
+  if (conditional && response.status === 304) {
+    return {
+      notModified: true,
+      etag: response.headers.get('ETag'),
+      data: null,
+    }
+  }
   const body = await response.json().catch(() => null)
   if (!response.ok) {
     throw new ApiError(
@@ -517,11 +527,21 @@ async function parseResponse(response) {
   }
   harvestNicknames(body?.data)
   harvestBorders(body?.data)
+  if (conditional) {
+    return {
+      notModified: false,
+      etag: response.headers.get('ETag'),
+      data: body?.data,
+    }
+  }
   return body?.data
 }
 
 // Every API call goes through here.
-async function request(path, { method, headers = {}, body, unreachable }) {
+async function request(
+  path,
+  { method, headers = {}, body, unreachable, conditional = false }
+) {
   const sent = getToken()
   const send = (token) =>
     fetchWithFallback(path, {
@@ -550,21 +570,23 @@ async function request(path, { method, headers = {}, body, unreachable }) {
     !first ||
     NO_RECOVERY_PREFIXES.some((p) => path.startsWith(p))
   ) {
-    return parseResponse(response)
+    return parseResponse(response, conditional)
   }
 
   console.warn(
     `[auth] ${response.status} ${method} ${path} - token ${describeTokenExpiry(first)}`
   )
   const verdict = await verifySession(first)
-  if (verdict === 'retry') return parseResponse(await send(getToken()))
+  if (verdict === 'retry') {
+    return parseResponse(await send(getToken()), conditional)
+  }
   // Only the first request to learn the session is dead ends it; the rest
   // find the token already gone (or replaced by a new sign-in) and just fail.
   if (verdict === 'dead' && getToken() === first) {
     endSession(`server rejected the session (${response.status} on ${path})`)
   }
   // 'alive' / 'unknown' / 'gone': a plain error for this call, session kept.
-  return parseResponse(response)
+  return parseResponse(response, conditional)
 }
 
 const UNREACHABLE = 'Could not reach the server. Please try again in a moment.'
@@ -609,6 +631,19 @@ export function getJson(path, { fresh = false } = {}) {
   return dedupe(`GET ${getToken() || ''} ${path}`, () =>
     request(path, { method: 'GET', unreachable: UNREACHABLE })
   )
+}
+
+// GET with If-None-Match. Resolves { notModified: true, etag } on a 304 (never
+// throws for it) or { notModified: false, etag, data }. The ETag header must
+// be exposed by the server's CORS config (Access-Control-Expose-Headers: ETag)
+// for a web build to read it; without it etag is null and every call is a 200.
+export function getJsonConditional(path, etag) {
+  return request(path, {
+    method: 'GET',
+    headers: etag ? { 'If-None-Match': etag } : {},
+    unreachable: UNREACHABLE,
+    conditional: true,
+  })
 }
 
 export function putJson(path, payload) {

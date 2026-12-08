@@ -83,6 +83,15 @@ const STALE_FIX_SLACK_MS = 5000
 const FIRST_FIX_GOOD_ACCURACY_M = 10
 const FIRST_FIX_MAX_WAIT_MS = 8000
 
+// A fix stamped earlier than the run's start by more than this is a cached /
+// stale one (the OS replaying its last location): never part of the run.
+const STALE_FIX_SLACK_MS = 5000
+// The run's FIRST point anchors everything after it, so it waits for a good
+// one: accuracy at or better than this, or until the wait below has passed
+// (poor GPS must not block a run forever).
+const FIRST_FIX_GOOD_ACCURACY_M = 10
+const FIRST_FIX_MAX_WAIT_MS = 8000
+
 // --- Vehicle detection (anti-cheat) ---
 // The actual speed/cadence/pattern state machine lives in
 // utils/vehicleDetection.js (framework-free, unit-tested there with
@@ -1198,13 +1207,16 @@ export function useRunTracker() {
     return result
   }, [clearTimers, wakeLock, applyVehicleState, resolveSteps, persistStopped])
 
+  // Resolves once both stores (localStorage + IndexedDB mirror) are cleared and
+  // the run is tombstoned: await it before reporting a save/discard as done.
   const clearPendingRun = useCallback(() => {
-    clearActiveRun()
+    const cleared = clearActiveRun()
     setPendingRun(null)
     setDistance(0)
     setElapsedSeconds(0)
     setMovingSeconds(0)
     setPath([])
+    return cleared
   }, [])
 
   // The vehicle warning ran out: the run is thrown away - stopped, nothing

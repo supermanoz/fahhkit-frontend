@@ -8,7 +8,9 @@
 //   { map }  -> close any menu and show the map
 export function routeForPush(data) {
   switch (data?.type) {
+    // News: back to the HUD, where the news popup shows (useNewsPopup).
     case 'BROADCAST':
+      return { news: true }
     case 'MAIL':
       return { tab: 'mail' }
     case 'CLUB_WAR':

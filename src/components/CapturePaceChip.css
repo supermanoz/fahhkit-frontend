@@ -1,0 +1,88 @@
+.cp-chip {
+  --cp-c: #2fb457;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 6px 0;
+  padding: 10px;
+  border-radius: 12px;
+  border: 2px solid var(--cp-c);
+  background: color-mix(in srgb, var(--cp-c) 14%, #fff);
+  color: #1d2433;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.cp-chip.is-bad {
+  --cp-c: #e5484d;
+}
+.cp-chip.is-shield {
+  --cp-c: #3b82f6;
+}
+.cp-details {
+  font-size: 12px;
+}
+.cp-details summary {
+  cursor: pointer;
+  opacity: 0.7;
+}
+.cp-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 4px;
+}
+.cp-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cp-unit {
+  font-size: 12px;
+  opacity: 0.7;
+}
+.cp-pick {
+  min-width: 34px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  border: 2px solid #1d243355;
+  background: #fff;
+  color: #1d2433;
+  font-size: 12px;
+  cursor: pointer;
+}
+.cp-pick.is-on {
+  border-color: var(--cp-c);
+  background: color-mix(in srgb, var(--cp-c) 18%, #fff);
+  font-weight: 700;
+}
+.cp-line {
+  margin: 2px 0 0;
+  font-size: 12px;
+  opacity: 0.7;
+}
+.cp-headline {
+  font-size: 16px;
+  line-height: 1.2;
+}
+.cp-stats {
+  display: flex;
+  gap: 6px;
+  margin: 2px 0;
+}
+.cp-stat {
+  flex: 1;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: #fff;
+  border: 2px solid var(--cp-c);
+  text-align: center;
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.cp-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.65;
+}

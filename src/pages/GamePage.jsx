@@ -56,6 +56,7 @@ import {
 import { describeGpsShortfall } from '../utils/runIssues'
 import AthleteTerritoryProfilePanel from '../components/AthleteTerritoryProfilePanel'
 import TerritoryPopup from '../components/TerritoryPopup'
+import ErrorBoundary from '../components/ErrorBoundary'
 import TerritoryHistory from '../components/TerritoryHistory'
 import { focusFromRow, mapFocusBlockedReason } from '../utils/territoryHistory'
 import PvpResultPopup from '../components/PvpResultPopup'
@@ -115,6 +116,17 @@ import {
   ALREADY_ROLLED_OUT_MESSAGE,
 } from '../api/territoryRollout'
 import { useRolloutStatus } from '../hooks/useRolloutStatus'
+import { useTerritoryZones } from '../state/territoryZoneStore'
+import { useZoneExitWarning } from '../hooks/useZoneExitWarning'
+import { hasZones, isInZone } from '../utils/territoryZone'
+import { isZoneLegendSeen, markZoneLegendSeen } from '../utils/zoneLegend'
+import ZoneExitNotice from '../components/ZoneExitNotice'
+import {
+  ZoneLegendChip,
+  ZoneOutsideChip,
+  ZoneOutsideSheet,
+  ZoneStartConfirm,
+} from '../components/TerritoryZoneNotices'
 import RolloutRequestModal from '../components/RolloutRequestModal'
 import {
   isTerritoryAvailable,
@@ -182,6 +194,8 @@ import {
   toDisplayParcel,
 } from '../utils/territoryGame'
 import {
+  checkLoopBeforeSubmit,
+  preSubmitCopy,
   diagnoseLoop,
   openLoopHint,
   getTerritoryRules,
@@ -199,9 +213,10 @@ import {
   formatPace,
   formatRunDate,
   haversineDistance,
+  markRunClosed,
 } from '../utils/run'
 import { playSfx } from '../utils/gameSound'
-import { resumeAudio, routeElement } from '../utils/audioGraph'
+import { resumeAudio, routeElement, suspendAudio } from '../utils/audioGraph'
 import { useAudioVolumes } from '../hooks/useAudioVolumes'
 import GameSettings from '../components/GameSettings'
 import { installUiSounds } from '../utils/uiSounds'
@@ -224,6 +239,7 @@ import HeroStage from '../components/HeroStage'
 import LevelBar from '../components/LevelBar'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import ClubPanel from '../components/ClubPanel'
+import { useClubChat } from '../hooks/useClubChat'
 import MailPanel from '../components/MailPanel'
 import PvpPanel from '../components/PvpPanel'
 import PortalClouds from '../components/portal/PortalClouds'
@@ -254,6 +270,8 @@ import EmoteShowcase from '../components/EmoteShowcase'
 import MyMedalShelf from '../medals/MyMedalShelf'
 import ChallengePrompt from '../components/ChallengePrompt'
 import BroadcastPrompt from '../components/BroadcastPrompt'
+import { useNewsPopup } from '../hooks/useNewsPopup'
+import { isBroadcastPush } from '../utils/newsPopupState'
 import GameTour from '../components/GameTour'
 import { useGameTour } from '../hooks/useGameTour'
 import { tourWaitReason } from '../utils/tour'
@@ -299,6 +317,7 @@ import QuestsPanel from '../components/QuestsPanel'
 import ShieldHub, { CoinRollup } from '../components/ShieldHub'
 import ApplyShieldPicker from '../components/ApplyShieldPicker'
 import ProfileAvatar from '../components/ProfileAvatar'
+import { AvatarWithBorder } from '../avatarBorders'
 import RouteListRow from '../components/RouteListRow'
 import NicknameCard from '../components/NicknameCard'
 import PendingRunsList from '../components/PendingRunsList'
@@ -314,6 +333,8 @@ import StreakBadge from '../components/StreakBadge'
 import { streakOf } from '../utils/streak'
 import ClubBadge from '../components/ClubBadge'
 import ClubTrophyIcon from '../components/ClubTrophyIcon'
+import PlayerNameRow from '../components/PlayerNameRow'
+import RunnerLabelPill from '../components/RunnerLabelPill'
 import { getDisplayName, playerNameOf } from '../utils/playerName'
 import { findPlayerByNickname } from '../api/user'
 import { formatCoins, formatNumber } from '../utils/format'
@@ -372,6 +393,7 @@ import '../game/ui/gameSkin.css'
 import { GameModal, GameActions } from '../game/ui/GameModal'
 import GameButton from '../components/ui/GameButton'
 import AreaText from '../components/AreaText'
+import TotalKmText from '../components/TotalKmText'
 import ScoreText from '../components/ScoreText'
 import { formatArea } from '../utils/formatArea'
 import { blurActiveField } from '../utils/blurActiveField'
@@ -382,6 +404,7 @@ import { useRunSync } from '../hooks/useRunSync'
 import {
   enqueueRun,
   pendingCount,
+  oldestPendingEndedAt,
   removeOutboxRun,
   retryOutboxRun,
 } from '../utils/runOutbox'
@@ -791,6 +814,42 @@ function GamePageInner() {
     toast.push(TERRITORY_LOCKED_MESSAGE, { type: 'info', duration: 2500 })
     return false
   }
+  // Rolled-out zone (GET /v1/territory/rollout/zones, cached with its ETag).
+  // `playerOutsideZone` is true only when BOTH the zones and a real GPS fix are
+  // known - unknown is never "outside" (no chip, no confirm, no overlay).
+  const zones = useTerritoryZones({ enabled: !locating })
+  const playerOutsideZone =
+    hasZones(zones) &&
+    Boolean(liveLocation) &&
+    !isInZone(liveLocation.lat, liveLocation.lng, zones)
+  const [zoneSheetOpen, setZoneSheetOpen] = useState(false)
+  const [zoneLegendSeen, setZoneLegendSeen] = useState(isZoneLegendSeen)
+  // A territory run waiting on "Start anyway": the function that starts it.
+  const [zoneStartPending, setZoneStartPending] = useState(null)
+  const zoneConfirmedRef = useRef(false)
+  // Every territory run start asks this first. -> true = stop here (the
+  // confirm was opened, or Territory is locked); false = go ahead. Outside the
+  // zone the player may still run (pace and effort count) - once they confirm,
+  // the same starter runs again with the confirmation remembered.
+  function territoryStartBlocked(retry) {
+    if (zoneConfirmedRef.current) {
+      zoneConfirmedRef.current = false
+      return false
+    }
+    if (playerOutsideZone) {
+      setZoneStartPending(() => retry)
+      return true
+    }
+    return !requireTerritory()
+  }
+  function confirmZoneStart() {
+    const retry = zoneStartPending
+    setZoneStartPending(null)
+    if (!retry) return
+    zoneConfirmedRef.current = true
+    retry()
+    zoneConfirmedRef.current = false
+  }
   // Gates the "Preparing your run…" loading screen - true only once the
   // basemap has actually finished loading tiles (see TerritoryMap.jsx's
   // PokemonStyleBaseLayer, which fires this on MapLibre's "idle" event), not
@@ -984,6 +1043,8 @@ function GamePageInner() {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [tracker.status, menuOpen])
   const [menuTab, setMenuTab] = useState('me')
+  const [mailView, setMailView] = useState('inbox')
+  const [mailStartView, setMailStartView] = useState('inbox')
   // Me tab sub-sections (same idea as the Shop's shopSection).
   const [meSection, setMeSection] = useState('profile')
   // Run Conquest terms/privacy overlay opened from Settings ('terms'|'privacy').
@@ -1056,11 +1117,17 @@ function GamePageInner() {
   // Territory view (history row -> map): Back exits it first. A ref because
   // the state lives further down this component.
   const focusBackRef = useRef({ open: false, close: () => {} })
+  // Territory popup: Android Back closes it, same as its X.
+  const territoryPopupBackRef = useRef({ open: false, close: () => {} })
   const backButton = useAndroidBackButton({
     layers: [
       {
         isOpen: () => focusBackRef.current.open,
         close: () => focusBackRef.current.close(),
+      },
+      {
+        isOpen: () => territoryPopupBackRef.current.open,
+        close: () => territoryPopupBackRef.current.close(),
       },
       {
         isOpen: () => tourBackRef.current.active,
@@ -1310,21 +1377,24 @@ function GamePageInner() {
       clubWarId: tracker.clubWarId,
     })
   )
+  // Heads-up (never a stop) when a territory run leaves the zone. Reads the
+  // tracker's own accepted fixes - no extra GPS watcher.
+  const zoneExit = useZoneExitWarning({
+    active: tracker.status === 'tracking' && liveRunIsConquer,
+    path: tracker.path,
+    zones,
+  })
   // Server-equivalent "loop not closed" check (territoryRules.js). It can scan
   // the whole trace for a sub-loop, so it only runs on End and while the
   // popup is open - never on every GPS render.
-  const liveLoopOpen = useMemo(
-    () => (confirmAction === 'loop' ? isLoopOpen(tracker.path) : false),
-    [confirmAction, tracker.path]
-  )
-  // Why it's open (never came back vs. closed-but-too-small), for the popup copy.
-  const liveSubLoop = useMemo(
+  const liveLoopCheck = useMemo(
     () =>
       confirmAction === 'loop'
-        ? (diagnoseLoop(tracker.path).subLoop ?? null)
+        ? checkLoopBeforeSubmit(tracker.path, { rules: getTerritoryRules() })
         : null,
     [confirmAction, tracker.path]
   )
+  const liveLoopOpen = liveLoopCheck != null
   const endClickedRef = useRef(false)
   // End: a Conquer run whose loop isn't closed gets the "Loop not closed yet"
   // popup INSTEAD of "End this run?" (one popup, never two).
@@ -1333,7 +1403,7 @@ function GamePageInner() {
     setConfirmAction(
       tracker.status === 'tracking' &&
         liveRunIsConquer &&
-        isLoopOpen(tracker.path)
+        checkLoopBeforeSubmit(tracker.path, { rules: getTerritoryRules() })
         ? 'loop'
         : 'end'
     )
@@ -1868,7 +1938,11 @@ function GamePageInner() {
     return true
   }
 
+  const clubChat = useClubChat(user?.id, isAuthed && Boolean(profile?.clubName))
+
   useGameSocket(isAuthed ? user?.id : null, {
+    onClubChat: clubChat.handleSocketEvent,
+    onConnect: clubChat.handleReconnect,
     onRunProcessed: (outcome) => {
       runOutcomesRef.current[outcome.runId] = outcome
       // A finished run can leave mail behind (results, territory, rewards):
@@ -2288,6 +2362,7 @@ function GamePageInner() {
   // FCM push: token registration + permission ask (never mid-run), and tap
   // routing - a cold-start tap is held until login + game load are done.
   // Foreground pushes use the in-app toast instead of an OS banner.
+  const newsCheckRef = useRef(null)
   const push = usePushNotifications({
     userId: isAuthed ? user?.id : null,
     gameReady,
@@ -2299,12 +2374,21 @@ function GamePageInner() {
           route.tab,
           route.tab === 'race' ? PVP_SOURCES.PUSH_TAP : undefined
         )
-      } else if (route.map) {
+      } else if (route.map || route.news) {
         setMenuOpen(false)
         setRadialOpen(false)
+        // Tapped news push: show the news popup on the HUD.
+        if (route.news) newsCheckRef.current?.()
       }
     },
-    onForeground: (text) => toast.push(text, { type: 'info', duration: 6000 }),
+    onForeground: (text, notification) => {
+      // Broadcast push while the app is open: the popup replaces the toast.
+      if (isBroadcastPush(notification?.data)) {
+        newsCheckRef.current?.()
+        return
+      }
+      if (text) toast.push(text, { type: 'info', duration: 6000 })
+    },
   })
   // Plays the globe rotate-and-dive reveal (GameIntroGlobe) once gameReady
   // flips true, right before the loading overlay lifts - see the overlay's
@@ -2958,8 +3042,12 @@ function GamePageInner() {
     }
 
     let retrying = false
+    let backgrounded = false
 
+    // Only ever resumes while foregrounded, and never when music is 0
+    // (this effect isn't even mounted then - musicMuted is a dependency).
     function tryPlay() {
+      if (document.hidden || backgrounded) return
       resumeAudio()
       audio
         .play()
@@ -2995,30 +3083,65 @@ function GamePageInner() {
     // just works without a fresh gesture once the very first play() this
     // session has already succeeded (same browser-side "unlocked" state
     // a click would grant, it doesn't reset on backgrounding).
-    function handleVisibility() {
-      if (document.hidden) {
-        audio.pause()
-      } else {
-        tryPlay()
+    // Audio only: the run tracker / GPS watch / wake lock have their own
+    // listeners and are untouched. Pausing + suspending the context + clearing
+    // mediaSession removes the iOS lock-screen "Now Playing" player.
+    function goBackground() {
+      backgrounded = true
+      removeRetryListeners()
+      audio.pause()
+      suspendAudio()
+      clearMediaSession()
+    }
+    function goForeground() {
+      backgrounded = false
+      tryPlay() // resumeAudio() + play(); also recovers after a call / Siri
+    }
+    function clearMediaSession() {
+      try {
+        if ('mediaSession' in navigator) {
+          navigator.mediaSession.metadata = null
+          navigator.mediaSession.playbackState = 'none'
+        }
+      } catch {
+        // ignore
       }
     }
+    function handleVisibility() {
+      if (document.hidden) goBackground()
+      else goForeground()
+    }
+    // iOS pauses the element itself on a phone call / Siri; when that ends the
+    // app is still foregrounded and no visibility event fires, so restart it.
+    function handleAudioPaused() {
+      if (!document.hidden && !backgrounded && audio.paused) {
+        setTimeout(() => {
+          if (!document.hidden && !backgrounded && audio.paused) tryPlay()
+        }, 500)
+      }
+    }
+    // Keep the lock-screen controls from ever being offered.
+    clearMediaSession()
+    audio.addEventListener('pause', handleAudioPaused)
 
-    // Native shells: the WebView doesn't always fire visibilitychange when
-    // the OS backgrounds the app, and audio can keep playing under the home
-    // screen - so pause/resume on Capacitor's own app state too.
     let appStateHandle
     if (isNative) {
       appStateHandle = CapacitorApp.addListener('appStateChange', (state) => {
-        if (state.isActive) tryPlay()
-        else audio.pause()
+        if (state.isActive) goForeground()
+        else goBackground()
       })
     }
 
     tryPlay()
     document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('pagehide', goBackground)
+    window.addEventListener('pageshow', handleVisibility)
 
     return () => {
       removeRetryListeners()
+      audio.removeEventListener('pause', handleAudioPaused)
+      window.removeEventListener('pagehide', goBackground)
+      window.removeEventListener('pageshow', handleVisibility)
       document.removeEventListener('visibilitychange', handleVisibility)
       appStateHandle?.then((h) => h.remove())
     }
@@ -3832,9 +3955,9 @@ function GamePageInner() {
   // Plain territory draw - same "3 2 1 GO" pre-run countdown as PvP races
   // and guided route runs (see beginCountdownThenStart).
   function handleStartRun() {
-    if (!requireTerritory()) return
+    if (territoryStartBlocked(handleStartRun)) return
     // Up front, before the run: a Conquer run only claims land if it reaches
-    // the server within 48 h of ending.
+    // the server within 7 days of ending.
     if (offline) {
       toast.push(`You're offline. ${LATE_TERRITORY_COPY.queuedWarning}`, {
         type: 'info',
@@ -3892,16 +4015,16 @@ function GamePageInner() {
   // flow every other run uses - a closed loop is still what gets saved as
   // territory, the route is only ever a guide, never submitted itself.
   function handleRunViewedRoute() {
-    if (!requireTerritory()) return
+    if (territoryStartBlocked(handleRunViewedRoute)) return
     setFollowingRoute(true)
     beginCountdownThenStart(() =>
       tracker.start(null, { heroId: activeHeroId ?? null })
     )
   }
 
-  function handleCancelTracking() {
+  async function handleCancelTracking() {
     tracker.stop()
-    tracker.clearPendingRun()
+    await tracker.clearPendingRun()
     tracker.clearRunIssue() // a deliberate discard is not a GPS problem
   }
 
@@ -3944,23 +4067,12 @@ function GamePageInner() {
     }
   }, [tracker.status, followingRoute])
 
-  // The territory info box closes itself after a few seconds (the Close
-  // button still works). Each new tap sets a fresh object, restarting the
-  // timer, and closing it also clears the map highlight, same as Close.
-  // Suppressed while a run-this-territory size/distance warning is up -
-  // that's an active decision (Continue anyway / Cancel), not something
-  // that should get yanked away mid-read. Longer when a Run/Defend button
-  // is actually showing (a real decision to make, not just a glance) than
-  // the plain read-only case.
+  // The territory info box stays open until the player closes it (X, Android
+  // Back, Run This Territory, View Profile, or a run starting). No timer, no
+  // backdrop/map/Escape close, and data refreshes update it in place.
   useEffect(() => {
-    if (!highlightedEntry || territoryRunWarning) return
-    const canRun = (highlightedEntry.points?.length || 0) >= 3
-    const autoClose = setTimeout(
-      () => setHighlightedEntry(null),
-      canRun ? 8000 : 4000
-    )
-    return () => clearTimeout(autoClose)
-  }, [highlightedEntry, territoryRunWarning])
+    if (tracker.status === 'tracking') setHighlightedEntry(null)
+  }, [tracker.status])
 
   // Dev/e2e only (stripped from production builds): lets the screenshot spec
   // put the popup into its loading / error states, which no live code path
@@ -4075,14 +4187,17 @@ function GamePageInner() {
         ownerPictureCacheRef.current.set(parcel.ownerId, url)
         const resolved = resolveFileUrl(url) || null
         if (!resolved) return
-        setHighlightedEntry((e) =>
+        const fill = (e) =>
           e && e.userId === parcel.ownerId && !e.avatarSrc
             ? { ...e, avatarSrc: resolved }
             : e
+        setHighlightedEntry(fill)
+        setTerritoryFocus((f) =>
+          f?.entry ? { ...f, entry: fill(f.entry) } : f
         )
       })
     }
-    setHighlightedEntry({
+    const tappedEntry = {
       userId: parcel.ownerId,
       fullName: parcel.ownerName,
       nickname: parcel.ownerNickname,
@@ -4101,7 +4216,33 @@ function GamePageInner() {
       // itself, so a shape is normally exactly one.
       parcelIds: parcel.sourceIds || [],
       shieldedUntilMs: parcel.shieldedUntilMs ?? null,
-    })
+    }
+    // A tap opens the territory view first (fly + neon reveal on the visible
+    // map); its banner's "View more" opens the popup. A run in progress /
+    // offline can't take over the map: show the popup directly.
+    if (
+      mapFocusBlockedReason({ runBusy, offline }) ||
+      !parcel.points ||
+      parcel.points.length < 3
+    ) {
+      setHighlightedEntry(tappedEntry)
+      return
+    }
+    handleShowTerritoryOnMap(
+      {
+        id: parcel.sourceIds?.[0] ?? null,
+        outline: parcel.points.map((p) => [p.lng, p.lat]),
+        areaSqMeters: parcel.area,
+        currentScore: runScore,
+      },
+      {
+        userId: parcel.ownerId,
+        name: isMine ? 'You' : playerNameOf(tappedEntry),
+        color: parcel.color,
+        from: null, // Back just closes the view
+        entry: tappedEntry, // "View more" opens the popup for this
+      }
+    )
   }
 
   function handleShieldApplied(entry, resp) {
@@ -4122,13 +4263,17 @@ function GamePageInner() {
     setHighlightedEntry(null)
     setTerritoryRunWarning(null)
   }
+  territoryPopupBackRef.current = {
+    open: Boolean(highlightedEntry),
+    close: closeTerritoryPopup,
+  }
 
   // Territory history row -> "Show on map". Never hijacks the map during a
   // run; needs internet (tiles); closes the profile/popup, flies there and
   // shows a "Viewing <name>'s territory" banner whose Back reopens them.
   const [territoryFocus, setTerritoryFocus] = useState(null)
   const runBusy = tracker.status !== 'idle' || Boolean(tracker.pendingRun)
-  function handleShowTerritoryOnMap(row, { userId, name, color, from }) {
+  function handleShowTerritoryOnMap(row, { userId, name, color, from, entry }) {
     const blocked = mapFocusBlockedReason({ runBusy, offline })
     if (blocked) {
       toast.push(blocked, { type: 'info', duration: 2500 })
@@ -4144,7 +4289,8 @@ function GamePageInner() {
       areaSqMeters: row.areaSqMeters ?? null,
       parcelId: row.id ?? null,
       rowScore: row.currentScore ?? null,
-      from, // { profile } | { entry } - what Back reopens
+      from, // { profile } | { entry } | null - what Back reopens
+      entry: entry ?? from?.entry ?? null, // what "View more" opens
     })
     setViewingProfile(null)
     setHighlightedEntry(null)
@@ -4164,6 +4310,18 @@ function GamePageInner() {
   const focusScore = focusParcel
     ? parcelRunScore([focusParcel])
     : (territoryFocus?.rowScore ?? null)
+  // Owner's profile picture for the banner badge (flag when there is none).
+  const focusAvatar = territoryFocus
+    ? (territoryFocus.userId && territoryFocus.userId === user?.id
+        ? resolveFileUrl(user?.profilePictureUrl)
+        : null) ||
+      territoryFocus.entry?.avatarSrc ||
+      resolveFileUrl(
+        territoryFocus.from?.profile?.profilePictureUrl ||
+          territoryFocus.from?.entry?.avatarSrc
+      ) ||
+      null
+    : null
   const reduceMotion = useReducedMotion()
   // Single exit for the territory view: clears the map lock + ghost layer
   // (they live on `territoryFocus`), plays the banner's fade-out, and - for
@@ -4176,6 +4334,13 @@ function GamePageInner() {
     else if (restore && cur.from?.entry) setHighlightedEntry(cur.from.entry)
   }
   const closeTerritoryFocus = () => clearTerritoryFocus({ restore: true })
+  // Banner "View more": swap the territory view for the owner popup.
+  function openTerritoryPopupFromFocus() {
+    const entry = territoryFocus?.entry
+    if (!entry) return
+    setTerritoryFocus(null)
+    setHighlightedEntry(entry)
+  }
   focusBackRef.current = {
     open: Boolean(territoryFocus),
     close: closeTerritoryFocus,
@@ -4221,7 +4386,9 @@ function GamePageInner() {
   // skips the size warning below, used by the warning toast's own
   // "Continue anyway" button.
   function handleRunTerritory(entry, { force = false } = {}) {
-    if (!requireTerritory()) return
+    if (territoryStartBlocked(() => handleRunTerritory(entry, { force }))) {
+      return
+    }
     if (!entry?.points || entry.points.length < 3) return
     if (tracker.status !== 'idle' || pendingRun) return
     if (!playerLocation) {
@@ -4314,7 +4481,7 @@ function GamePageInner() {
   }
 
   function discardDraft() {
-    tracker.clearPendingRun()
+    return tracker.clearPendingRun()
   }
 
   // Everything the player sees after a run was accepted by the server: the
@@ -4323,6 +4490,9 @@ function GamePageInner() {
   // uploading (fromQueue: that one must not touch the draft/saving state of
   // whatever else is on screen).
   function presentSubmittedRun(run, created, submittedAt, { fromQueue }) {
+    // The server has the run: tombstone it before anything else so a kill
+    // before the stores are cleared can never resume it.
+    markRunClosed(run.clientRunId)
     // The History list's every page shifts by one with a new run saved -
     // next time the Me tab is open, it re-fetches from page 1 instead of
     // showing the now-stale cache.
@@ -4426,7 +4596,7 @@ function GamePageInner() {
       // doesn't show (same as today) rather than showing a wrong number.
       setTimeout(refreshProfileAfterRun, 3000)
     } else if (isLateForTerritory(run.endedAt)) {
-      // Recorded 48 h+ ago (offline for a long time): the server gives such a
+      // Recorded 7 days+ ago (offline for a long time): the server gives such a
       // run XP and score but no territory - say so instead of waiting for a
       // territory result that will never come.
       settledRunIdRef.current = created.id
@@ -4454,7 +4624,7 @@ function GamePageInner() {
       summary: buildRunSummary(run),
       meta: buildRunMeta({ heroId: activeHeroId ?? null }),
     })
-    tracker.clearPendingRun()
+    await tracker.clearPendingRun()
     setSaving(false)
     setSaveError(null)
     if (run.challengeId) {
@@ -5123,6 +5293,39 @@ function GamePageInner() {
     ? isTerritoryMode(postRunModeOf(pendingRun))
     : false
 
+  // The player's real loop for the capture-pace card ("With your loop"):
+  // while running or on the pre-submit screen. Otherwise the card uses what-if
+  // circles of 3/5/10 km.
+  const livePath = tracker.status === 'tracking' ? tracker.path : null
+  const popupLoopMetrics = useMemo(() => {
+    if (pendingRun && draftEval) {
+      const pts = pendingRun.points
+      return {
+        distanceMeters: pendingRun.distance,
+        areaSqMeters: draftArea,
+        perimeterMeters: draftPerimeter,
+        closureGapMeters:
+          draftEval.result.closureGapMeters ??
+          (pts?.length >= 2
+            ? haversineDistance(pts[0], pts[pts.length - 1])
+            : null),
+      }
+    }
+    if (livePath && livePath.length >= 3) {
+      return {
+        distanceMeters: tracker.liveDistance,
+        areaSqMeters: polygonAreaSqMeters(livePath),
+        perimeterMeters: loopPerimeterMeters(livePath),
+        closureGapMeters: haversineDistance(
+          livePath[0],
+          livePath[livePath.length - 1]
+        ),
+      }
+    }
+    return null
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingRun, draftEval, livePath, draftArea, draftPerimeter])
+
   const allMenuTabs = [
     { id: 'leaderboard', label: 'Leaderboard', Icon: IconTrophy, tone: 'gold' },
     { id: 'club', label: 'Club', Icon: IconUsers, tone: 'green' },
@@ -5468,6 +5671,32 @@ function GamePageInner() {
   }, [welcomeOpen])
   // The claim popup shows the balance too: re-read it as it opens.
   const dailyRewardOpen = dailyReward.state.open
+  // Admin news popup on the HUD. Waits (queued) for runs, every other popup,
+  // open menus/sheets and the walkthrough; important notices keep their own
+  // popup and go first.
+  const newsPopup = useNewsPopup({
+    userId: isAuthed ? user?.id : null,
+    blocked:
+      popupBase ||
+      tourWait !== null ||
+      tour.active ||
+      tour.pending ||
+      dailyReward.state.open,
+  })
+  newsCheckRef.current = newsPopup.check
+  // Opening the Mailbox News tab marks everything in it as seen.
+  const markNewsSeen = newsPopup.markSeen
+  useEffect(() => {
+    if (!menuOpen || menuTab !== 'mail') {
+      setMailStartView('inbox')
+      setMailView('inbox')
+    }
+  }, [menuOpen, menuTab])
+  useEffect(() => {
+    if (menuOpen && menuTab === 'mail' && mailView === 'news') {
+      markNewsSeen(mailbox.broadcasts.map((b) => b.id))
+    }
+  }, [menuOpen, menuTab, mailView, mailbox.broadcasts, markNewsSeen])
   useEffect(() => {
     if (dailyRewardOpen) refreshFahhcoin()
   }, [dailyRewardOpen])
@@ -5601,6 +5830,7 @@ function GamePageInner() {
           center={center}
           playerLocation={playerLocation}
           hasFix={Boolean(liveLocation)}
+          zones={zones}
           snapToPlayer={!gameReady || introPlaying}
           territories={nearbyParcels}
           livePath={tracker.path}
@@ -5608,6 +5838,7 @@ function GamePageInner() {
           highlightOwnerId={highlightedOwnerId}
           highlightParcelId={highlightedEntry?.parcelId ?? null}
           focusTerritory={territoryFocus?.focus ?? null}
+          onFocusDismiss={closeTerritoryFocus}
           avatarSrc={avatarSrc}
           playerHeading={playerHeading}
           playerColor={equippedShade}
@@ -5753,6 +5984,52 @@ function GamePageInner() {
           <strong>Location is off</strong>
           <span>Enable location for Run Conquest to find your area.</span>
         </div>
+      )}
+
+      {gameReady &&
+        !introPlaying &&
+        playerOutsideZone &&
+        tracker.status !== 'tracking' && (
+          <ZoneOutsideChip onOpen={() => setZoneSheetOpen(true)} />
+        )}
+      {gameReady &&
+        !introPlaying &&
+        hasZones(zones) &&
+        !zoneLegendSeen &&
+        tracker.status !== 'tracking' && (
+          <ZoneLegendChip
+            onDismiss={() => {
+              markZoneLegendSeen()
+              setZoneLegendSeen(true)
+            }}
+          />
+        )}
+      {gameReady && (zoneExit.visible || zoneExit.backInside) && (
+        <ZoneExitNotice
+          visible={zoneExit.visible}
+          backInside={zoneExit.backInside}
+          distanceMeters={zoneExit.distanceMeters}
+          bearingDeg={zoneExit.bearingDeg}
+          facingDeg={playerHeading}
+          onDismiss={zoneExit.dismiss}
+        />
+      )}
+      {zoneSheetOpen && (
+        <ZoneOutsideSheet
+          alreadyRequested={rolloutStatus.state.phase === 'alreadyRequested'}
+          justRequested={rolloutStatus.state.justRequested}
+          requestCount={rolloutStatus.state.requestCount}
+          submitting={rolloutStatus.state.submitting}
+          submitError={rolloutStatus.state.submitError}
+          onRequest={rolloutStatus.request}
+          onClose={() => setZoneSheetOpen(false)}
+        />
+      )}
+      {zoneStartPending && (
+        <ZoneStartConfirm
+          onStart={confirmZoneStart}
+          onCancel={() => setZoneStartPending(null)}
+        />
       )}
 
       {gameReady && !introPlaying && rolloutStatus.showModal && (
@@ -6032,6 +6309,7 @@ function GamePageInner() {
       <ConnectionBanner
         enabled={gameReady && !introPlaying}
         waiting={pendingCount(runSync.runs)}
+        oldestQueuedEndedAt={oldestPendingEndedAt(runSync.runs)}
         territoryUpdatedAt={territoryStaleAt}
         onOpen={() => {
           // Tap the pill: straight to the pending-runs list in the Me tab.
@@ -6121,6 +6399,19 @@ function GamePageInner() {
           <BroadcastPrompt
             notices={announcementNotices.queue}
             onDismiss={announcementNotices.dismiss}
+          />
+        )}
+        {newsPopup.current && announcementNotices.queue.length === 0 && (
+          <BroadcastPrompt
+            key={newsPopup.current.id}
+            notices={[newsPopup.current]}
+            onDismiss={newsPopup.dismiss}
+            onOpenMailbox={() => {
+              newsPopup.dismiss()
+              setMailStartView('news')
+              setMailView('news')
+              openMenu('mail')
+            }}
           />
         )}
       </AnimatePresence>
@@ -6231,7 +6522,9 @@ function GamePageInner() {
                           }
                           if (item.tab === 'conquer') {
                             // Locked: just the message - the menu stays as is.
-                            if (!requireTerritory()) return
+                            // (Outside the zone handleStartRun asks to confirm.)
+                            if (!playerOutsideZone && !requireTerritory())
+                              return
                             setRadialOpen(false)
                             handleStartRun()
                             return
@@ -6720,7 +7013,11 @@ function GamePageInner() {
         open={confirmAction === 'loop'}
         onClose={() => setConfirmAction(null)}
         tone="warning"
-        title="Loop not closed yet"
+        title={
+          liveLoopCheck
+            ? preSubmitCopy(liveLoopCheck, territoryRules).title
+            : 'Loop not closed'
+        }
         overlayClassName="game-end-run-overlay"
       >
         <p className="game-end-run-summary" data-testid="loop-warning-stats">
@@ -6730,9 +7027,9 @@ function GamePageInner() {
           {formatDuration(tracker.elapsedSeconds)}
         </p>
         <p className="game-end-run-summary">
-          Close your loop to capture territory.{' '}
-          {openLoopHint(liveSubLoop, territoryRules)} If you end now, no
-          territory will be claimed.
+          {liveLoopCheck && preSubmitCopy(liveLoopCheck, territoryRules).why} If
+          you end now, the run still counts for distance and XP, but no
+          territory will be captured.
         </p>
         <GameActions>
           <GameButton onClick={() => setConfirmAction(null)}>
@@ -7027,94 +7324,112 @@ function GamePageInner() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                onClick={(e) => {
-                  // Backdrop tap closes (the layer ignores pointer events, so
-                  // this only fires through the popup's own scrim, see CSS).
-                  if (e.target === e.currentTarget) closeTerritoryPopup()
-                }}
               >
-                <TerritoryPopup
-                  status={highlightedEntry.status || 'ready'}
-                  isMine={isMine}
-                  name={playerNameOf(highlightedEntry)}
-                  player={highlightedEntry}
-                  avatarSrc={highlightedEntry.avatarSrc}
-                  color={highlightedEntry.color}
-                  level={isMine ? profileLevel : null}
-                  clubTag={isMine ? profile?.clubName || null : null}
-                  areaSqMeters={highlightedEntry.areaSqMeters}
-                  runScore={highlightedEntry.runScore}
-                  // playerLocation can be the map's fallback centre; only a real fix
-                  // makes the distance meaningful.
-                  hasLocation={Boolean(liveLocation)}
-                  startDistanceMeters={
-                    previewRoute?.startDistanceMeters ?? null
-                  }
-                  startDistanceText={
-                    previewRoute
-                      ? formatMeters(previewRoute.startDistanceMeters)
-                      : null
-                  }
-                  canRun={canRun}
-                  runBlockedReason={runBlockedReason}
-                  hasVisibleParcels={highlightHasVisibleParcels}
-                  warning={territoryRunWarning}
-                  shieldedUntilMs={highlightedEntry.shieldedUntilMs ?? null}
-                  onApplyShield={
-                    isMine
-                      ? () =>
-                          setApplyShieldFor({
-                            entry: highlightedEntry,
-                            parcelId: highlightedEntry.parcelIds?.[0],
-                            areaSqMeters: highlightedEntry.areaSqMeters,
-                          })
-                      : undefined
-                  }
-                  applyShieldBlockedReason={
-                    (highlightedEntry.parcelIds?.length || 0) !== 1
-                      ? 'This territory is made of several parts. Shield them one by one.'
-                      : null
-                  }
-                  onClose={closeTerritoryPopup}
-                  onRun={() => handleRunTerritory(highlightedEntry)}
-                  onForceRun={() =>
-                    handleRunTerritory(highlightedEntry, { force: true })
-                  }
-                  onCancelWarning={() => setTerritoryRunWarning(null)}
-                  historySlot={
-                    highlightedEntry.userId ? (
-                      <TerritoryHistory
-                        userId={highlightedEntry.userId}
-                        isOwn={isMine}
-                        onOpenRun={isMine ? handleViewRun : undefined}
-                        previewCount={1}
-                        mapBlocked={runBusy}
-                        tapped={{
-                          ids: highlightedEntry.parcelIds,
-                          area: highlightedEntry.areaSqMeters,
-                          points: highlightedEntry.points,
-                        }}
-                        onShowOnMap={(row) =>
-                          handleShowTerritoryOnMap(row, {
-                            userId: highlightedEntry.userId,
-                            name: playerNameOf(highlightedEntry),
-                            color: highlightedEntry.color,
-                            from: { entry: highlightedEntry },
-                          })
-                        }
-                      />
-                    ) : null
-                  }
-                  onProfile={() => {
-                    setViewingProfile(highlightedEntry)
-                    setHighlightedEntry(null)
-                  }}
-                  onRetry={() =>
-                    setHighlightedEntry((e) =>
-                      e ? { ...e, status: undefined } : e
-                    )
-                  }
-                />
+                <ErrorBoundary
+                  name="territory-popup"
+                  key={highlightedEntry.parcelIds?.join(',') || 'popup'}
+                  fallback={() => (
+                    <div
+                      role="alert"
+                      className="tp-card"
+                      style={{ padding: 16 }}
+                    >
+                      <p>Couldn’t show this territory.</p>
+                      <button type="button" onClick={closeTerritoryPopup}>
+                        Close
+                      </button>
+                    </div>
+                  )}
+                >
+                  <TerritoryPopup
+                    status={highlightedEntry.status || 'ready'}
+                    isMine={isMine}
+                    name={playerNameOf(highlightedEntry)}
+                    player={highlightedEntry}
+                    avatarSrc={highlightedEntry.avatarSrc}
+                    color={highlightedEntry.color}
+                    level={isMine ? profileLevel : null}
+                    clubTag={isMine ? profile?.clubName || null : null}
+                    areaSqMeters={highlightedEntry.areaSqMeters}
+                    runScore={highlightedEntry.runScore}
+                    // playerLocation can be the map's fallback centre; only a real fix
+                    // makes the distance meaningful.
+                    hasLocation={Boolean(liveLocation)}
+                    startDistanceMeters={
+                      previewRoute?.startDistanceMeters ?? null
+                    }
+                    startDistanceText={
+                      previewRoute
+                        ? formatMeters(previewRoute.startDistanceMeters)
+                        : null
+                    }
+                    canRun={canRun}
+                    runBlockedReason={runBlockedReason}
+                    hasVisibleParcels={highlightHasVisibleParcels}
+                    warning={territoryRunWarning}
+                    shieldedUntilMs={highlightedEntry.shieldedUntilMs ?? null}
+                    onApplyShield={
+                      isMine
+                        ? () =>
+                            setApplyShieldFor({
+                              entry: highlightedEntry,
+                              parcelId: highlightedEntry.parcelIds?.[0],
+                              areaSqMeters: highlightedEntry.areaSqMeters,
+                            })
+                        : undefined
+                    }
+                    parcelId={
+                      highlightedEntry.parcelIds?.length === 1
+                        ? highlightedEntry.parcelIds[0]
+                        : null
+                    }
+                    loopMetrics={popupLoopMetrics}
+                    applyShieldBlockedReason={
+                      (highlightedEntry.parcelIds?.length || 0) !== 1
+                        ? 'This territory is made of several parts. Shield them one by one.'
+                        : null
+                    }
+                    onClose={closeTerritoryPopup}
+                    onRun={() => handleRunTerritory(highlightedEntry)}
+                    onForceRun={() =>
+                      handleRunTerritory(highlightedEntry, { force: true })
+                    }
+                    onCancelWarning={() => setTerritoryRunWarning(null)}
+                    historySlot={
+                      highlightedEntry.userId ? (
+                        <TerritoryHistory
+                          userId={highlightedEntry.userId}
+                          isOwn={isMine}
+                          onOpenRun={isMine ? handleViewRun : undefined}
+                          previewCount={1}
+                          mapBlocked={runBusy}
+                          tapped={{
+                            ids: highlightedEntry.parcelIds,
+                            area: highlightedEntry.areaSqMeters,
+                            points: highlightedEntry.points,
+                          }}
+                          onShowOnMap={(row) =>
+                            handleShowTerritoryOnMap(row, {
+                              userId: highlightedEntry.userId,
+                              name: playerNameOf(highlightedEntry),
+                              color: highlightedEntry.color,
+                              from: { entry: highlightedEntry },
+                            })
+                          }
+                        />
+                      ) : null
+                    }
+                    onProfile={() => {
+                      setViewingProfile(highlightedEntry)
+                      setHighlightedEntry(null)
+                    }}
+                    onRetry={() =>
+                      setHighlightedEntry((e) =>
+                        e ? { ...e, status: undefined } : e
+                      )
+                    }
+                  />
+                </ErrorBoundary>
               </motion.div>
             )
           })()}
@@ -7623,6 +7938,7 @@ function GamePageInner() {
                   onOpenClubHandled={() => setOpenClubId(null)}
                   onViewRoute={handleViewRoute}
                   onGetCoins={openCoinShop}
+                  chat={profile?.clubName ? clubChat : null}
                 />
               </div>
             )}
@@ -7656,6 +7972,8 @@ function GamePageInner() {
               <div className="game-menu-panel">
                 <MailPanel
                   mailbox={mailbox}
+                  initialView={mailStartView}
+                  onViewChange={setMailView}
                   canDeleteNews={isAdmin(user)}
                   onClaimed={handleMailClaimed}
                   // Names a gifted item from the catalog when it is already
@@ -7776,14 +8094,16 @@ function GamePageInner() {
                           loading={userLoading || !profile}
                         />
                         {playerNameOf(user) && (
-                          <p className="game-menu-player-name game-menu-player-name-row">
-                            <span className="game-menu-player-name-text">
-                              {playerNameOf(user)}
-                            </span>
+                          <PlayerNameRow name={playerNameOf(user)}>
+                            <RunnerLabelPill
+                              player={user}
+                              isSelf
+                              loaded={!!user}
+                            />
                             <StreakBadge
                               count={profile?.streakCount ?? user?.streakCount}
                             />
-                          </p>
+                          </PlayerNameRow>
                         )}
                         {user && !user.nickname?.trim() && (
                           <NicknameCard onSaved={replaceUser} />
@@ -7794,9 +8114,11 @@ function GamePageInner() {
                           </p>
                         )}
                         <div className="game-menu-summary">
-                          <span className="game-menu-summary-value">
+                          <span className="game-menu-summary-value game-menu-km">
+                            <IconFlag width="0.8em" height="0.8em" />
                             <AreaText value={profile?.totalAreaSqMeters} />
                           </span>
+                          <TotalKmText value={profile?.totalKm} />
                           {profile?.clubName && (
                             <span className="game-menu-summary-label game-menu-summary-club">
                               <ClubBadge name={profile.clubName} size={24} />
@@ -8306,8 +8628,26 @@ function GamePageInner() {
                   : { type: 'spring', stiffness: 420, damping: 30 }
               }
             >
-              <span className="tf-badge" aria-hidden="true">
-                <IconFlag />
+              <span
+                className={`tf-badge${focusAvatar ? ' has-photo' : ''}`}
+                aria-hidden="true"
+              >
+                {focusAvatar ? (
+                  <AvatarWithBorder
+                    size={32}
+                    src={focusAvatar}
+                    name={territoryFocus.name}
+                    player={territoryFocus.entry}
+                    userId={territoryFocus.userId}
+                    mine={
+                      Boolean(territoryFocus.userId) &&
+                      territoryFocus.userId === user?.id
+                    }
+                    className="tf-avatar"
+                  />
+                ) : (
+                  <IconFlag />
+                )}
               </span>
               <span className="tf-text">
                 <span className="tf-name">
@@ -8333,15 +8673,27 @@ function GamePageInner() {
                 <IconTrophy aria-hidden="true" />
                 <ScoreText value={focusScore} />
               </span>
-              <GameButton
-                variant="accent"
-                size="sm"
-                icon={<IconChevronLeft />}
-                onClick={closeTerritoryFocus}
-                data-testid="territory-focus-close"
-              >
-                Back
-              </GameButton>
+              {territoryFocus.entry ? (
+                <GameButton
+                  variant="neutral"
+                  size="sm"
+                  className="territory-focus-more"
+                  onClick={openTerritoryPopupFromFocus}
+                  data-testid="territory-focus-more"
+                >
+                  View more
+                </GameButton>
+              ) : (
+                <GameButton
+                  variant="accent"
+                  size="sm"
+                  icon={<IconChevronLeft />}
+                  onClick={closeTerritoryFocus}
+                  data-testid="territory-focus-close"
+                >
+                  Back
+                </GameButton>
+              )}
             </motion.div>
           </div>
         )}

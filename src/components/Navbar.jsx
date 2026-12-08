@@ -239,6 +239,11 @@ export default function Navbar() {
                       </Link>
                     )}
                     {canManageEvents(verifiedUser) && (
+                      <Link to="/admin/growth" onClick={close}>
+                        Growth
+                      </Link>
+                    )}
+                    {canManageEvents(verifiedUser) && (
                       <Link to="/admin/sponsor-report" onClick={close}>
                         Sponsor Report
                       </Link>
@@ -272,7 +277,7 @@ export default function Navbar() {
                       size={22}
                       src={resolveFileUrl(user.profilePictureUrl)}
                       name={playerNameOf(user)}
-                      animated={false}
+                      animated
                       className="navbar-user-photo"
                       wrapClassName="navbar-user-avatar"
                     />

@@ -40,6 +40,7 @@ const EventReportPage = lazy(() => import('./pages/EventReportPage'))
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const GameMechanicsPage = lazy(() => import('./pages/GameMechanicsPage'))
 const FraudFlagsPage = lazy(() => import('./pages/FraudFlagsPage'))
+const GrowthReportPage = lazy(() => import('./pages/GrowthReportPage'))
 const SponsorReportPage = lazy(() => import('./pages/SponsorReportPage'))
 
 // Every website route (marketing home, events, shop, admin, ...). Lazy-loaded
@@ -133,6 +134,7 @@ export default function WebShell() {
           path="/admin/fraud-flags"
           element={staffOnly(<FraudFlagsPage />)}
         />
+        <Route path="/admin/growth" element={staffOnly(<GrowthReportPage />)} />
         <Route
           path="/admin/sponsor-report"
           element={staffOnly(<SponsorReportPage />)}

@@ -14,14 +14,14 @@ const rec = (over = {}, status = 'waiting') => ({
     mode: 'conquer',
     distance: 3000,
     duration: 900,
-    startedAt: ago(50),
-    endedAt: ago(49.7),
+    startedAt: ago(171),
+    endedAt: ago(170.7),
     ...over,
   },
 })
 
 describe('Run saved popup', () => {
-  it('Conquer: saved, uploads when online, territory pending + 48 h warning', () => {
+  it('Conquer: saved, uploads when online, territory pending + 7-day warning', () => {
     render(<OfflineRunSavedModal run={rec()} onClose={() => {}} />)
     expect(screen.getByTestId('offline-saved-status').textContent).toMatch(
       /1 run waiting/
@@ -30,9 +30,9 @@ describe('Run saved popup', () => {
     expect(document.body.textContent).toMatch(/claim territory/)
     expect(
       screen.getByTestId('offline-saved-late-warning').textContent
-    ).toMatch(/48 hours/)
+    ).toMatch(/7 days/)
   })
-  it('Training: no territory wording and no 48 h warning', () => {
+  it('Training: no territory wording and no 7-day warning', () => {
     render(
       <OfflineRunSavedModal
         run={rec({ mode: 'training' })}
@@ -45,14 +45,14 @@ describe('Run saved popup', () => {
 })
 
 describe('Pending runs: late territory note', () => {
-  it('a queued Conquer run past 48 h says territory will not count', () => {
+  it('a queued Conquer run past 7 days says territory will not count', () => {
     render(<PendingRunsList runs={[rec()]} now={NOW} />)
     expect(screen.getByTestId('pending-run-late').textContent).toMatch(
       /Too late for territory/
     )
   })
   it('close to the limit it warns with the hours left', () => {
-    render(<PendingRunsList runs={[rec({ endedAt: ago(40) })]} now={NOW} />)
+    render(<PendingRunsList runs={[rec({ endedAt: ago(160) })]} now={NOW} />)
     expect(screen.getByTestId('pending-run-late').textContent).toMatch(
       /8 h left/
     )

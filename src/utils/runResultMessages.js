@@ -15,7 +15,11 @@
 //     'support'], retryable }
 import { getTerritoryRules } from '../game/territoryRules'
 import { formatArea } from './formatArea'
-import { LATE_TERRITORY_HOURS, MAX_SUBMISSION_AGE_DAYS } from './runLate'
+import {
+  LATE_TERRITORY_COPY,
+  LATE_TERRITORY_DAYS,
+  MAX_SUBMISSION_AGE_DAYS,
+} from './runLate'
 import { GAME_CONTACT_EMAIL } from '../constants/gameLegal'
 
 export const RUN_ACTION = Object.freeze({
@@ -150,8 +154,8 @@ export function describeRunOutcome(breakdown, { mode, loop } = {}) {
         'LATE_NO_TERRITORY',
         'info',
         'Uploaded too late for territory',
-        `Uploaded over ${LATE_TERRITORY_HOURS} h after the run, so XP only.`,
-        `Upload within ${LATE_TERRITORY_HOURS} h to claim land.`,
+        LATE_TERRITORY_COPY.message,
+        `Upload within ${LATE_TERRITORY_DAYS} days to claim land.`,
         outcome
       )
     case 'LOOP_NOT_CLOSED':

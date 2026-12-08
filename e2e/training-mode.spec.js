@@ -179,10 +179,10 @@ test.describe('Training is separate from territory', () => {
       expect(hud).not.toMatch(/loop area|perimeter|territor/i)
       await shot('1-during-run-hud')
 
-      // End -> the plain confirm, never "Loop not closed yet".
+      // End -> the plain confirm, never "Loop not closed".
       await page.locator('.game-run-btn-end').click()
       await expect(page.getByText('End this run?')).toBeVisible()
-      await expect(page.getByText('Loop not closed yet')).toHaveCount(0)
+      await expect(page.getByText('Loop not closed')).toHaveCount(0)
       await shot('2-end-confirm')
       await page.getByRole('button', { name: 'Yes, End' }).click()
 
@@ -227,13 +227,13 @@ test.describe('Training is separate from territory', () => {
     })
   }
 
-  test('Conquer + open path: still warns "Loop not closed yet", sends no mode', async ({
+  test('Conquer + open path: still warns "Loop not closed", sends no mode', async ({
     mockedPage: page,
   }, testInfo) => {
     const posts = await setup(page, { shape: 'zigzag', training: false })
     await page.getByRole('button', { name: /run controls/ }).click()
     await page.locator('.game-run-btn-end').click()
-    await expect(page.getByText('Loop not closed yet')).toBeVisible()
+    await expect(page.getByText('Loop not closed')).toBeVisible()
     if (testInfo.project.name === 'mobile-390') {
       fs.mkdirSync(OUT, { recursive: true })
       await page.screenshot({ path: `${OUT}/6-conquer-open-path-warning.png` })

@@ -3029,10 +3029,49 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
+  width: 100%;
   max-width: 100%;
   min-width: 0;
 }
+/* Spacer + badges mirror each other so the name is dead centre (see
+   PlayerNameRow). Badges never shrink or truncate; the name ellipsizes. */
+.game-menu-player-name-side {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.game-menu-player-name-aside {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: max-content;
+}
+.game-menu-player-name-aside > * {
+  flex: none;
+}
+.game-menu-player-name-row.is-inline .game-menu-player-name-side:first-child,
+.game-menu-player-name-row.is-stacked .game-menu-player-name-side:first-child {
+  display: none;
+}
+.game-menu-player-name-row.is-inline .game-menu-player-name-aside {
+  flex: none;
+  min-width: 0;
+}
+.game-menu-player-name-row.is-stacked {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  row-gap: 4px;
+}
+.game-menu-player-name-row.is-stacked .game-menu-player-name-text {
+  flex: 1 1 100%;
+  text-align: left;
+}
+.game-menu-player-name-row.is-stacked .game-menu-player-name-aside {
+  flex: 1 1 100%;
+  min-width: 0;
+}
 .game-menu-player-name-text {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5015,9 +5054,20 @@
    banner has the top of the screen to itself. They fade back in when the class
    drops - any dismiss path (Back, another territory, a run starting, app
    resume) goes through the same territoryFocus state. */
+.game-fab-wrap,
+.game-controls {
+  transition:
+    opacity 0.2s ease,
+    visibility 0s linear 0s;
+}
 .game-page.is-territory-focus .game-fab-wrap,
 .game-page.is-territory-focus .game-controls {
-  display: none;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.2s ease,
+    visibility 0s linear 0.2s;
 }
 .game-hud,
 .game-hud-level,
@@ -5080,4 +5130,21 @@
 /* Forced nickname prompt: same card as the Me tab, inside a popup. */
 .nickname-modal .nickname-card {
   margin: 0;
+}
+
+.game-menu-km {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.game-menu-km-logged {
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--game-gold);
+  --game-text-stroke-width: 0px;
+  --game-text-shadow: none;
 }

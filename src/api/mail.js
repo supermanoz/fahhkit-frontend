@@ -72,6 +72,12 @@ export function publishBroadcast(title, body, image) {
   return postForm('/v1/mail/admin/broadcast', formData)
 }
 
+// Admin only - deactivates a broadcast so it disappears from every player's
+// News tab (backend soft-deletes it).
+export function deleteBroadcast(id) {
+  return deleteJson(`/v1/mail/admin/broadcast/${id}`)
+}
+
 // Admin only - gifts one store item to a single player via a claimable
 // STORE_ITEM_GRANT mail (same claim flow as any other grant in their inbox).
 export function sendStoreItemGrant(recipientUserId, storeItemId, title, body) {

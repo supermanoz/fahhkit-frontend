@@ -59,7 +59,7 @@ function formatWhen(value) {
   })
 }
 
-export default function BroadcastPrompt({ notices, onDismiss }) {
+export default function BroadcastPrompt({ notices, onDismiss, onOpenMailbox }) {
   const [index, setIndex] = useState(0)
   const lastShown = useRef(null)
   const count = notices.length
@@ -240,9 +240,27 @@ export default function BroadcastPrompt({ notices, onDismiss }) {
               Open
             </GameButton>
           )}
-          <GameButton className="bcast-got-it" onClick={dismissCurrent}>
-            Got it
-          </GameButton>
+          {onOpenMailbox ? (
+            <>
+              <GameButton
+                className="bcast-got-it"
+                onClick={() => onOpenMailbox(broadcast)}
+              >
+                Open in Mailbox
+              </GameButton>
+              <GameButton
+                variant="neutral"
+                className="bcast-open"
+                onClick={dismissCurrent}
+              >
+                Close
+              </GameButton>
+            </>
+          ) : (
+            <GameButton className="bcast-got-it" onClick={dismissCurrent}>
+              Got it
+            </GameButton>
+          )}
         </div>
       </motion.div>
     </motion.div>

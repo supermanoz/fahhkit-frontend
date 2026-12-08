@@ -6,9 +6,9 @@ import {
 } from './pushRouting'
 
 describe('routeForPush', () => {
-  it('opens the mailbox for a broadcast', () => {
+  it('goes to the HUD (news popup) for a broadcast', () => {
     expect(routeForPush({ type: 'BROADCAST', broadcastId: 'b1' })).toEqual({
-      tab: 'mail',
+      news: true,
     })
   })
   it('opens the club panel for every club war event', () => {
@@ -53,7 +53,7 @@ describe('resolvePendingTap (cold start)', () => {
     )
   })
   it.each([
-    [{ type: 'BROADCAST' }, { tab: 'mail' }],
+    [{ type: 'BROADCAST' }, { news: true }],
     [{ type: 'TERRITORY_ATTACK' }, { map: true }],
   ])('routes %o after the game is ready', (data, expected) => {
     expect(

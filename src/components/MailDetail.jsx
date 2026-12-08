@@ -194,6 +194,19 @@ export default function MailDetail({
             {MAIL_ACTIONS.close}
           </GameButton>
         )}
+        {isNews && onDelete && (
+          // Admin only - MailPanel passes onDelete for news only to admins.
+          <GameButton
+            variant="danger"
+            className="g-full-width mail-delete-btn"
+            icon={<IconTrash aria-hidden="true" />}
+            onClick={() => onDelete(item)}
+            disabled={busy}
+            aria-label="Delete news post"
+          >
+            Delete
+          </GameButton>
+        )}
         {!isNews && (
           // Always offered once the mail is no longer UNREAD (the backend's own
           // rule - see api/mail.js's deleteMail); deleting never claims or

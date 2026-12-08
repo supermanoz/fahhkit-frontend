@@ -125,7 +125,7 @@ export default function TrackRunPanel({ eventId, onSaved }) {
         clientFlaggedInvalid: run.isVehicleInvalid,
         vehicleDisputeCount: run.disputes?.length || 0,
       })
-      clearPendingRun()
+      await clearPendingRun()
       onSaved(saved)
     } catch (err) {
       // Deliberately not clearing the pending run here — it stays in localStorage
@@ -156,8 +156,8 @@ export default function TrackRunPanel({ eventId, onSaved }) {
     await attemptSave(result)
   }
 
-  function handleDiscardPending() {
-    clearPendingRun()
+  async function handleDiscardPending() {
+    await clearPendingRun()
     setSaveError(null)
   }
 

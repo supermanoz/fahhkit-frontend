@@ -1,0 +1,51 @@
+.runner-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 2px solid var(--rp-edge);
+  border-radius: 999px;
+  background: var(--rp-bg);
+  color: var(--rp-fg);
+  box-shadow: 0 2px 0 var(--rp-edge);
+  font-family: 'Nunito', 'Trebuchet MS', sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+}
+.runner-pill-text {
+  flex: none;
+  white-space: nowrap;
+}
+.runner-pill-icon {
+  flex: none;
+}
+.runner-pill-green {
+  --rp-bg: #e3f4e3;
+  --rp-fg: #1f5f2b;
+  --rp-edge: #7cbf86;
+}
+.runner-pill-blue {
+  --rp-bg: #deecff;
+  --rp-fg: #174a9c;
+  --rp-edge: #6aa0e8;
+}
+.runner-pill-gold {
+  --rp-bg: #efe3ff;
+  --rp-fg: #5b2a9e;
+  --rp-edge: #c9a227;
+}
+.runner-pill-ultra {
+  --rp-bg: #ffe2cf;
+  --rp-fg: #b52a00;
+  --rp-edge: #ff6a1f;
+}
+.runner-pill-muted {
+  --rp-bg: #ecebe8;
+  --rp-fg: #6b6760;
+  --rp-edge: #c4c0b8;
+}

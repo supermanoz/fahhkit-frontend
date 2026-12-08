@@ -326,3 +326,45 @@ describe('error body and self-service delete', () => {
     expect(seen.body).toBeUndefined()
   })
 })
+
+describe('getJsonConditional (If-None-Match / 304)', () => {
+  const withEtag = (status, data, etag) => ({
+    ...res(status, data),
+    headers: { get: (n) => (n.toLowerCase() === 'etag' ? etag : null) },
+  })
+
+  it('sends If-None-Match and treats a 304 as "unchanged", not an error', async () => {
+    let sent
+    routes['/v1/zones'] = (opts) => {
+      sent = opts.headers['If-None-Match']
+      return withEtag(304, undefined, '"v1"')
+    }
+    await expect(
+      client.getJsonConditional('/v1/zones', '"v1"')
+    ).resolves.toEqual({ notModified: true, etag: '"v1"', data: null })
+    expect(sent).toBe('"v1"')
+  })
+
+  it('returns the body and the ETag on a 200, and sends no header without one', async () => {
+    let headers
+    routes['/v1/zones'] = (opts) => {
+      headers = opts.headers
+      return withEtag(200, { cities: [] }, '"v2"')
+    }
+    await expect(client.getJsonConditional('/v1/zones', null)).resolves.toEqual(
+      {
+        notModified: false,
+        etag: '"v2"',
+        data: { cities: [] },
+      }
+    )
+    expect(headers['If-None-Match']).toBeUndefined()
+  })
+
+  it('a real error status still throws', async () => {
+    routes['/v1/zones'] = withEtag(500, undefined, null)
+    await expect(
+      client.getJsonConditional('/v1/zones', '"v1"')
+    ).rejects.toMatchObject({ status: 500 })
+  })
+})
