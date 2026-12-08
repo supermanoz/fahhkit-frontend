@@ -1094,13 +1094,16 @@ export function useRunTracker() {
     persistStopped,
   ])
 
+  // Resolves once both stores (localStorage + IndexedDB mirror) are cleared and
+  // the run is tombstoned: await it before reporting a save/discard as done.
   const clearPendingRun = useCallback(() => {
-    clearActiveRun()
+    const cleared = clearActiveRun()
     setPendingRun(null)
     setDistance(0)
     setElapsedSeconds(0)
     setMovingSeconds(0)
     setPath([])
+    return cleared
   }, [])
 
   // The vehicle warning ran out: the run is thrown away - stopped, nothing

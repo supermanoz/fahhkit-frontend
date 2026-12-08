@@ -69,6 +69,26 @@ export function findParcelsNear(lat, lng, radiusMeters) {
   })
 }
 
+// "What pace captures this parcel with this loop?" Loop metrics are sent only
+// as a complete set of four (else none, and the server answers without a
+// capturePace). -> { ..., capturePace: { status, scoreToBeat, ... } }
+export function getParcelCapturePace(parcelId, loop = null) {
+  const keys = [
+    'distanceMeters',
+    'areaSqMeters',
+    'perimeterMeters',
+    'closureGapMeters',
+  ]
+  const params = new URLSearchParams()
+  if (loop && keys.every((k) => Number.isFinite(loop[k]))) {
+    keys.forEach((k) => params.set(k, String(Math.round(loop[k] * 100) / 100)))
+  }
+  const qs = params.toString()
+  return getJson(
+    `/v1/territory/parcel/${encodeURIComponent(parcelId)}${qs ? `?${qs}` : ''}`
+  )
+}
+
 // Already filtered server-side to events involving the logged-in user
 // (as new or previous owner) and sorted newest-first.
 export function findMyTerritoryEvents(pageNumber = 1, noOfRecords = 20) {

@@ -20,6 +20,14 @@ import { mapConfig } from '../config/mapProvider'
 import { nextSpriteFacing } from '../utils/spriteFacing'
 import { openExternal } from '../utils/externalLink'
 import {
+  FIT_MAX_ZOOM,
+  fitPadding,
+  focusRings,
+  ringsBounds,
+  ringsSignature,
+  unwrapRings,
+} from '../utils/territoryFit'
+import {
   MapContainer,
   Polygon,
   Polyline,
@@ -670,6 +678,12 @@ function TerritoryFocusLayer({ focus }) {
   const [pulsing, setPulsing] = useState(false)
   const key = focus?.key ?? null
   const active = Boolean(focus)
+  const rings = useMemo(() => (focus ? focusRings(focus) : []), [focus])
+  const drawRings = useMemo(() => unwrapRings(rings), [rings])
+  const signature = rings.length ? ringsSignature(rings) : ''
+  const ringsRef = useRef(rings)
+  ringsRef.current = rings
+  const recenterRef = useRef(null)
 
   // Interaction lock while a territory is being viewed: every Leaflet
   // handler that was ON is switched off and restored exactly (the ones that
@@ -691,8 +705,9 @@ function TerritoryFocusLayer({ focus }) {
     return () => wasOn.forEach((n) => map[n]?.enable?.())
   }, [map, active])
 
+  // Remember the camera on enter, fly back on exit; pulse the outline.
   useEffect(() => {
-    if (!focus) {
+    if (!active) {
       if (previousViewRef.current) {
         const { center, zoom } = previousViewRef.current
         previousViewRef.current = null
@@ -703,58 +718,144 @@ function TerritoryFocusLayer({ focus }) {
     if (!previousViewRef.current) {
       previousViewRef.current = { center: map.getCenter(), zoom: map.getZoom() }
     }
-    const bounds = L.latLngBounds(toLatLngs(focus.points))
-    // Free map area = below the "Viewing ..." banner (measured, so the
-    // outline is centred in what's actually visible).
-    const bannerEl = document.querySelector('.territory-focus-banner')
-    const topInset = bannerEl
-      ? Math.ceil(bannerEl.getBoundingClientRect().bottom) + 16
-      : 130
-    const padding = L.point(70, topInset)
-    const bottomPadding = L.point(70, TERRITORY_FOCUS_BOTTOM_PADDING)
-    const fit = map.getBoundsZoom(bounds, false, padding)
-    if (fit >= TERRITORY_FOCUS_MIN_ZOOM) {
-      map.flyToBounds(bounds, {
-        paddingTopLeft: padding,
-        paddingBottomRight: bottomPadding,
-        maxZoom: MAX_MAP_ZOOM,
-        duration: TERRITORY_FOCUS_FLY_SECONDS,
-      })
-    } else {
-      map.flyTo(bounds.getCenter(), TERRITORY_FOCUS_MIN_ZOOM, {
-        duration: TERRITORY_FOCUS_FLY_SECONDS,
-      })
-    }
     setPulsing(true)
     const t = setTimeout(() => setPulsing(false), FOCUS_PULSE_MS)
     return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, key])
+  }, [map, active, key])
+
+  // Fit the WHOLE geometry (every ring/part) into the area the UI leaves
+  // free. Runs on enter, territory change, geometry arriving/changing
+  // (signature), recenter taps and container resizes - never on refresh
+  // ticks (the deps are the key + signature, not the array identities).
+  const fit = useCallback(
+    (animate) => {
+      const bounds = ringsBounds(ringsRef.current)
+      if (!bounds) return
+      map.invalidateSize({ pan: false })
+      const size = map.getSize()
+      // Container not laid out yet: the 'resize' handler below fits later.
+      if (size.x < 2 || size.y < 2) return
+      const bannerEl = document.querySelector('.territory-focus-banner')
+      const pad = fitPadding({
+        topBarBottom: bannerEl
+          ? Math.ceil(bannerEl.getBoundingClientRect().bottom)
+          : 114,
+        safeBottom: readSafeBottom(),
+        mapWidth: size.x,
+        mapHeight: size.y,
+      })
+      const opts = {
+        paddingTopLeft: L.point(pad.left, pad.top),
+        paddingBottomRight: L.point(pad.right, pad.bottom),
+        maxZoom: FIT_MAX_ZOOM,
+      }
+      const b = L.latLngBounds(bounds)
+      if (animate) {
+        map.flyToBounds(b, { ...opts, duration: TERRITORY_FOCUS_FLY_SECONDS })
+      } else {
+        map.fitBounds(b, { ...opts, animate: false })
+      }
+    },
+    [map]
+  )
+
+  useEffect(() => {
+    if (!active || !signature) return
+    fit(true)
+  }, [fit, active, key, signature])
+
+  // Container/viewport changes (rotation, keyboard, bottom sheet): refit,
+  // debounced, no animation. Also covers a map that had no size on enter.
+  useEffect(() => {
+    if (!active) return undefined
+    let timer = null
+    const refit = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => fit(false), 150)
+    }
+    window.addEventListener('resize', refit)
+    window.addEventListener('orientationchange', refit)
+    let ro = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(refit)
+      ro.observe(map.getContainer())
+    }
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('resize', refit)
+      window.removeEventListener('orientationchange', refit)
+      ro?.disconnect()
+    }
+  }, [map, active, fit])
+
+  useEffect(() => {
+    if (recenterRef.current)
+      L.DomEvent.disableClickPropagation(recenterRef.current)
+  }, [active])
 
   if (!focus) return null
+  const color = focus.color || '#FFFFFF'
   return (
-    <Polygon
-      key={focus.key}
-      positions={toLatLngs(focus.points)}
-      interactive={false}
-      pathOptions={{
-        color: focus.color || '#FFFFFF',
-        weight: pulsing ? 4 : 3,
-        dashArray: focus.ghost ? '8 8' : undefined,
-        fillColor: focus.color || '#FFFFFF',
-        fillOpacity: focus.ghost ? 0.12 : pulsing ? 0.45 : 0.25,
-        className: pulsing
-          ? 'territory-poly-focus'
-          : 'territory-poly-focus-rest',
-      }}
-    >
-      {focus.label && (
-        <Tooltip permanent direction="center" className="territory-focus-label">
-          {focus.label}
-        </Tooltip>
-      )}
-    </Polygon>
+    <>
+      {drawRings.map((ring, i) => (
+        <Polygon
+          key={`${focus.key}-${i}`}
+          positions={toLatLngs(ring)}
+          interactive={false}
+          pathOptions={{
+            color,
+            weight: pulsing ? 4 : 3,
+            dashArray: focus.ghost ? '8 8' : undefined,
+            fillColor: color,
+            fillOpacity: focus.ghost ? 0.12 : pulsing ? 0.45 : 0.25,
+            className: pulsing
+              ? 'territory-poly-focus'
+              : 'territory-poly-focus-rest',
+          }}
+        >
+          {focus.label && i === 0 && (
+            <Tooltip
+              permanent
+              direction="center"
+              className="territory-focus-label"
+            >
+              {focus.label}
+            </Tooltip>
+          )}
+        </Polygon>
+      ))}
+      <button
+        ref={recenterRef}
+        type="button"
+        className="territory-recenter-btn"
+        aria-label="Recenter on territory"
+        data-testid="territory-recenter"
+        onClick={() => fit(true)}
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <path
+            d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </button>
+    </>
   )
+}
+
+// env(safe-area-inset-bottom) in px (0 when unsupported).
+function readSafeBottom() {
+  const probe = document.createElement('div')
+  probe.style.cssText =
+    'position:fixed;visibility:hidden;pointer-events:none;padding-bottom:env(safe-area-inset-bottom,0px)'
+  document.body.appendChild(probe)
+  const v = parseFloat(getComputedStyle(probe).paddingBottom)
+  probe.remove()
+  return Number.isFinite(v) ? v : 0
 }
 
 const SHIELD_COLOR = '#7CC6FF'

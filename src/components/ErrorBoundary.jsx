@@ -39,7 +39,7 @@ export default class ErrorBoundary extends Component {
         }}
       >
         <div style={{ maxWidth: 320 }}>
-          <h2 style={{ margin: '0 0 8px' }}>Something tripped us up</h2>
+          <h2 style={{ margin: '0 0 8px' }}>Something went wrong</h2>
           <p style={{ margin: '0 0 16px', opacity: 0.8 }}>
             Your run data is safe. Reload to jump back in.
           </p>

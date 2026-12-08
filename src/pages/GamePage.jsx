@@ -56,6 +56,7 @@ import {
 import { describeGpsShortfall } from '../utils/runIssues'
 import AthleteTerritoryProfilePanel from '../components/AthleteTerritoryProfilePanel'
 import TerritoryPopup from '../components/TerritoryPopup'
+import ErrorBoundary from '../components/ErrorBoundary'
 import TerritoryHistory from '../components/TerritoryHistory'
 import { focusFromRow, mapFocusBlockedReason } from '../utils/territoryHistory'
 import PvpResultPopup from '../components/PvpResultPopup'
@@ -201,9 +202,10 @@ import {
   formatPace,
   formatRunDate,
   haversineDistance,
+  markRunClosed,
 } from '../utils/run'
 import { playSfx } from '../utils/gameSound'
-import { resumeAudio, routeElement } from '../utils/audioGraph'
+import { resumeAudio, routeElement, suspendAudio } from '../utils/audioGraph'
 import { useAudioVolumes } from '../hooks/useAudioVolumes'
 import GameSettings from '../components/GameSettings'
 import { installUiSounds } from '../utils/uiSounds'
@@ -318,6 +320,8 @@ import StreakBadge from '../components/StreakBadge'
 import { streakOf } from '../utils/streak'
 import ClubBadge from '../components/ClubBadge'
 import ClubTrophyIcon from '../components/ClubTrophyIcon'
+import PlayerNameRow from '../components/PlayerNameRow'
+import RunnerLabelPill from '../components/RunnerLabelPill'
 import { getDisplayName, playerNameOf } from '../utils/playerName'
 import { findPlayerByNickname } from '../api/user'
 import { formatCoins, formatNumber } from '../utils/format'
@@ -376,6 +380,7 @@ import '../game/ui/gameSkin.css'
 import { GameModal, GameActions } from '../game/ui/GameModal'
 import GameButton from '../components/ui/GameButton'
 import AreaText from '../components/AreaText'
+import TotalKmText from '../components/TotalKmText'
 import ScoreText from '../components/ScoreText'
 import { formatArea } from '../utils/formatArea'
 import { blurActiveField } from '../utils/blurActiveField'
@@ -1062,11 +1067,17 @@ function GamePageInner() {
   // Territory view (history row -> map): Back exits it first. A ref because
   // the state lives further down this component.
   const focusBackRef = useRef({ open: false, close: () => {} })
+  // Territory popup: Android Back closes it, same as its X.
+  const territoryPopupBackRef = useRef({ open: false, close: () => {} })
   const backButton = useAndroidBackButton({
     layers: [
       {
         isOpen: () => focusBackRef.current.open,
         close: () => focusBackRef.current.close(),
+      },
+      {
+        isOpen: () => territoryPopupBackRef.current.open,
+        close: () => territoryPopupBackRef.current.close(),
       },
       {
         isOpen: () => tourBackRef.current.active,
@@ -2970,8 +2981,12 @@ function GamePageInner() {
     }
 
     let retrying = false
+    let backgrounded = false
 
+    // Only ever resumes while foregrounded, and never when music is 0
+    // (this effect isn't even mounted then - musicMuted is a dependency).
     function tryPlay() {
+      if (document.hidden || backgrounded) return
       resumeAudio()
       audio
         .play()
@@ -3007,30 +3022,65 @@ function GamePageInner() {
     // just works without a fresh gesture once the very first play() this
     // session has already succeeded (same browser-side "unlocked" state
     // a click would grant, it doesn't reset on backgrounding).
-    function handleVisibility() {
-      if (document.hidden) {
-        audio.pause()
-      } else {
-        tryPlay()
+    // Audio only: the run tracker / GPS watch / wake lock have their own
+    // listeners and are untouched. Pausing + suspending the context + clearing
+    // mediaSession removes the iOS lock-screen "Now Playing" player.
+    function goBackground() {
+      backgrounded = true
+      removeRetryListeners()
+      audio.pause()
+      suspendAudio()
+      clearMediaSession()
+    }
+    function goForeground() {
+      backgrounded = false
+      tryPlay() // resumeAudio() + play(); also recovers after a call / Siri
+    }
+    function clearMediaSession() {
+      try {
+        if ('mediaSession' in navigator) {
+          navigator.mediaSession.metadata = null
+          navigator.mediaSession.playbackState = 'none'
+        }
+      } catch {
+        // ignore
       }
     }
+    function handleVisibility() {
+      if (document.hidden) goBackground()
+      else goForeground()
+    }
+    // iOS pauses the element itself on a phone call / Siri; when that ends the
+    // app is still foregrounded and no visibility event fires, so restart it.
+    function handleAudioPaused() {
+      if (!document.hidden && !backgrounded && audio.paused) {
+        setTimeout(() => {
+          if (!document.hidden && !backgrounded && audio.paused) tryPlay()
+        }, 500)
+      }
+    }
+    // Keep the lock-screen controls from ever being offered.
+    clearMediaSession()
+    audio.addEventListener('pause', handleAudioPaused)
 
-    // Native shells: the WebView doesn't always fire visibilitychange when
-    // the OS backgrounds the app, and audio can keep playing under the home
-    // screen - so pause/resume on Capacitor's own app state too.
     let appStateHandle
     if (isNative) {
       appStateHandle = CapacitorApp.addListener('appStateChange', (state) => {
-        if (state.isActive) tryPlay()
-        else audio.pause()
+        if (state.isActive) goForeground()
+        else goBackground()
       })
     }
 
     tryPlay()
     document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('pagehide', goBackground)
+    window.addEventListener('pageshow', handleVisibility)
 
     return () => {
       removeRetryListeners()
+      audio.removeEventListener('pause', handleAudioPaused)
+      window.removeEventListener('pagehide', goBackground)
+      window.removeEventListener('pageshow', handleVisibility)
       document.removeEventListener('visibilitychange', handleVisibility)
       appStateHandle?.then((h) => h.remove())
     }
@@ -3911,9 +3961,9 @@ function GamePageInner() {
     )
   }
 
-  function handleCancelTracking() {
+  async function handleCancelTracking() {
     tracker.stop()
-    tracker.clearPendingRun()
+    await tracker.clearPendingRun()
     tracker.clearRunIssue() // a deliberate discard is not a GPS problem
   }
 
@@ -3956,23 +4006,12 @@ function GamePageInner() {
     }
   }, [tracker.status, followingRoute])
 
-  // The territory info box closes itself after a few seconds (the Close
-  // button still works). Each new tap sets a fresh object, restarting the
-  // timer, and closing it also clears the map highlight, same as Close.
-  // Suppressed while a run-this-territory size/distance warning is up -
-  // that's an active decision (Continue anyway / Cancel), not something
-  // that should get yanked away mid-read. Longer when a Run/Defend button
-  // is actually showing (a real decision to make, not just a glance) than
-  // the plain read-only case.
+  // The territory info box stays open until the player closes it (X, Android
+  // Back, Run This Territory, View Profile, or a run starting). No timer, no
+  // backdrop/map/Escape close, and data refreshes update it in place.
   useEffect(() => {
-    if (!highlightedEntry || territoryRunWarning) return
-    const canRun = (highlightedEntry.points?.length || 0) >= 3
-    const autoClose = setTimeout(
-      () => setHighlightedEntry(null),
-      canRun ? 8000 : 4000
-    )
-    return () => clearTimeout(autoClose)
-  }, [highlightedEntry, territoryRunWarning])
+    if (tracker.status === 'tracking') setHighlightedEntry(null)
+  }, [tracker.status])
 
   // Dev/e2e only (stripped from production builds): lets the screenshot spec
   // put the popup into its loading / error states, which no live code path
@@ -4133,6 +4172,10 @@ function GamePageInner() {
   function closeTerritoryPopup() {
     setHighlightedEntry(null)
     setTerritoryRunWarning(null)
+  }
+  territoryPopupBackRef.current = {
+    open: Boolean(highlightedEntry),
+    close: closeTerritoryPopup,
   }
 
   // Territory history row -> "Show on map". Never hijacks the map during a
@@ -4326,7 +4369,7 @@ function GamePageInner() {
   }
 
   function discardDraft() {
-    tracker.clearPendingRun()
+    return tracker.clearPendingRun()
   }
 
   // Everything the player sees after a run was accepted by the server: the
@@ -4335,6 +4378,9 @@ function GamePageInner() {
   // uploading (fromQueue: that one must not touch the draft/saving state of
   // whatever else is on screen).
   function presentSubmittedRun(run, created, submittedAt, { fromQueue }) {
+    // The server has the run: tombstone it before anything else so a kill
+    // before the stores are cleared can never resume it.
+    markRunClosed(run.clientRunId)
     // The History list's every page shifts by one with a new run saved -
     // next time the Me tab is open, it re-fetches from page 1 instead of
     // showing the now-stale cache.
@@ -4466,7 +4512,7 @@ function GamePageInner() {
       summary: buildRunSummary(run),
       meta: buildRunMeta({ heroId: activeHeroId ?? null }),
     })
-    tracker.clearPendingRun()
+    await tracker.clearPendingRun()
     setSaving(false)
     setSaveError(null)
     if (run.challengeId) {
@@ -5134,6 +5180,39 @@ function GamePageInner() {
   const pendingIsTerritory = pendingRun
     ? isTerritoryMode(postRunModeOf(pendingRun))
     : false
+
+  // The player's real loop for the capture-pace card ("With your loop"):
+  // while running or on the pre-submit screen. Otherwise the card uses what-if
+  // circles of 3/5/10 km.
+  const livePath = tracker.status === 'tracking' ? tracker.path : null
+  const popupLoopMetrics = useMemo(() => {
+    if (pendingRun && draftEval) {
+      const pts = pendingRun.points
+      return {
+        distanceMeters: pendingRun.distance,
+        areaSqMeters: draftArea,
+        perimeterMeters: draftPerimeter,
+        closureGapMeters:
+          draftEval.result.closureGapMeters ??
+          (pts?.length >= 2
+            ? haversineDistance(pts[0], pts[pts.length - 1])
+            : null),
+      }
+    }
+    if (livePath && livePath.length >= 3) {
+      return {
+        distanceMeters: tracker.liveDistance,
+        areaSqMeters: polygonAreaSqMeters(livePath),
+        perimeterMeters: loopPerimeterMeters(livePath),
+        closureGapMeters: haversineDistance(
+          livePath[0],
+          livePath[livePath.length - 1]
+        ),
+      }
+    }
+    return null
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingRun, draftEval, livePath, draftArea, draftPerimeter])
 
   const allMenuTabs = [
     { id: 'leaderboard', label: 'Leaderboard', Icon: IconTrophy, tone: 'gold' },
@@ -7082,94 +7161,112 @@ function GamePageInner() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                onClick={(e) => {
-                  // Backdrop tap closes (the layer ignores pointer events, so
-                  // this only fires through the popup's own scrim, see CSS).
-                  if (e.target === e.currentTarget) closeTerritoryPopup()
-                }}
               >
-                <TerritoryPopup
-                  status={highlightedEntry.status || 'ready'}
-                  isMine={isMine}
-                  name={playerNameOf(highlightedEntry)}
-                  player={highlightedEntry}
-                  avatarSrc={highlightedEntry.avatarSrc}
-                  color={highlightedEntry.color}
-                  level={isMine ? profileLevel : null}
-                  clubTag={isMine ? profile?.clubName || null : null}
-                  areaSqMeters={highlightedEntry.areaSqMeters}
-                  runScore={highlightedEntry.runScore}
-                  // playerLocation can be the map's fallback centre; only a real fix
-                  // makes the distance meaningful.
-                  hasLocation={Boolean(liveLocation)}
-                  startDistanceMeters={
-                    previewRoute?.startDistanceMeters ?? null
-                  }
-                  startDistanceText={
-                    previewRoute
-                      ? formatMeters(previewRoute.startDistanceMeters)
-                      : null
-                  }
-                  canRun={canRun}
-                  runBlockedReason={runBlockedReason}
-                  hasVisibleParcels={highlightHasVisibleParcels}
-                  warning={territoryRunWarning}
-                  shieldedUntilMs={highlightedEntry.shieldedUntilMs ?? null}
-                  onApplyShield={
-                    isMine
-                      ? () =>
-                          setApplyShieldFor({
-                            entry: highlightedEntry,
-                            parcelId: highlightedEntry.parcelIds?.[0],
-                            areaSqMeters: highlightedEntry.areaSqMeters,
-                          })
-                      : undefined
-                  }
-                  applyShieldBlockedReason={
-                    (highlightedEntry.parcelIds?.length || 0) !== 1
-                      ? 'This territory is made of several parts. Shield them one by one.'
-                      : null
-                  }
-                  onClose={closeTerritoryPopup}
-                  onRun={() => handleRunTerritory(highlightedEntry)}
-                  onForceRun={() =>
-                    handleRunTerritory(highlightedEntry, { force: true })
-                  }
-                  onCancelWarning={() => setTerritoryRunWarning(null)}
-                  historySlot={
-                    highlightedEntry.userId ? (
-                      <TerritoryHistory
-                        userId={highlightedEntry.userId}
-                        isOwn={isMine}
-                        onOpenRun={isMine ? handleViewRun : undefined}
-                        previewCount={1}
-                        mapBlocked={runBusy}
-                        tapped={{
-                          ids: highlightedEntry.parcelIds,
-                          area: highlightedEntry.areaSqMeters,
-                          points: highlightedEntry.points,
-                        }}
-                        onShowOnMap={(row) =>
-                          handleShowTerritoryOnMap(row, {
-                            userId: highlightedEntry.userId,
-                            name: playerNameOf(highlightedEntry),
-                            color: highlightedEntry.color,
-                            from: { entry: highlightedEntry },
-                          })
-                        }
-                      />
-                    ) : null
-                  }
-                  onProfile={() => {
-                    setViewingProfile(highlightedEntry)
-                    setHighlightedEntry(null)
-                  }}
-                  onRetry={() =>
-                    setHighlightedEntry((e) =>
-                      e ? { ...e, status: undefined } : e
-                    )
-                  }
-                />
+                <ErrorBoundary
+                  name="territory-popup"
+                  key={highlightedEntry.parcelIds?.join(',') || 'popup'}
+                  fallback={() => (
+                    <div
+                      role="alert"
+                      className="tp-card"
+                      style={{ padding: 16 }}
+                    >
+                      <p>Couldn’t show this territory.</p>
+                      <button type="button" onClick={closeTerritoryPopup}>
+                        Close
+                      </button>
+                    </div>
+                  )}
+                >
+                  <TerritoryPopup
+                    status={highlightedEntry.status || 'ready'}
+                    isMine={isMine}
+                    name={playerNameOf(highlightedEntry)}
+                    player={highlightedEntry}
+                    avatarSrc={highlightedEntry.avatarSrc}
+                    color={highlightedEntry.color}
+                    level={isMine ? profileLevel : null}
+                    clubTag={isMine ? profile?.clubName || null : null}
+                    areaSqMeters={highlightedEntry.areaSqMeters}
+                    runScore={highlightedEntry.runScore}
+                    // playerLocation can be the map's fallback centre; only a real fix
+                    // makes the distance meaningful.
+                    hasLocation={Boolean(liveLocation)}
+                    startDistanceMeters={
+                      previewRoute?.startDistanceMeters ?? null
+                    }
+                    startDistanceText={
+                      previewRoute
+                        ? formatMeters(previewRoute.startDistanceMeters)
+                        : null
+                    }
+                    canRun={canRun}
+                    runBlockedReason={runBlockedReason}
+                    hasVisibleParcels={highlightHasVisibleParcels}
+                    warning={territoryRunWarning}
+                    shieldedUntilMs={highlightedEntry.shieldedUntilMs ?? null}
+                    onApplyShield={
+                      isMine
+                        ? () =>
+                            setApplyShieldFor({
+                              entry: highlightedEntry,
+                              parcelId: highlightedEntry.parcelIds?.[0],
+                              areaSqMeters: highlightedEntry.areaSqMeters,
+                            })
+                        : undefined
+                    }
+                    parcelId={
+                      highlightedEntry.parcelIds?.length === 1
+                        ? highlightedEntry.parcelIds[0]
+                        : null
+                    }
+                    loopMetrics={popupLoopMetrics}
+                    applyShieldBlockedReason={
+                      (highlightedEntry.parcelIds?.length || 0) !== 1
+                        ? 'This territory is made of several parts. Shield them one by one.'
+                        : null
+                    }
+                    onClose={closeTerritoryPopup}
+                    onRun={() => handleRunTerritory(highlightedEntry)}
+                    onForceRun={() =>
+                      handleRunTerritory(highlightedEntry, { force: true })
+                    }
+                    onCancelWarning={() => setTerritoryRunWarning(null)}
+                    historySlot={
+                      highlightedEntry.userId ? (
+                        <TerritoryHistory
+                          userId={highlightedEntry.userId}
+                          isOwn={isMine}
+                          onOpenRun={isMine ? handleViewRun : undefined}
+                          previewCount={1}
+                          mapBlocked={runBusy}
+                          tapped={{
+                            ids: highlightedEntry.parcelIds,
+                            area: highlightedEntry.areaSqMeters,
+                            points: highlightedEntry.points,
+                          }}
+                          onShowOnMap={(row) =>
+                            handleShowTerritoryOnMap(row, {
+                              userId: highlightedEntry.userId,
+                              name: playerNameOf(highlightedEntry),
+                              color: highlightedEntry.color,
+                              from: { entry: highlightedEntry },
+                            })
+                          }
+                        />
+                      ) : null
+                    }
+                    onProfile={() => {
+                      setViewingProfile(highlightedEntry)
+                      setHighlightedEntry(null)
+                    }}
+                    onRetry={() =>
+                      setHighlightedEntry((e) =>
+                        e ? { ...e, status: undefined } : e
+                      )
+                    }
+                  />
+                </ErrorBoundary>
               </motion.div>
             )
           })()}
@@ -7833,14 +7930,16 @@ function GamePageInner() {
                           loading={userLoading || !profile}
                         />
                         {playerNameOf(user) && (
-                          <p className="game-menu-player-name game-menu-player-name-row">
-                            <span className="game-menu-player-name-text">
-                              {playerNameOf(user)}
-                            </span>
+                          <PlayerNameRow name={playerNameOf(user)}>
+                            <RunnerLabelPill
+                              player={user}
+                              isSelf
+                              loaded={!!user}
+                            />
                             <StreakBadge
                               count={profile?.streakCount ?? user?.streakCount}
                             />
-                          </p>
+                          </PlayerNameRow>
                         )}
                         {user && !user.nickname?.trim() && (
                           <NicknameCard onSaved={replaceUser} />
@@ -7851,9 +7950,11 @@ function GamePageInner() {
                           </p>
                         )}
                         <div className="game-menu-summary">
-                          <span className="game-menu-summary-value">
+                          <span className="game-menu-summary-value game-menu-km">
+                            <IconFlag width="0.8em" height="0.8em" />
                             <AreaText value={profile?.totalAreaSqMeters} />
                           </span>
+                          <TotalKmText value={profile?.totalKm} />
                           {profile?.clubName && (
                             <span className="game-menu-summary-label game-menu-summary-club">
                               <ClubBadge name={profile.clubName} size={24} />

@@ -41,8 +41,20 @@ export function normalizeHistoryRow(raw, index = 0) {
         : null,
     capturedFrom: raw?.capturedFromNickname ?? raw?.capturedFrom ?? null,
     outline: cleanRing(raw?.outline),
+    // Extra outer rings of a multipart territory (each [[lng,lat],...]).
+    parts: Array.isArray(raw?.parts) ? raw.parts.map(cleanRing) : null,
     runId: raw?.runId ?? null,
   }
+}
+
+// Polygon geometry ([ring, ...holes]) -> its outer ring; MultiPolygon
+// ([[ring, ...], ...]) -> first part as `outline` + every outer ring as `parts`.
+function geometryOutlines(geometry) {
+  if (!Array.isArray(geometry) || !geometry.length) return { outline: null }
+  const isPoint = (v) => Array.isArray(v) && typeof v[0] === 'number'
+  if (isPoint(geometry[0]?.[0])) return { outline: geometry[0] }
+  const outers = geometry.map((poly) => poly?.[0]).filter(Boolean)
+  return { outline: outers[0] ?? null, parts: outers }
 }
 
 // Fallback rows from a player's current parcels (profile/{id}.parcels or
@@ -54,7 +66,7 @@ export function rowsFromParcels(parcels) {
         id: p?.id,
         areaSqMeters: p?.areaSqMeters,
         currentScore: p?.currentScore,
-        outline: Array.isArray(p?.geometry) ? p.geometry[0] : null,
+        ...geometryOutlines(p?.geometry),
         currentlyHeld: true,
       },
       i
@@ -145,6 +157,13 @@ export function focusFromRow(row, { name, color } = {}) {
   return {
     key: `${row.id}`,
     points: pts.map(([lng, lat]) => ({ lat, lng })),
+    // Every outer ring (multipart); the map fits all of them.
+    rings:
+      Array.isArray(row.parts) && row.parts.some((r) => r.length >= 3)
+        ? row.parts
+            .filter((r) => r.length >= 3)
+            .map((r) => r.map(([lng, lat]) => ({ lat, lng })))
+        : null,
     bounds: outlineBounds(pts),
     color: color || null,
     ghost,

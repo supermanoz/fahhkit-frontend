@@ -1,6 +1,6 @@
 import { clearStorageProblem, reportStorageProblem } from './storageHealth'
 import { getUser } from '../api/client'
-import { getDb, STORE_ACTIVE } from './offlineDb'
+import { getDb, STORE_ACTIVE, STORE_OUTBOX } from './offlineDb'
 
 // Points noisier than this (in meters) are dropped client-side, mirroring the
 // backend's MAX_ACCEPTABLE_ACCURACY_METERS so the live distance shown during a
@@ -110,15 +110,25 @@ const MIRROR_EVERY_MS = 2500
 let mirrorTimer = null
 let mirrorPending = null
 
+// Every IndexedDB op on the mirror goes through one chain, so a delete can
+// never be overtaken by an earlier put (or the reverse).
+let mirrorChain = Promise.resolve()
+function mirrorOp(fn) {
+  mirrorChain = mirrorChain.then(fn).catch(() => {})
+  return mirrorChain
+}
+
 function flushMirror() {
   clearTimeout(mirrorTimer)
   mirrorTimer = null
   const record = mirrorPending
   mirrorPending = null
   if (!record) return Promise.resolve()
-  return getDb()
-    .put(STORE_ACTIVE, MIRROR_KEY, record)
-    .catch(() => {})
+  return mirrorOp(() => {
+    // Re-checked at write time: the run may have been closed since queueing.
+    if (isRunClosed(record.clientRunId)) return undefined
+    return getDb().put(STORE_ACTIVE, MIRROR_KEY, record)
+  })
 }
 
 function mirrorActiveRun(record) {
@@ -134,6 +144,69 @@ function mirrorActiveRun(record) {
   } else if (!mirrorTimer) {
     mirrorTimer = setTimeout(flushMirror, MIRROR_EVERY_MS)
   }
+}
+
+// Tombstones: the idempotency keys (clientRunId) of runs that ended - saved,
+// queued, discarded, cancelled. Written to localStorage SYNCHRONOUSLY before
+// anything else is cleared, so a kill at any later point still leaves a record
+// that this run is over. A write for a closed run is a no-op, and a restore
+// never resumes one.
+const CLOSED_KEY = 'fahhkit_closed_runs'
+const CLOSED_KEEP_MS = 7 * 24 * 60 * 60 * 1000
+const CLOSED_MAX = 50
+// An unfinished run older than this is abandoned, not resumed.
+export const MAX_ACTIVE_RUN_AGE_MS = 24 * 60 * 60 * 1000
+let closedRuns = null
+
+function closedMap() {
+  if (closedRuns) return closedRuns
+  closedRuns = new Map()
+  try {
+    const list = JSON.parse(localStorage.getItem(CLOSED_KEY) || '[]')
+    const cutoff = Date.now() - CLOSED_KEEP_MS
+    for (const [k, at] of Array.isArray(list) ? list : [])
+      if (k && at >= cutoff) closedRuns.set(k, at)
+  } catch {
+    // unreadable - start empty
+  }
+  return closedRuns
+}
+
+export function isRunClosed(clientRunId) {
+  return Boolean(clientRunId) && closedMap().has(clientRunId)
+}
+
+export function markRunClosed(clientRunId) {
+  if (!clientRunId) return
+  const map = closedMap()
+  map.delete(clientRunId)
+  map.set(clientRunId, Date.now())
+  while (map.size > CLOSED_MAX) map.delete(map.keys().next().value)
+  try {
+    localStorage.setItem(CLOSED_KEY, JSON.stringify([...map]))
+  } catch {
+    // storage full - the in-memory set still guards this session
+  }
+}
+
+export function __resetClosedRunsForTests() {
+  closedRuns = null
+}
+
+// 'active' | 'paused' | 'stopped' - persisted on every record.
+function runStatus(record) {
+  return record.stopped ? 'stopped' : record.paused ? 'paused' : 'active'
+}
+
+// Sync checks that decide whether a stored record may be resumed at all.
+function isRestorable(record) {
+  if (!record?.startedAt) return false
+  if (isRunClosed(record.clientRunId)) return false
+  if (!['active', 'paused', 'stopped', undefined].includes(record.status))
+    return false
+  const age = Date.now() - new Date(record.startedAt).getTime()
+  if (Number.isFinite(age) && age > MAX_ACTIVE_RUN_AGE_MS) return false
+  return true
 }
 
 // localStorage gets the WHOLE record, so writing it on every GPS point costs
@@ -179,7 +252,11 @@ if (typeof document !== 'undefined') {
 
 // Persists the in-progress run so a page refresh (or the tab being reopened)
 // can resume tracking instead of losing everything collected so far.
-export function saveActiveRun(record) {
+export function saveActiveRun(input) {
+  // A late GPS fix / pedometer read for a run that already ended must not
+  // bring it back.
+  if (isRunClosed(input.clientRunId)) return
+  const record = { ...input, status: runStatus(input) }
   const since = Date.now() - lastLocalWrite
   localPending = record
   if (record.stopped || record.paused || since >= LOCAL_EVERY_MS) {
@@ -190,8 +267,7 @@ export function saveActiveRun(record) {
   mirrorActiveRun(record)
 }
 
-export function loadActiveRun() {
-  if (localPending?.startedAt) return localPending
+function readStoredRun() {
   try {
     const raw = localStorage.getItem(ACTIVE_RUN_STORAGE_KEY)
     if (!raw) return null
@@ -202,7 +278,24 @@ export function loadActiveRun() {
   }
 }
 
+export function loadActiveRun() {
+  const record =
+    localPending?.startedAt && !isRunClosed(localPending.clientRunId)
+      ? localPending
+      : readStoredRun()
+  if (!record) return null
+  if (isRestorable(record)) return record
+  // Closed, stale or unknown state: delete it rather than resume it.
+  clearActiveRun()
+  return null
+}
+
+// Ends the run for good: tombstone first (sync), then both stores, and the
+// returned promise resolves only once IndexedDB has really dropped the mirror.
+// Callers that report "done" to the player should await it.
 export function clearActiveRun() {
+  const key = localPending?.clientRunId ?? readStoredRun()?.clientRunId
+  markRunClosed(key)
   clearTimeout(localTimer)
   localTimer = null
   localPending = null
@@ -215,9 +308,7 @@ export function clearActiveRun() {
   clearTimeout(mirrorTimer)
   mirrorTimer = null
   mirrorPending = null
-  getDb()
-    .del(STORE_ACTIVE, MIRROR_KEY)
-    .catch(() => {})
+  return mirrorOp(() => getDb().del(STORE_ACTIVE, MIRROR_KEY))
 }
 
 // App start (before the tracker mounts): if localStorage lost the active run
@@ -225,10 +316,21 @@ export function clearActiveRun() {
 // it back, so the tracker resumes it exactly as after any other app kill.
 export async function recoverActiveRun() {
   try {
-    if (loadActiveRun()) return false
-    const record = await getDb().get(STORE_ACTIVE, MIRROR_KEY)
+    await mirrorChain
+    const local = loadActiveRun()
+    const record = local ?? (await getDb().get(STORE_ACTIVE, MIRROR_KEY))
     if (!record?.startedAt) return false
     const { mirroredForUserId, ...run } = record
+    // Already queued for upload (any status): the outbox owns it now.
+    if (run.clientRunId && (await getDb().get(STORE_OUTBOX, run.clientRunId))) {
+      await clearActiveRun()
+      return false
+    }
+    if (local) return true
+    if (!isRestorable(run)) {
+      await clearActiveRun()
+      return false
+    }
     const current = getUser()?.id ?? null
     if (!current || mirroredForUserId !== current) return false
     localStorage.setItem(ACTIVE_RUN_STORAGE_KEY, JSON.stringify(run))

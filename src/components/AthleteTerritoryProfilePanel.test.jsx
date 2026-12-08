@@ -10,6 +10,10 @@ const terr = vi.hoisted(() => ({
 const hist = vi.hoisted(() => ({ findTerritoryHistory: vi.fn() }))
 vi.mock('../api/territory', () => terr)
 vi.mock('../api/territoryHistory', () => hist)
+vi.mock('../api/client', async (orig) => ({
+  ...(await orig()),
+  getJson: vi.fn(() => Promise.resolve({})),
+}))
 vi.mock('../game/ui/useGameSound', () => ({
   useGameSound: () => ({ playTap() {} }),
 }))
