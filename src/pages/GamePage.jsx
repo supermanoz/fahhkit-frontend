@@ -24,6 +24,7 @@ import {
   IconNavArrow,
   IconEnvelope,
   IconFlag,
+  IconShade,
   IconChevronLeft,
   IconFlagCheckered,
   IconFlagScope,
@@ -240,6 +241,7 @@ import LevelBar from '../components/LevelBar'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import ClubPanel from '../components/ClubPanel'
 import { useClubChat } from '../hooks/useClubChat'
+import { formatUnreadBadge } from '../utils/clubChatUnread'
 import MailPanel from '../components/MailPanel'
 import PvpPanel from '../components/PvpPanel'
 import PortalClouds from '../components/portal/PortalClouds'
@@ -333,8 +335,9 @@ import StreakBadge from '../components/StreakBadge'
 import { streakOf } from '../utils/streak'
 import ClubBadge from '../components/ClubBadge'
 import ClubTrophyIcon from '../components/ClubTrophyIcon'
-import PlayerNameRow from '../components/PlayerNameRow'
-import RunnerLabelPill from '../components/RunnerLabelPill'
+import RunnerLabelBadge from '../components/RunnerLabelBadge'
+import ProfileHeader from '../components/ProfileHeader'
+import ProfileStatsRow from '../components/ProfileStatsRow'
 import { getDisplayName, playerNameOf } from '../utils/playerName'
 import { findPlayerByNickname } from '../api/user'
 import { formatCoins, formatNumber } from '../utils/format'
@@ -393,7 +396,6 @@ import '../game/ui/gameSkin.css'
 import { GameModal, GameActions } from '../game/ui/GameModal'
 import GameButton from '../components/ui/GameButton'
 import AreaText from '../components/AreaText'
-import TotalKmText from '../components/TotalKmText'
 import ScoreText from '../components/ScoreText'
 import { formatArea } from '../utils/formatArea'
 import { blurActiveField } from '../utils/blurActiveField'
@@ -566,7 +568,7 @@ function writeCachedHeroes(list) {
 
 const SHOP_SECTIONS = [
   { id: 'heroes', label: 'Heroes', Icon: IconHelmet },
-  { id: 'territory', label: 'Territory', Icon: IconFlag },
+  { id: 'territory', label: 'Shade', Icon: IconShade },
   { id: 'trail', label: 'Trail', Icon: IconRunning },
   { id: 'border', label: 'Avatar Borders', Icon: IconUser },
   { id: 'shield', label: 'Shield', Icon: IconShield },
@@ -1938,7 +1940,11 @@ function GamePageInner() {
     return true
   }
 
-  const clubChat = useClubChat(user?.id, isAuthed && Boolean(profile?.clubName))
+  const clubChat = useClubChat(
+    user?.id,
+    isAuthed && Boolean(profile?.clubName),
+    profile?.clubId ?? profile?.clubName ?? null
+  )
 
   useGameSocket(isAuthed ? user?.id : null, {
     onClubChat: clubChat.handleSocketEvent,
@@ -2685,6 +2691,8 @@ function GamePageInner() {
   // waiting to submit, no menu/sheet/toast in the way.
   const canNudge =
     gameReady &&
+    !territoryLocked && // territory not rolled out here: no nudge at all
+    !rolloutStatus.showModal &&
     !tourBusyRef.current &&
     !introPlaying &&
     tracker.status !== 'tracking' &&
@@ -3232,7 +3240,7 @@ function GamePageInner() {
   }
   // The player's own docked row. Rank comes from the top 100 when I'm in it,
   // else (World only) from the cached top-1000 lookup; not found there ->
-  // "Unranked". City has no lookup: not in its top 100 -> a dash.
+  // a dash. City has no lookup: not in its top 100 -> a dash too.
   const myPlayerRow = indiv.myTopEntry || indiv.lookup.entry
   const myClubRow = profile?.clubName
     ? lb.loadedRows.find((e) => e.clubName === profile.clubName)
@@ -3240,19 +3248,12 @@ function GamePageInner() {
   const leaderboardScopeLabel =
     leaderboardMode === 'individual' ? indiv.rows[0] : lb.loadedRows[0]
   const myRankLoading = indiv.lookup.status === 'loading'
-  const myRankUnranked =
-    individualScope === 'global' &&
-    !myPlayerRow &&
-    !myRankLoading &&
-    !indiv.loading &&
-    !indiv.error
   const leaderboardMe =
     leaderboardMode === 'individual'
       ? user
         ? {
             rank: myPlayerRow?.rank ?? null,
             rankLoading: myRankLoading || (indiv.loading && !myPlayerRow),
-            rankText: myRankUnranked ? 'Unranked' : undefined,
             name: playerNameOf(user),
             player: user,
             avatarSrc: resolveFileUrl(user.profilePictureUrl),
@@ -5328,7 +5329,13 @@ function GamePageInner() {
 
   const allMenuTabs = [
     { id: 'leaderboard', label: 'Leaderboard', Icon: IconTrophy, tone: 'gold' },
-    { id: 'club', label: 'Club', Icon: IconUsers, tone: 'green' },
+    {
+      id: 'club',
+      label: 'Club',
+      Icon: IconUsers,
+      tone: 'green',
+      badge: formatUnreadBadge(clubChat.unread),
+    },
     {
       id: 'race',
       label: 'PvP',
@@ -5365,6 +5372,7 @@ function GamePageInner() {
     menuTab,
     pvpCount: SHOW_PVP_ENTRY ? pvp.actionCount : 0,
     mailCount: mailbox.unreadCount,
+    clubCount: clubChat.unread,
     showPvpInDropdown: SHOW_PVP_IN_DROPDOWN,
   })
   // The drop-down list (phones). PvP is not a row in it while
@@ -6018,6 +6026,7 @@ function GamePageInner() {
         <ZoneOutsideSheet
           alreadyRequested={rolloutStatus.state.phase === 'alreadyRequested'}
           justRequested={rolloutStatus.state.justRequested}
+          cityLive={rolloutStatus.state.phase === 'rolledOut'}
           requestCount={rolloutStatus.state.requestCount}
           submitting={rolloutStatus.state.submitting}
           submitError={rolloutStatus.state.submitError}
@@ -6431,7 +6440,7 @@ function GamePageInner() {
       </AnimatePresence>
 
       <AnimatePresence>
-        {idleNudgeOpen && (
+        {idleNudgeOpen && !territoryLocked && (
           <IdleNudge
             key="idle-nudge"
             onRun={runFromIdleNudge}
@@ -8025,7 +8034,38 @@ function GamePageInner() {
                     </div>
                     {meSection === 'profile' && (
                       <>
-                        <div className="game-menu-hero">
+                        <div className="pblock">
+                          <ProfileHeader
+                            avatar={
+                              <ProfileAvatar
+                                mine
+                                src={resolveFileUrl(user?.profilePictureUrl)}
+                                name={playerNameOf(user)}
+                                badge={<RunnerLabelBadge player={user} />}
+                                loading={!user}
+                              />
+                            }
+                            name={playerNameOf(user)}
+                            aside={
+                              playerNameOf(user) ? (
+                                <StreakBadge
+                                  count={
+                                    profile?.streakCount ?? user?.streakCount
+                                  }
+                                />
+                              ) : null
+                            }
+                            clubName={profile?.clubName}
+                            loadingName
+                            loadingClub={!profile}
+                          />
+                          <ProfileStatsRow
+                            loading={!profile}
+                            areaSqMeters={profile?.totalAreaSqMeters}
+                            totalKm={profile?.totalKm}
+                          />
+                        </div>
+                        <div className="game-menu-hero is-aura">
                           {showHeroTurntable ? (
                             // Plays the equipped emote in place of the idle
                             // turntable when one's equipped and its art actually
@@ -8077,8 +8117,8 @@ function GamePageInner() {
                             />
                           )}
                         </div>
-                        {/* XP bar, then the profile picture, then name and stats -
-                    same order as another player's profile. */}
+                        {/* Header, stats, hero, then the XP bar - same order as another
+                    player's profile. */}
                         <div className="game-level-hud">
                           <LevelBar
                             level={hudProgress.level}
@@ -8086,25 +8126,6 @@ function GamePageInner() {
                             showXp
                           />
                         </div>
-                        <ProfileAvatar
-                          mine
-                          src={resolveFileUrl(user?.profilePictureUrl)}
-                          name={playerNameOf(user)}
-                          level={profile?.level}
-                          loading={userLoading || !profile}
-                        />
-                        {playerNameOf(user) && (
-                          <PlayerNameRow name={playerNameOf(user)}>
-                            <RunnerLabelPill
-                              player={user}
-                              isSelf
-                              loaded={!!user}
-                            />
-                            <StreakBadge
-                              count={profile?.streakCount ?? user?.streakCount}
-                            />
-                          </PlayerNameRow>
-                        )}
                         {user && !user.nickname?.trim() && (
                           <NicknameCard onSaved={replaceUser} />
                         )}
@@ -8113,19 +8134,6 @@ function GamePageInner() {
                             “{equippedPhrase.storeItem.name}”
                           </p>
                         )}
-                        <div className="game-menu-summary">
-                          <span className="game-menu-summary-value game-menu-km">
-                            <IconFlag width="0.8em" height="0.8em" />
-                            <AreaText value={profile?.totalAreaSqMeters} />
-                          </span>
-                          <TotalKmText value={profile?.totalKm} />
-                          {profile?.clubName && (
-                            <span className="game-menu-summary-label game-menu-summary-club">
-                              <ClubBadge name={profile.clubName} size={24} />
-                              {profile.clubName}
-                            </span>
-                          )}
-                        </div>
                         <MyMedalShelf />
                       </>
                     )}

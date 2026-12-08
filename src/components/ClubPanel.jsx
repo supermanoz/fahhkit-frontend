@@ -59,6 +59,7 @@ import { AvatarWithBorder } from '../avatarBorders'
 import { GameActions, GameModal } from '../game/ui/GameModal'
 import ClubWarPanel from './ClubWarPanel'
 import ClubChat from './ClubChat'
+import { formatUnreadBadge } from '../utils/clubChatUnread'
 import MedalSprite from '../medals/MedalSprite'
 import { ClubError } from './ClubStates'
 import ClubBadge from './ClubBadge'
@@ -702,16 +703,17 @@ export default function ClubPanel({
                 onClick={() => setClubSection(tab.id)}
               >
                 <tab.Icon />
-                {tab.id === 'chat' &&
-                  chat.unread > 0 &&
-                  clubSection !== 'chat' && (
-                    <span
-                      className="cchat-dot"
-                      role="img"
-                      aria-label="Unread messages"
-                      data-testid="club-chat-unread"
-                    />
-                  )}
+                {tab.id === 'chat' && chat.unread > 0 && (
+                  <span
+                    key={chat.unread}
+                    className="g-tab-badge cchat-tab-badge"
+                    role="img"
+                    aria-label={`${chat.unread} unread messages`}
+                    data-testid="club-chat-unread"
+                  >
+                    <Badge kind="count">{formatUnreadBadge(chat.unread)}</Badge>
+                  </span>
+                )}
                 {tab.badge != null && (
                   <span className="g-tab-badge">
                     <Badge kind="count">{tab.badge}</Badge>

@@ -1,6 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { Client } from '@stomp/stompjs'
 import { getActiveApiBaseUrl } from '../api/client'
+import { isAppActive, onAppActivityChange } from '../utils/appActivity'
+
+const RECONNECT_BASE_MS = 2000
+const RECONNECT_MAX_MS = 30000
 
 // Live pushes from the backend's STOMP broker (WebSocketBrokerConfig: raw
 // WebSocket endpoint at /ws, simple broker on /all and /specific). There's no
@@ -48,7 +52,7 @@ export function useGameSocket(userId, handlers) {
     if (!userId) return
     const client = new Client({
       brokerURL: toWebSocketUrl(getActiveApiBaseUrl()),
-      reconnectDelay: 5000,
+      reconnectDelay: RECONNECT_BASE_MS,
       heartbeatIncoming: 10000,
       heartbeatOutgoing: 10000,
       debug: () => {},
@@ -81,11 +85,30 @@ export function useGameSocket(userId, handlers) {
         const payload = parse(message)
         if (payload) handlersRef.current?.onClubChat?.(payload)
       })
+      client.reconnectDelay = RECONNECT_BASE_MS
       handlersRef.current?.onConnect?.()
     }
 
+    // Exponential backoff between reconnect attempts (reset on connect).
+    client.onWebSocketClose = () => {
+      client.reconnectDelay = Math.min(
+        (client.reconnectDelay || RECONNECT_BASE_MS) * 2,
+        RECONNECT_MAX_MS
+      )
+    }
+
     client.activate()
+    // A phone suspends the socket in the background; on return, don't wait out
+    // a long backoff - reconnect (and so resubscribe) straight away.
+    const offActivity = onAppActivityChange((active) => {
+      if (!active || client.connected) return
+      client.reconnectDelay = RECONNECT_BASE_MS
+      client.deactivate().then(() => {
+        if (isAppActive()) client.activate()
+      })
+    })
     return () => {
+      offActivity()
       client.deactivate()
     }
   }, [userId])
