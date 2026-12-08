@@ -15,7 +15,7 @@ const baseRun = (o = {}) => ({
   end: vi.fn(),
   discard: vi.fn(),
   resumeFromConfirm: vi.fn(),
-  finish: vi.fn(),
+  finish: vi.fn(() => ({ ok: true })),
   ...o,
 })
 

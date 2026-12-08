@@ -362,7 +362,7 @@
   object-fit: cover;
   flex-shrink: 0;
   border: 0;
-  font-size: 11px;
+  font-size: 12px;
   background: var(--avatar-bg, var(--brand-light, #e6efe9));
   color: var(--brand-dark, #1b3a2a);
 }
