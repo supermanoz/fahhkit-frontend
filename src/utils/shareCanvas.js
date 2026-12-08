@@ -752,7 +752,8 @@ function drawPosterText(ctx, text, x, y, { font, size, maxWidth, fill }) {
 // Where everything goes, in poster px. Pure, so it can be unit-tested.
 export function posterLayout(heroKey, logoAspect = 0.5) {
   const cfg = posterConfig(heroKey)
-  const half = cfg.colWidth / 2
+  // The route box is wider than the stats column, so it sets the edge clamp.
+  const half = Math.max(cfg.colWidth, POSTER_ROUTE_BOX.w) / 2
   const cx = Math.min(
     Math.max(cfg.statsColumnCenterX, STORY_SAFE.side + half),
     POSTER_W - STORY_SAFE.side - half

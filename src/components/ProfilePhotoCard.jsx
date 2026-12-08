@@ -7,6 +7,7 @@ import {
   resolveFileUrl,
 } from '../api/client'
 import { AvatarWithBorder } from '../avatarBorders'
+import { getDisplayName } from '../utils/playerName'
 import GameButton from './ui/GameButton'
 import { SettingsCard } from './SettingsParts'
 
@@ -67,7 +68,7 @@ export default function ProfilePhotoCard({ user, onUserUpdated, toast }) {
           mine
           size={64}
           src={resolveFileUrl(user.profilePictureUrl)}
-          name={user.fullName || user.nickname || '?'}
+          name={getDisplayName(user, '?')}
         />
         <div className="set-photo-actions">
           <GameButton
