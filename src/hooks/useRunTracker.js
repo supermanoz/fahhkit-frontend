@@ -71,8 +71,8 @@ const BACKGROUND_GAP_THRESHOLD_MS = 10000
 // its own point double(or more)-counts that stretch of ground, inflating
 // distance with noise instead of real movement. Throttling to at most one
 // accepted point per MIN_POINT_INTERVAL_MS collapses those redundant fixes;
-// a real run never needs sub-2.5s point density anyway.
-const MIN_POINT_INTERVAL_MS = 2500
+// the floor is 1 s so a 1 Hz stream is kept whole.
+const MIN_POINT_INTERVAL_MS = 1000
 
 // A fix stamped earlier than the run's start by more than this is a cached /
 // stale one (the OS replaying its last location): never part of the run.

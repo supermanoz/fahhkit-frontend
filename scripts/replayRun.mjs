@@ -23,7 +23,7 @@ import {
 import { MAX_ACCEPTABLE_ACCURACY_METERS } from '../src/utils/run.js'
 import { LIVE_REFRESH_MS } from '../src/constants/livePace.js'
 
-const MIN_POINT_INTERVAL_MS = 2500 // = useRunTracker.js
+const MIN_POINT_INTERVAL_MS = 1000 // = useRunTracker.js
 
 export function replay(trace, overrides = {}) {
   const fixes = trace.fixes // delivery order

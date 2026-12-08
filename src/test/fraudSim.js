@@ -10,7 +10,7 @@ import { MAX_ACCEPTABLE_ACCURACY_METERS, haversineDistance } from '../utils/run'
 import { createDistanceFilter } from '../utils/distanceFilter'
 import { isGpsWobble, MAX_CONSECUTIVE_WOBBLE_DROPS } from '../utils/gpsQuality'
 
-export const MIN_POINT_INTERVAL_MS = 2500 // same constant as useRunTracker.js
+export const MIN_POINT_INTERVAL_MS = 1000 // same constant as useRunTracker.js
 const M_LAT = 111_320
 const M_LNG = 98_300 // at ~27.7N
 const T0 = 1_700_000_000_000
