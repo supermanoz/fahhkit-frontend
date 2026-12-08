@@ -80,8 +80,8 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   // wobble smaller than the uncertainty must not add length).
   smoothingAlpha: 0.5,
   smoothingAlphaPoor: 0.25,
-  vertexMinM: 5,
-  vertexAccuracyFactor: 0.8,
+  vertexMinM: 2,
+  vertexAccuracyFactor: 0.5,
   // Fixes in a row at ~0 speed that end MOVING.
   stopConfirmFixes: 3,
   // Longer than this between fixes = signal gap: the straight line is NOT
