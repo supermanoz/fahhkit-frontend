@@ -28,22 +28,30 @@ export function writeLastSeen(clubKey, id) {
   }
 }
 
+// Message ids are UUID strings (not ordered), so "seen" is tracked by the
+// message's sentAt time (ms) instead.
+const timeOf = (m) => {
+  const t = new Date(m?.sentAt).getTime()
+  return Number.isFinite(t) ? t : null
+}
+
+// sentAt (ms) of the newest message, or null.
 export function newestMessageId(messages) {
   let max = null
   for (const m of messages) {
-    const n = num(m?.id)
-    if (n != null && (max == null || n > max)) max = n
+    const t = timeOf(m)
+    if (t != null && (max == null || t > max)) max = t
   }
   return max
 }
 
-// Messages above lastSeen that I didn't send.
+// Messages sent after lastSeen (ms) that I didn't send.
 export function countUnread(messages, lastSeen, userId) {
   if (lastSeen == null) return 0
   let count = 0
   for (const m of messages) {
-    const n = num(m?.id)
-    if (n == null || n <= lastSeen) continue
+    const t = timeOf(m)
+    if (t == null || t <= lastSeen) continue
     if (String(m.senderId) === String(userId)) continue
     count += 1
   }

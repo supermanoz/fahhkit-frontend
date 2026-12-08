@@ -95,7 +95,18 @@ export function useClubChat(userId, enabled, clubKey = null) {
     if (returned && enabled && userId && loadedRef.current) load()
   }, [appActive, enabled, userId, load])
 
-  const visible = openViews > 0 && appActive && atBottom
+  const chatOpen = openViews > 0 && appActive
+  const visible = chatOpen && atBottom
+
+  // Safety net under the socket (which can be blocked by origin rules or
+  // suspended by the OS): poll while the chat is on screen, and slowly for the
+  // badge otherwise. Paused in the background; merged by id so nothing doubles.
+  useEffect(() => {
+    if (!enabled || !userId || !appActive || status !== 'ready')
+      return undefined
+    const id = setInterval(load, chatOpen ? 4000 : 30000)
+    return () => clearInterval(id)
+  }, [enabled, userId, appActive, status, chatOpen, load])
   const newestId = newestMessageId(state.messages)
 
   // Mark seen: while the chat is open and visible, everything is read, and a
