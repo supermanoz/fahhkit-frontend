@@ -230,10 +230,7 @@
   overflow: hidden;
 }
 
-/* The chat button on the Club War screen. */
-.cchat-open-btn {
-  position: relative;
-}
+/* Unread dot on the Chat tab icon's corner. */
 .cchat-dot {
   position: absolute;
   top: -4px;
@@ -249,4 +246,18 @@
   .cchat-bubble {
     transition: none;
   }
+}
+
+/* Chat tab: the chat fills the screen under the tab row. */
+.club-chat-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 220px);
+}
+.club-chat-screen .cchat {
+  flex: 1;
+}
+.club-chat-screen .cchat-body {
+  flex: 1;
+  max-height: none;
 }

@@ -100,6 +100,7 @@ export default function MailPanel({
   mailbox,
   onClaimed,
   resolveStoreItem,
+  canDeleteNews = false,
   initialView = 'inbox',
   onViewChange,
 }) {
@@ -123,6 +124,7 @@ export default function MailPanel({
     removeAllRead,
     markAllRead,
     openBroadcast,
+    removeBroadcast,
     refresh,
     mailPage,
     mailTotalPages,
@@ -175,6 +177,16 @@ export default function MailPanel({
   async function handleConfirmDelete() {
     const pending = confirmDelete
     setConfirmDelete(null)
+    if (pending.kind === 'news') {
+      const ok = await removeBroadcast(pending.item)
+      if (ok) {
+        if (openId === pending.item.id) setOpenId(null)
+        pushToast('News post deleted', { type: 'success' })
+      } else {
+        pushToast("Couldn't delete, try again", { type: 'error' })
+      }
+      return
+    }
     if (pending.kind === 'single') {
       const ok = await remove(pending.item)
       if (ok) {
@@ -489,6 +501,12 @@ export default function MailPanel({
           kind="news"
           item={openNewsItem}
           onClose={() => setOpenId(null)}
+          onDelete={
+            canDeleteNews
+              ? (item) => setConfirmDelete({ kind: 'news', item })
+              : undefined
+          }
+          busy={busyId === openNewsItem.id}
         />
       )}
 
@@ -505,13 +523,24 @@ export default function MailPanel({
             role="alertdialog"
             aria-modal="true"
             aria-label={
-              confirmDelete.kind === 'single'
-                ? 'Delete this mail?'
-                : 'Delete your read mail?'
+              confirmDelete.kind === 'news'
+                ? 'Delete this news post?'
+                : confirmDelete.kind === 'single'
+                  ? 'Delete this mail?'
+                  : 'Delete your read mail?'
             }
             onClick={(e) => e.stopPropagation()}
           >
-            {confirmDelete.kind === 'single' ? (
+            {confirmDelete.kind === 'news' ? (
+              <>
+                <p>
+                  <strong>Delete this news post?</strong>
+                </p>
+                <p>
+                  It disappears for every player. This can&apos;t be undone.
+                </p>
+              </>
+            ) : confirmDelete.kind === 'single' ? (
               <>
                 <p>
                   <strong>Delete this mail?</strong>

@@ -32,6 +32,11 @@ import { useRunTracker } from './useRunTracker'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // The tracker drops fixes stamped before the run started (stale/cached); the
+  // fixtures use fixed 2023 timestamps, so start the run's clock just before them.
+  vi.useRealTimers()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(1_699_999_000_000)
   geo.cb = null
   localStorage.clear()
   Object.defineProperty(navigator, 'geolocation', {
@@ -121,7 +126,43 @@ describe('GPS wobble stays out of the trace', () => {
         fix(i, { accuracy: 15, north: i * 4.2, speed: 1.4 })
       )
     )
-    expect(result.current.path.length).toBe(12)
-    expect(result.current.distance).toBeGreaterThan(30)
+    // 15 m fixes: the first 3 (9 s) are held while waiting for a good first fix
+    // (accuracy <= 10 m or 8 s); the rest are recorded.
+    expect(result.current.path.length).toBe(9)
+    // The smoothed path trails the walker; the tail is credited at stop. What
+    // was walked from the first recorded point is 8 hops x 4.2 m = 33.6 m.
+    let finished
+    act(() => {
+      finished = result.current.stop()
+    })
+    expect(finished.distance).toBeGreaterThan(30)
+    expect(finished.distance).toBeLessThan(37)
+  })
+})
+
+describe('first fix and stale fixes', () => {
+  it('a fix stamped well before the run started (cached by the OS) is never recorded', async () => {
+    const { result } = await begin()
+    // The run began at the fake clock (T0 - 1000 s): a fix from 10 min earlier.
+    await send([{ ...fix(0, { accuracy: 5 }), timestamp: T0 - 1_600_000 }])
+    expect(result.current.path.length).toBe(0)
+    await send([fix(0, { accuracy: 5 })])
+    expect(result.current.path.length).toBe(1)
+  })
+
+  it('the first point waits for accuracy <= 10 m', async () => {
+    const { result } = await begin()
+    await send([fix(0, { accuracy: 18 }), fix(1, { accuracy: 16 })]) // 0 s, 3 s
+    expect(result.current.path.length).toBe(0)
+    await send([fix(2, { accuracy: 8 })]) // good fix: becomes the first point
+    expect(result.current.path.length).toBe(1)
+  })
+
+  it('...but never waits longer than 8 s for it', async () => {
+    const { result } = await begin()
+    await send([0, 1, 2].map((i) => fix(i, { accuracy: 18 }))) // 0,3,6 s held
+    expect(result.current.path.length).toBe(0)
+    await send([fix(3, { accuracy: 18 })]) // 9 s: waited long enough
+    expect(result.current.path.length).toBe(1)
   })
 })

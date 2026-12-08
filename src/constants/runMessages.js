@@ -39,3 +39,35 @@ export const NO_FIX_COPY =
 export const WEAK_GPS_TITLE = 'GPS signal was weak'
 export const WEAK_GPS_COPY =
   "GPS wasn't precise enough to measure this run. Try again in the open, with precise location on."
+
+// Territory zone (utils/territoryZone.js): the server rolls territory out
+// city by city and only checks where a run STARTS. None of this wording may
+// say a run is discarded or stopped - leaving the zone mid-run costs nothing.
+export const ZONE_CHIP_LABEL = 'Territory not rolled out here'
+export const ZONE_SHEET_TITLE = 'Territory not rolled out here'
+export const ZONE_SHEET_COPY =
+  "Territory capture isn't switched on around your location yet. You can still run: pace and effort count, but no land is claimed here."
+export const ZONE_REQUEST_LABEL = 'Request my city'
+export const ZONE_REQUESTED_LABEL = 'Already requested'
+export const ZONE_REQUEST_SENT = 'Request sent. Thanks!'
+export const ZONE_REQUEST_COUNT = (n) =>
+  n === 1
+    ? '1 runner has asked for this area'
+    : `${n} runners have asked for this area`
+
+// Confirm before starting a territory run outside the zone.
+export const ZONE_START_TITLE = "Territory isn't available here"
+export const ZONE_START_COPY =
+  "Territory isn't available here. This run will count for pace and effort only."
+export const ZONE_START_CONFIRM = 'Start anyway'
+export const ZONE_START_CANCEL = 'Cancel'
+
+// In-run notice (non-blocking, dismissable).
+export const ZONE_EXIT_TITLE = "You're outside the territory zone"
+export const ZONE_EXIT_COPY = 'Go back to the zone to keep capturing.'
+export const ZONE_EXIT_DISMISS = 'Dismiss'
+export const ZONE_BACK_COPY = 'Back in the zone'
+
+// First-time legend for the gray fog over unrolled areas.
+export const ZONE_LEGEND_COPY = 'Gray = territory not rolled out here'
+export const ZONE_LEGEND_DISMISS = 'Got it'

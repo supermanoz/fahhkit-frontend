@@ -14,6 +14,7 @@ import {
   routeDistanceLabel,
   routeVisibilityLabel,
 } from '../utils/savedRoutes'
+import { getRoleDisplayName } from '../utils/playerName'
 import './ShieldSheet.css' // the shared .ss-badge pill
 import './RoutePopup.css'
 
@@ -75,8 +76,10 @@ export default function RoutePopup({
         <div className="rp-title">
           <p className="rp-caption">{isMine ? 'Your route' : 'Club route'}</p>
           <h3>{route.name}</h3>
-          {!isMine && route.ownerName && (
-            <span className="rp-owner">by {route.ownerName}</span>
+          {!isMine && getRoleDisplayName(route, 'owner') && (
+            <span className="rp-owner">
+              by {getRoleDisplayName(route, 'owner')}
+            </span>
           )}
         </div>
         <GameButton

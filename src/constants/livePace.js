@@ -15,9 +15,8 @@ export const WINDOW_SLOW_S = 60
 export const FAST_BELOW_MIN_PER_KM = 5
 export const MEDIUM_BELOW_MIN_PER_KM = 7.5
 
-// A hop slower than this is standing still: its time is ignored, so a
-// traffic-light pause does not drag the pace down.
-export const MIN_MOVING_SPEED_KMH = 1
+// Standing still vs moving is utils/runCurve.js's MOVING_SPEED_MS (0.5 m/s
+// over a 10 s window) - the same call the run's moving time and splits make.
 
 // "--" until this much run time has been tracked.
 export const MIN_TRACKED_SECONDS = 15
@@ -27,8 +26,3 @@ export const STOPPED_AFTER_S = 10
 export const MIN_MOVING_SECONDS_IN_WINDOW = 5
 // "--" when slower than this (min/km).
 export const MAX_SHOWN_PACE_MIN_PER_KM = 20
-
-// One refresh may move the pace at most this far from the previous one.
-export const MAX_CHANGE_RATIO = 0.4
-// Smoothing: share of the new value mixed into the shown pace (1 = none).
-export const SMOOTHING_ALPHA = 0.5

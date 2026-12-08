@@ -106,7 +106,10 @@ describe('active run vs. app hidden', () => {
 
   it('keeps the watch, accepts points, accumulates distance and updates the Live Activity while hidden', async () => {
     // Only the intervals are faked: the Live Activity refreshes every 5 s.
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    // Date too: fixes stamped before the run started are dropped as stale and
+    // the fixtures use fixed 2023 timestamps.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    vi.setSystemTime(1_699_999_000_000)
     const { result } = renderHook(() => useRunTracker())
     await act(async () => {
       result.current.start(null)

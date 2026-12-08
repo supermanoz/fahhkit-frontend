@@ -14,6 +14,25 @@ export function deleteMyAccount() {
   return deleteJson('/v1/user/me')
 }
 
+// Link an Apple ID to the signed-in account. Same body as Apple sign-in, but
+// authenticated and it never replaces the session/tokens.
+// Errors carry errorCode IDENTITY_IN_USE / PROVIDER_ALREADY_LINKED.
+export function linkApple({
+  identityToken,
+  nonce,
+  fullName,
+  authorizationCode,
+  email,
+}) {
+  return postJson('/v1/auth/link/apple', {
+    identityToken,
+    nonce,
+    fullName,
+    authorizationCode,
+    email,
+  })
+}
+
 // edit-profile is a partial update - only the fields sent change.
 // Returns the updated UserResponse.
 export function setNickname(nickname) {

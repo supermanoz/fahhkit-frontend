@@ -41,8 +41,7 @@ import { playerNameOf } from '../utils/playerName'
 import { formatNumber } from '../utils/format'
 import { visibleInterval } from '../utils/visibleInterval'
 import GameButton from './ui/GameButton'
-import ClubChat from './ClubChat'
-import { GameActions, GameModal, GameSheet } from '../game/ui/GameModal'
+import { GameActions, GameModal } from '../game/ui/GameModal'
 
 // While queued or at war, re-check this often - matching and the phase
 // changes happen server-side on a schedule, with no push event for them.
@@ -122,8 +121,6 @@ export default function ClubWarPanel({
   racing,
   onTreasuryChanged,
   onViewProfile,
-  // useClubChat() from GamePage: the "Squad Chat" button + sheet.
-  chat,
 }) {
   const isLeader = myRole === 'LEADER'
   const [loading, setLoading] = useState(true)
@@ -152,7 +149,6 @@ export default function ClubWarPanel({
   // the runner, so my row can show it right away.
   const [myLiveScore, setMyLiveScore] = useState(null)
   const myLiveScoreRef = useRef(null)
-  const [chatOpen, setChatOpen] = useState(false)
   // Roster row whose stat sheet is open: { member, masked }.
   const [sheet, setSheet] = useState(null)
 
@@ -448,33 +444,6 @@ export default function ClubWarPanel({
   // was when the player comes back (see the historyOpen branch up top).
   const historyButton = (
     <>
-      {chat && chat.status !== 'no-club' && (
-        <>
-          <GameButton
-            variant="accent"
-            fullWidth
-            className="cchat-open-btn"
-            onClick={() => setChatOpen(true)}
-          >
-            Squad Chat
-            {chat.unread > 0 && !chatOpen && (
-              <span
-                className="cchat-dot"
-                role="img"
-                aria-label="Unread messages"
-                data-testid="club-chat-unread"
-              />
-            )}
-          </GameButton>
-          <GameSheet
-            open={chatOpen}
-            onClose={() => setChatOpen(false)}
-            title="Squad Chat"
-          >
-            {chatOpen && <ClubChat chat={chat} myRole={myRole} />}
-          </GameSheet>
-        </>
-      )}
       <GameButton
         variant="neutral"
         fullWidth

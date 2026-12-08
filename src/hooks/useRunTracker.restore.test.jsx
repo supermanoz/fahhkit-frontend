@@ -64,6 +64,11 @@ let db
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // The tracker drops fixes stamped before the run started (stale/cached);
+  // the fixtures use fixed 2023 timestamps, so start the run's clock just before them.
+  vi.useRealTimers()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(1_699_999_000_000)
   geo.cb = null
   localStorage.clear()
   __resetClosedRunsForTests()

@@ -5,6 +5,7 @@ import {
   declineMail,
   deleteAllReadMail,
   deleteMail,
+  deleteBroadcast,
   findBroadcastMail,
   findMyMail,
   readBroadcastMail,
@@ -288,6 +289,23 @@ export function useMailbox() {
     }
   }
 
+  // Admin only. Optimistic like `remove`: the post vanishes at once and the
+  // previous list comes back if the request fails.
+  async function removeBroadcast(item) {
+    const prevBroadcasts = broadcasts
+    setBroadcasts((prev) => prev.filter((b) => b.id !== item.id))
+    const ok = await run(
+      item.id,
+      async () => {
+        await deleteBroadcast(item.id)
+        return true
+      },
+      'Could not delete that news post.'
+    )
+    if (!ok) setBroadcasts(prevBroadcasts)
+    return Boolean(ok)
+  }
+
   async function openBroadcast(item) {
     if (item.readAt) return
     // Optimistic - a failed read-mark just means it shows unread again next
@@ -322,6 +340,7 @@ export function useMailbox() {
     removeAllRead,
     markAllRead,
     openBroadcast,
+    removeBroadcast,
     mailPage,
     mailTotalPages,
     loadingMail,

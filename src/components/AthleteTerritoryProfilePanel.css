@@ -228,8 +228,17 @@
   right: max(12px, env(safe-area-inset-right, 0px));
   z-index: 640;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   pointer-events: none;
+}
+.territory-focus-more-wrap {
+  pointer-events: auto;
+}
+.territory-focus-more {
+  pointer-events: auto;
+  min-height: 44px;
 }
 .territory-focus-banner {
   --tf-color: #f5b82e;
@@ -274,6 +283,13 @@
   border: 2px solid var(--game-ink);
   color: var(--game-ink);
 }
+/* With a photo the badge is just a slot: AvatarWithBorder draws the face and
+   the (animated) border art, which overflows, so nothing here may clip. */
+.tf-badge.has-photo {
+  background: none;
+  border: 0;
+  overflow: visible;
+}
 .tf-badge svg {
   width: 18px;
   height: 18px;
@@ -298,6 +314,8 @@
   line-height: 1.15;
   font-weight: 900;
   color: var(--text-title-dark);
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -342,6 +360,9 @@
     height: 24px;
     margin-left: 2px;
   }
+  .tf-badge.has-photo .ab {
+    --ab-size: 24px !important;
+  }
   .tf-badge svg {
     width: 14px;
     height: 14px;
@@ -383,4 +404,8 @@
   margin-top: 2px;
   padding: 1px 8px 1px 5px;
   font-size: 12px;
+}
+
+.athlete-profile-content .game-menu-km-logged {
+  color: var(--text-title-dark);
 }

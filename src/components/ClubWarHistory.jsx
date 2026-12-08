@@ -13,18 +13,13 @@ import {
   formatPace,
 } from '../utils/run'
 import ClubBadge from './ClubBadge'
-import ClubWarMemberAvatar from './ClubWarMemberAvatar'
+import { HeroChip, MemberAvatar, StatusPill } from './ClubWarRoster'
+import { runStatus, staggerStyle } from './clubWarRoster.utils'
 import {
-  IconBolt,
-  IconCheck,
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
-  IconClock,
   IconClose,
-  IconCrown,
-  IconHelmet,
-  IconRunning,
 } from './GameIcons'
 import { playerNameOf } from '../utils/playerName'
 import { formatNumber } from '../utils/format'
@@ -49,30 +44,6 @@ const RESULT_LABEL = {
 
 function resultLabel(result) {
   return RESULT_LABEL[result] || result || '—'
-}
-
-// A squad member's run outcome (ClubWarParticipantScoreResponse.runOutcome,
-// RunProcessingOutcomeConstant on the backend) - SUCCESS is the normal
-// "ran, scored" case; NON_TERRITORY_SCORED covers a war run that scored on
-// pace/effort without closing a territory loop (expected for a war run,
-// which isn't trying to claim ground). Falls back to a humanized version
-// of anything else rather than a shouting raw backend constant, in case
-// the backend ever adds a value this doesn't know about yet.
-const RUN_OUTCOME_LABEL = {
-  SUCCESS: 'Ran',
-  NON_TERRITORY_SCORED: 'Ran',
-  CHEAT_DETECTED: 'Flagged',
-}
-
-function runOutcomeLabel(outcome) {
-  if (!outcome) return 'Ran'
-  return (
-    RUN_OUTCOME_LABEL[outcome] ||
-    outcome
-      .toLowerCase()
-      .replace(/_/g, ' ')
-      .replace(/^\w/, (c) => c.toUpperCase())
-  )
 }
 
 function formatScore(score) {
@@ -162,8 +133,8 @@ function squadTotals(list, declaredScore) {
     totalCount: all.length,
     avgPerRunner: ran.length ? totalPoints / ran.length : null,
     totalDistance:
-      ran.length > 0 && ran.every((p) => p.distance != null)
-        ? ran.reduce((sum, p) => sum + p.distance, 0)
+      ran.length > 0 && ran.every((p) => p.distanceKm != null)
+        ? ran.reduce((sum, p) => sum + p.distanceKm, 0)
         : null,
     mismatch:
       declaredScore != null && Math.abs(summedScore - declaredScore) > 0.5,
@@ -187,19 +158,9 @@ function formatTimeOfDay(value) {
 // full-screen takeover of ClubWarPanel (see its historyOpen state) rather
 // than a route, same pattern the rest of the game's in-menu screens use.
 //
-// NOTE: the backend's ClubWarParticipantScoreResponse has no distance/
-// duration/avgPace/heroBonus fields yet (confirmed by reading it directly -
-// only pace/effort SCORE components and the final contributedScore, not the
-// real running stats behind them). Every per-member stat below reads these
-// optional fields defensively (`p.distance`, `p.duration`, `p.avgPace`,
-// `p.heroBonus`) and simply renders nothing for a field that's missing, per
-// the brief's own "use only real fields; hide any stat the backend doesn't
-// send" - so this component needs no further change once the backend adds
-// them (see SESSION_NOTES.md's own handoff spec for the exact DTO/method
-// addition: Run.distance/duration/avgPace are already loaded via
-// participant.getRun() in ClubWarServiceImpl#toParticipantScores, and
-// RunScoreBreakdownResponse already has a heroBonusFor() computation ready
-// to reuse - this is a response-field addition, not new data).
+// Per-member run stats come from /history/{warId}: distanceKm (km),
+// durationSeconds, avgPaceMinPerKm, xp and heroPerkBonus. Each is optional
+// and simply not rendered when missing.
 export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
@@ -268,7 +229,7 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
     const mvpUserId = hasScores ? sorted.find((p) => p.runId)?.userId : null
 
     return (
-      <ul className="club-war-history-participants">
+      <ul className="cwr-list club-war-history-participants">
         {sorted.map((p, i) => {
           const ran = Boolean(p.runId)
           const isMe = p.userId === userId
@@ -286,15 +247,38 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
               : p.heroName
             : DEFAULT_HERO_NAME
           const distanceText =
-            ran && p.distance != null ? formatDistance(p.distance) : null
+            ran && p.distanceKm != null
+              ? formatDistance(p.distanceKm * 1000)
+              : null
           const timeText =
-            ran && p.duration != null ? formatRunDuration(p.duration) : null
+            ran && p.durationSeconds != null
+              ? formatRunDuration(p.durationSeconds)
+              : null
           const paceText =
-            ran && p.avgPace != null ? formatPace(p.avgPace) : null
-          const xp = ran ? participantXp(p) : null
-          const hasStatLine = Boolean(
-            distanceText || timeText || paceText || xp != null
-          )
+            ran && p.avgPaceMinPerKm != null
+              ? formatPace(p.avgPaceMinPerKm)
+              : null
+          const xpValue = ran ? (p.xp ?? participantXp(p)) : null
+          const perkBonus =
+            typeof p.heroPerkBonus === 'object' && p.heroPerkBonus
+              ? p.heroPerkBonus.totalBonus
+              : p.heroPerkBonus
+          const stats = [
+            [
+              'Score',
+              ran && p.contributedScore != null
+                ? formatScore(p.contributedScore)
+                : null,
+            ],
+            ['Distance', distanceText],
+            ['Time', timeText],
+            ['Pace', paceText],
+            ['XP', xpValue != null ? `+${formatNumber(xpValue)}` : null],
+            [
+              'Hero bonus',
+              ran && perkBonus > 0 ? `+${formatScore(perkBonus)}` : null,
+            ],
+          ].filter(([, v]) => v != null)
           const contributionPct =
             ran && squadScore
               ? Math.max(
@@ -305,84 +289,30 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
           const runTimeOfDay = formatTimeOfDay(p.runSubmittedAt)
 
           return (
-            <li key={p.userId}>
+            <li key={p.userId} className="cwr-item" style={staggerStyle(i)}>
               <button
                 type="button"
-                className={`club-war-history-participant ${isMe ? 'is-me' : ''} ${!ran ? 'is-no-run' : ''} ${isOpen ? 'is-open' : ''}`}
+                className={`cwr-row ${isMe ? 'is-me' : ''} ${!ran ? 'is-no-run' : ''} ${isOpen ? 'is-open' : ''}`}
                 onClick={() => setExpandedKey(isOpen ? null : rowKey)}
                 aria-expanded={isOpen}
               >
-                <span className="club-war-history-rank">{i + 1}</span>
-                <span className="club-war-history-avatar">
-                  {/* Same hero-slot icon as the live roster (squadList in
-                      ClubWarPanel.jsx) - a flat icon standing in for
-                      "has a hero locked in", not a per-hero portrait (see
-                      ClubWarMemberAvatar's own comment); the helmet is
-                      that same view's fallback for no hero data. */}
-                  {p.heroName ? (
-                    <ClubWarMemberAvatar player={p} size={44} />
-                  ) : (
-                    <IconHelmet />
-                  )}
-                </span>
-                <span className="club-war-history-info">
-                  <span className="club-war-history-name">
-                    {isMe ? 'You' : playerNameOf(p)}
-                    {isMe && <span className="club-war-you-tag">You</span>}
-                    {p.userId === mvpUserId && (
-                      <span
-                        className="club-war-mvp-badge"
-                        title="MVP - top contributor"
-                      >
-                        <IconCrown />
-                      </span>
-                    )}
-                  </span>
-                  <span className="club-war-history-hero">{heroName}</span>
-                  {/* Compact stat line - only the fields this participant
-                      actually has (brief: "only the ones available"). XP
-                      is the one field derivable today without a backend
-                      change (see participantXp above); distance/time/pace
-                      stay dark until the backend sends them. */}
-                  {hasStatLine && (
-                    <span className="club-war-history-stats">
-                      {distanceText && (
-                        <span className="club-war-history-stat">
-                          <IconRunning /> {distanceText}
-                        </span>
-                      )}
-                      {timeText && (
-                        <span className="club-war-history-stat">
-                          <IconClock /> {timeText}
-                        </span>
-                      )}
-                      {paceText && (
-                        <span className="club-war-history-stat">
-                          <IconBolt /> {paceText}
-                        </span>
-                      )}
-                      {xp != null && (
-                        <span className="club-war-history-stat club-war-history-stat-xp">
-                          +{formatNumber(xp)} XP
-                        </span>
-                      )}
+                <span className="cwr-rank">{i + 1}</span>
+                <MemberAvatar
+                  player={p}
+                  crown={p.userId === mvpUserId ? 'top' : null}
+                />
+                <span className="cwr-info">
+                  <span className="cwr-name">
+                    <span className="cwr-name-text">
+                      {isMe ? 'You' : playerNameOf(p)}
                     </span>
-                  )}
+                  </span>
+                  <HeroChip name={heroName} />
                 </span>
-                <span className="club-war-history-participant-result">
-                  <span
-                    className={`club-war-run-badge ${ran ? 'is-done' : 'is-missed'}`}
-                    title={ran ? runOutcomeLabel(p.runOutcome) : 'Did not run'}
-                  >
-                    {ran ? <IconCheck /> : <IconClose />}
-                  </span>
-                  <span
-                    className={`club-war-history-points ${ran ? '' : 'is-muted'}`}
-                  >
+                <span className="cwr-end">
+                  <StatusPill status={runStatus({ ran, completed: true })} />
+                  <span className="cwr-score">
                     {ran ? `+${formatScore(p.contributedScore)}` : '0'} pts
-                  </span>
-                  <span className="club-war-history-result-label">
-                    {ran ? 'RAN' : 'MISSED'}
                   </span>
                 </span>
                 {ran && (
@@ -393,28 +323,19 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
               </button>
               {isOpen && ran && (
                 <div className="club-war-history-expanded">
-                  <ul className="club-war-history-expanded-runs">
-                    {/* Exactly one run per member per war today (see
-                        api/clubWar.js's own flow comment) - rendered as a
-                        list of one anyway so a future multi-run war scores
-                        the same way with no markup change. */}
-                    <li className="club-war-history-expanded-run">
-                      {runTimeOfDay && (
-                        <span className="club-war-history-expanded-run-time">
-                          {runTimeOfDay}
-                        </span>
-                      )}
-                      {distanceText && <span>{distanceText}</span>}
-                      {paceText && <span>{paceText}</span>}
-                      <span className="club-war-history-expanded-run-points">
-                        +{formatScore(p.contributedScore)} pts
-                      </span>
-                    </li>
-                  </ul>
-                  {p.heroBonus?.totalBonus > 0 && (
+                  {stats.length > 0 && (
+                    <div className="cwr-stat-grid">
+                      {stats.map(([label, value]) => (
+                        <div key={label} className="cwr-stat">
+                          <strong>{value}</strong>
+                          <span>{label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {runTimeOfDay && (
                     <p className="club-war-history-perk-bonus">
-                      +{formatScore(p.heroBonus.totalBonus)} from{' '}
-                      {p.heroBonus.heroName || heroName} perk
+                      Submitted at {runTimeOfDay}
                     </p>
                   )}
                   {contributionPct != null && (
@@ -705,7 +626,7 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
                       {totals.ranCount}/{totals.totalCount} ran
                     </span>
                     {totals.totalDistance != null && (
-                      <span>{formatDistance(totals.totalDistance)}</span>
+                      <span>{formatDistance(totals.totalDistance * 1000)}</span>
                     )}
                     {totals.avgPerRunner != null && (
                       <span>{formatScore(totals.avgPerRunner)} avg/runner</span>

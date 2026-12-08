@@ -92,10 +92,12 @@ describe('describeRunOutcome (scoring, READY)', () => {
     expect(m.isRolloutRejection).toBe(true)
     expectFriendly(m)
   })
-  it('LATE_NO_TERRITORY: after 48 h, XP only', () => {
+  it('LATE_NO_TERRITORY: over 7 days, XP and score only', () => {
     const m = describeRunOutcome({ outcome: 'LATE_NO_TERRITORY' })
-    expect(m.why).toMatch(/48 h/)
-    expect(m.why).toMatch(/XP only/)
+    expect(m.why).toBe(
+      'Uploaded too late to claim territory (over 7 days). You still earned XP and score.'
+    )
+    expect(JSON.stringify(m)).not.toMatch(/48|loop|checking/i)
     expectFriendly(m)
   })
   it('never shows the backend message', () => {

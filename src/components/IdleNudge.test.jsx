@@ -23,12 +23,12 @@ describe('IdleNudge with PvP hidden', () => {
 })
 
 describe('IdleNudge mascot', () => {
-  it('shows the Guru Monk fly animation (not the Blaze sprite)', () => {
-    const { getByTestId, container } = render(
+  it('shows the Blaze idle sprite (not the Guru Monk)', () => {
+    const { queryByTestId, container } = render(
       <IdleNudge onRun={() => {}} onDismiss={() => {}} />
     )
-    expect(getByTestId('guru-monk').dataset.animation).toBe('fly')
-    expect(container.querySelector('.hero-sprite, .hero-figure')).toBeNull()
+    expect(queryByTestId('guru-monk')).toBeNull()
+    expect(container.querySelector('.idle-nudge.has-mascot')).not.toBeNull()
   })
   it('keeps the text and both buttons', () => {
     const { getByText } = render(

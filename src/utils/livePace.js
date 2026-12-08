@@ -1,6 +1,5 @@
 import * as C from '../constants/livePace'
-
-const MIN_MOVING_MS = C.MIN_MOVING_SPEED_KMH / 3.6 // m/s
+import { movingFlags, MOVING_SPEED_MS } from './runCurve'
 
 // Current pace (min/km) over a rolling window of accepted GPS points -
 // not the whole-run average, which stays what the results/upload use.
@@ -9,7 +8,6 @@ const MIN_MOVING_MS = C.MIN_MOVING_SPEED_KMH / 3.6 // m/s
 export function createLivePace() {
   let samples = []
   let startMs = null
-  let shown = null
 
   function windowSeconds(speedMs) {
     const pace = speedMs > 0 ? 1000 / speedMs / 60 : Infinity
@@ -24,13 +22,16 @@ export function createLivePace() {
     let meters = 0
     let ms = 0
     let lastMovingEnd = null
+    // Same moving/stopped call as the run's moving time and splits (a window
+    // average, so a 0 m hop inside a run is not mistaken for a stop).
+    const flags = movingFlags(samples, MOVING_SPEED_MS)
     for (let i = 1; i < samples.length; i++) {
       const a = samples[i - 1]
       const b = samples[i]
       const dt = b.t - a.t
       if (b.t <= from || dt <= 0) continue
       const dd = b.d - a.d
-      if (dd <= 0 || dd / (dt / 1000) < MIN_MOVING_MS) continue
+      if (!flags[i - 1]) continue
       // Clip a hop that straddles the window edge.
       const keep = a.t < from ? (b.t - from) / dt : 1
       meters += dd * keep
@@ -51,7 +52,6 @@ export function createLivePace() {
     reset() {
       samples = []
       startMs = null
-      shown = null
     },
     read(nowMs) {
       if (startMs == null || nowMs - startMs < C.MIN_TRACKED_SECONDS * 1000) {
@@ -61,7 +61,6 @@ export function createLivePace() {
       // start is not capped against it.
       const recent = measure(nowMs, C.STOPPED_AFTER_S)
       if (recent.ms === 0) {
-        shown = null
         return null
       }
       const probe = measure(nowMs, C.WINDOW_FAST_S)
@@ -70,22 +69,14 @@ export function createLivePace() {
         windowSeconds(probe.ms > 0 ? probe.meters / (probe.ms / 1000) : 0)
       )
       if (win.ms < C.MIN_MOVING_SECONDS_IN_WINDOW * 1000 || win.meters <= 0) {
-        shown = null
         return null
       }
-      let pace = win.ms / 1000 / 60 / (win.meters / 1000)
-      if (shown != null) {
-        pace = Math.min(
-          shown * (1 + C.MAX_CHANGE_RATIO),
-          Math.max(shown * (1 - C.MAX_CHANGE_RATIO), pace)
-        )
-        pace = shown + (pace - shown) * C.SMOOTHING_ALPHA
-      }
+      // The plain windowed average of the one filtered stream - no second
+      // smoothing on top of it (the window IS the smoothing).
+      const pace = win.ms / 1000 / 60 / (win.meters / 1000)
       if (pace > C.MAX_SHOWN_PACE_MIN_PER_KM) {
-        shown = null
         return null
       }
-      shown = pace
       return pace
     },
   }

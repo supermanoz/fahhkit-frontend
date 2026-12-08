@@ -13,7 +13,8 @@ import { getActiveApiBaseUrl } from '../api/client'
 //   - RunScoreBreakdownResponse  → has `outcome` (+ runId)
 //   - MailResponse               → has `recipientId` + `type`
 //   - TerritoryEventResponse     → has `eventType`
-// PvP events each get their own sub-destination instead.
+// PvP events and club chat each get their own sub-destination instead
+// (club chat: {type:'MESSAGE', message} | {type:'DELETED', messageId}).
 const PVP_EVENTS = [
   'pvp-match-found',
   'pvp-queue-expired',
@@ -35,7 +36,9 @@ function parse(message) {
 }
 
 // handlers: { onRunProcessed, onMail, onBroadcastMail, onTerritoryEvent,
-// onPvp(eventName, challengeOrQueueEntry) } - all optional. Read through a
+// onPvp(eventName, challengeOrQueueEntry), onClubChat(event), onConnect() -
+// fires on every (re)connect, so a screen can refetch what it missed } - all
+// optional. Read through a
 // ref so passing fresh inline functions each render doesn't reconnect.
 export function useGameSocket(userId, handlers) {
   const handlersRef = useRef(handlers)
@@ -74,6 +77,11 @@ export function useGameSocket(userId, handlers) {
           if (payload) handlersRef.current?.onPvp?.(eventName, payload)
         })
       })
+      client.subscribe(`/specific/${userId}/club-chat`, (message) => {
+        const payload = parse(message)
+        if (payload) handlersRef.current?.onClubChat?.(payload)
+      })
+      handlersRef.current?.onConnect?.()
     }
 
     client.activate()

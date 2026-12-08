@@ -11,6 +11,42 @@ export function isIosAppleSignInEnabled() {
   return platform === 'ios' && import.meta.env.VITE_IOS_APPLE_SIGNIN === 'true'
 }
 
+// Whether any Apple sign-in button renders here: the native iOS sheet (flag
+// on) or the website's Apple JS flow (needs VITE_APPLE_CLIENT_ID, never in a
+// native shell). Mirrors AppleSignInButton's own gating.
+export function isAppleSignInAvailable() {
+  if (isIosAppleSignInEnabled()) return true
+  return platform === 'web' && !!import.meta.env.VITE_APPLE_CLIENT_ID
+}
+
+// "Linked" is remembered locally per user: the backend has no field for it yet.
+const linkedKey = (userId) => `fahhkit_apple_linked_${userId ?? 'me'}`
+export function isAppleLinkedLocally(userId) {
+  try {
+    return localStorage.getItem(linkedKey(userId)) === '1'
+  } catch {
+    return false
+  }
+}
+export function markAppleLinkedLocally(userId) {
+  try {
+    localStorage.setItem(linkedKey(userId), '1')
+  } catch {
+    // storage unavailable - the row just won't persist as Linked
+  }
+}
+
+export const APPLE_LINK_COPY = {
+  explain:
+    'Link your Apple ID so you can sign in with Apple and keep this account and progress.',
+  linked: 'Apple ID linked',
+  IDENTITY_IN_USE:
+    'This Apple ID is already used by another account with progress. Contact support to merge them.',
+  PROVIDER_ALREADY_LINKED:
+    'Another Apple ID is already linked to this account.',
+  failed: "Couldn't link your Apple ID. Try again.",
+}
+
 // Bundle id = the identity token's `aud` for the native flow; the backend's
 // apple.oauth.client.ids must contain it. `clientId`/`redirectURI` are
 // required by the plugin's typings but ignored by the native iOS sheet.

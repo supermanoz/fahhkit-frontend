@@ -62,6 +62,13 @@ import {
 } from '../utils/mapCache'
 import { PLAYER_COLOR, mergeTouchingParcels } from '../utils/territoryGame'
 import { haversineDistance } from '../utils/run'
+import { buildZoneOverlay } from '../utils/territoryZoneOverlay'
+import {
+  addZoneFog,
+  addZoneLabel,
+  updateZoneFog,
+  updateZoneLabel,
+} from '../utils/zoneFogLayers'
 import { useMinuteNow } from '../hooks/useShieldClock'
 // Same fallback image GamePage.jsx uses (its own defaultAvatarImage) - this
 // used to be a different local avatar (Wind), so a broken avatarSrc (e.g.
@@ -161,6 +168,8 @@ function hideSymbolLayers(glMap, mode = 'all') {
   const style = glMap.getStyle()
   if (!style) return
   for (const layer of style.layers) {
+    // The territory zone fog + its edge label are ours, not the style's.
+    if (layer.id.startsWith('territory-zone')) continue
     if (layer.type !== 'symbol') {
       if (mode === 'labels' && layer.layout?.visibility !== 'none') {
         glMap.setLayoutProperty(layer.id, 'visibility', 'none')
@@ -223,8 +232,13 @@ const SmoothMaplibreGL = L.MaplibreGL.extend({
   },
 })
 
-function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
+function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zoneOverlay }) {
   const map = useMap()
+  // The zone fog is added on every style.load, from whatever the overlay is
+  // by then; a later zones update only swaps the data (applyZoneRef).
+  const zoneRef = useRef(zoneOverlay)
+  zoneRef.current = zoneOverlay
+  const applyZoneRef = useRef(null)
 
   useEffect(() => {
     const glLayer = new SmoothMaplibreGL({
@@ -256,11 +270,18 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
       attributionControl: false,
     }).addTo(map)
     const labelsGl = labelsLayer.getMaplibreMap()
+    labelsGl.on('style.load', () => addZoneLabel(labelsGl, zoneRef.current))
     labelsGl.on('styledata', () => hideSymbolLayers(labelsGl, 'labels'))
     hideSymbolLayers(labelsGl, 'labels')
 
     const glMap = glLayer.getMaplibreMap()
     if (glMapRef) glMapRef.current = glMap
+    // Fog goes in the BASE canvas (tile pane): under parcels and trails.
+    glMap.on('style.load', () => addZoneFog(glMap, zoneRef.current))
+    applyZoneRef.current = (overlay) => {
+      updateZoneFog(glMap, overlay)
+      updateZoneLabel(labelsGl, overlay)
+    }
     glMap.on('styledata', () => hideSymbolLayers(glMap, 'base'))
     hideSymbolLayers(glMap, 'base')
     // "idle" fires once every source has actually finished loading tiles -
@@ -299,6 +320,7 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
 
     return () => {
       clearTimeout(giveUp)
+      applyZoneRef.current = null
       if (glMapRef) glMapRef.current = null
       map.removeLayer(glLayer)
       map.removeLayer(labelsLayer)
@@ -309,6 +331,11 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
     // filter driven from .territory-map (see --ambience-filter), so it
     // never forces a re-create.
   }, [map, styleUrl, onReady, glMapRef])
+
+  // Built once per zones update; the camera never touches it.
+  useEffect(() => {
+    applyZoneRef.current?.(zoneOverlay)
+  }, [zoneOverlay])
 
   return null
 }
@@ -672,8 +699,14 @@ function FocusHighlight({
 // the pulse is a CSS animation and the 3 s switch is one timeout.
 // focus: { key, points: [{lat,lng}], color, label|null, ghost }
 const FOCUS_PULSE_MS = 3000
-function TerritoryFocusLayer({ focus }) {
+function TerritoryFocusLayer({ focus, onDismiss }) {
   const map = useMap()
+  // A tap anywhere else on the map leaves the territory view.
+  useMapEvents({
+    click() {
+      if (focus) onDismiss?.()
+    },
+  })
   const previousViewRef = useRef(null)
   const [pulsing, setPulsing] = useState(false)
   const key = focus?.key ?? null
@@ -735,7 +768,12 @@ function TerritoryFocusLayer({ focus }) {
       const size = map.getSize()
       // Container not laid out yet: the 'resize' handler below fits later.
       if (size.x < 2 || size.y < 2) return
-      const bannerEl = document.querySelector('.territory-focus-banner')
+      // The fixed wrapper (banner + "View more"), not the banner: the banner
+      // is still sliding in when the first fit runs, so its own rect is
+      // mid-animation. The wrapper never moves.
+      const bannerEl =
+        document.querySelector('.territory-focus-wrap') ||
+        document.querySelector('.territory-focus-banner')
       const pad = fitPadding({
         topBarBottom: bannerEl
           ? Math.ceil(bannerEl.getBoundingClientRect().bottom)
@@ -1808,6 +1846,7 @@ function TerritoryGlobe({
   territories,
   currentUserId,
   playerColor,
+  zoneOverlay,
   onExit,
 }) {
   const containerRef = useRef(null)
@@ -1820,6 +1859,8 @@ function TerritoryGlobe({
   )
   const dotsRef = useRef(dots)
   dotsRef.current = dots
+  const zoneRef = useRef(zoneOverlay)
+  zoneRef.current = zoneOverlay
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const cameraRef = useRef(camera)
@@ -1859,6 +1900,9 @@ function TerritoryGlobe({
       glMap.setProjection({ type: 'globe' })
       glMap.setSky({ 'atmosphere-blend': 1 })
       hideSymbolLayers(glMap)
+      // Rolled-out zone fog, under the territory dots (same layers as the
+      // flat map; the edge label is flat-map only).
+      addZoneFog(glMap, zoneRef.current)
       glMap.addSource('territory-dots', {
         type: 'geojson',
         data: dotsRef.current,
@@ -1958,6 +2002,10 @@ function TerritoryGlobe({
   useEffect(() => {
     glMapRef.current?.getSource('territory-dots')?.setData(dots)
   }, [dots])
+
+  useEffect(() => {
+    if (glMapRef.current) updateZoneFog(glMapRef.current, zoneOverlay)
+  }, [zoneOverlay])
 
   return (
     <div
@@ -2079,6 +2127,7 @@ export default function TerritoryMap({
   highlightOwnerId,
   highlightParcelId,
   focusTerritory = null,
+  onFocusDismiss,
   avatarSrc,
   playerHeading,
   playerColor,
@@ -2107,7 +2156,11 @@ export default function TerritoryMap({
   onParcelClick,
   onMapReady,
   headingUp = false, // follow mode: true = heading-up, false = north-up
+  zones = null, // rolled-out zone list (api/territoryZones.js); null = none known
 }) {
+  // Built once per zones update (the store keeps the same object across a
+  // 304), shared by the flat map and the globe.
+  const zoneOverlay = useMemo(() => buildZoneOverlay(zones), [zones])
   const routeAnchorIcon = useMemo(() => buildRouteAnchorIcon(), [])
   // The dashed closing preview only makes sense for a territory-conquer loop
   // run - a PvP race or club-war run has no "loop" to close, so drawing a
@@ -2311,6 +2364,7 @@ export default function TerritoryMap({
             styleUrl={mapStyleUrl}
             onReady={onMapReady}
             glMapRef={baseGlMapRef}
+            zoneOverlay={zoneOverlay}
           />
 
           {mergedTerritories.map((t) => {
@@ -2490,7 +2544,10 @@ export default function TerritoryMap({
             territories={territories}
             playerLocation={playerLocation}
           />
-          <TerritoryFocusLayer focus={focusTerritory} />
+          <TerritoryFocusLayer
+            focus={focusTerritory}
+            onDismiss={onFocusDismiss}
+          />
           {focusTerritory && (
             <TerritoryReveal
               key={`focus-${focusTerritory.key}`}
@@ -2544,6 +2601,7 @@ export default function TerritoryMap({
           territories={mergedTerritories}
           currentUserId={currentUserId}
           playerColor={playerColor}
+          zoneOverlay={zoneOverlay}
           onExit={exitGlobe}
         />
       )}

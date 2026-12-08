@@ -191,8 +191,9 @@ function RowContent({ entry }) {
           size={40}
           fallbackColor={colorFor(entry.name)}
           initials={2}
-          // Dense list: still frame, except the top 3 and my own row.
-          animated={Boolean(entry.isPlayer) || (entry.rank ?? 99) <= 3}
+          // Only ~8 borders animate at once (see avatarBorders/animation.js),
+          // so rows near the viewport animate and the rest stay still.
+          animated
           className="lb-avatar lb-row-avatar"
           wrapClassName="lb-row-avatar-wrap"
         />
@@ -306,9 +307,6 @@ export default function LeaderboardPodium({
 
   return (
     <div className="lb">
-      {showPodium && (
-        <p className="lb-refresh-note">Rankings update every 5 minutes.</p>
-      )}
       {showPodium && (
         <div className="lb-podium">
           <PodiumSpot entry={second} place={2} heroes={heroes} />

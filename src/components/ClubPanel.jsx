@@ -1,5 +1,6 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import StreakBadge from './StreakBadge'
+import Badge from '../game/ui/Badge'
 import CoinAmount from './CoinAmount'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import { canKickMember } from '../utils/clubPermissions'
@@ -14,9 +15,14 @@ import {
   IconCrosshairs,
   IconEdit,
   IconEnvelope,
+  IconCrest,
   IconFlag,
+  IconGlobe,
+  IconRoute,
   IconSearch,
   IconSwords,
+  IconChat,
+  IconCrossedFlags,
   IconUsers,
 } from './GameIcons'
 import ClubTrophyIcon from './ClubTrophyIcon'
@@ -52,9 +58,15 @@ import { formatDistance } from '../utils/run'
 import { AvatarWithBorder } from '../avatarBorders'
 import { GameActions, GameModal } from '../game/ui/GameModal'
 import ClubWarPanel from './ClubWarPanel'
+import ClubChat from './ClubChat'
+import MedalSprite from '../medals/MedalSprite'
 import { ClubError } from './ClubStates'
 import ClubBadge from './ClubBadge'
-import { getDisplayName, playerNameOf } from '../utils/playerName'
+import {
+  getDisplayName,
+  getRoleDisplayName,
+  playerNameOf,
+} from '../utils/playerName'
 import './GameCards.css'
 import './game-auth/GameAuth.css'
 import './ClubPanel.css'
@@ -87,6 +99,29 @@ function ClubSkeleton() {
   )
 }
 
+// A club's earned medals as a row of small static posters (up to 4, then
+// "+N"). ASSUMES the club responses carry `medals` (store-item shaped, the
+// same as a player's) - renders nothing until the backend sends them.
+const CLUB_MEDALS_SHOWN = 4
+function ClubMedals({ club }) {
+  const medals = Array.isArray(club?.medals) ? club.medals : []
+  if (!medals.length) return null
+  const extra = medals.length - CLUB_MEDALS_SHOWN
+  return (
+    <span className="club-medals" aria-label={`${medals.length} medals`}>
+      {medals.slice(0, CLUB_MEDALS_SHOWN).map((m, i) => (
+        <MedalSprite
+          key={m.id ?? m.storeItem?.id ?? i}
+          medal={m}
+          size={22}
+          animated={false}
+        />
+      ))}
+      {extra > 0 && <span className="club-medals-more">+{extra}</span>}
+    </span>
+  )
+}
+
 function RoleChip({ role }) {
   return (
     <span className={`club-role role-${role.toLowerCase()}`}>
@@ -106,6 +141,14 @@ function errorText(err, fallback) {
 // with each member's role, leader/co-leader tooling (review join requests,
 // kick, promote/demote, transfer leadership - the backend enforces who may
 // do what, this only hides buttons that could never work), and leaving.
+const CLUB_SECTIONS = [
+  { id: 'mine', label: 'My Club', Icon: IconCrest },
+  { id: 'chat', label: 'Chat', Icon: IconChat },
+  { id: 'wars', label: 'Club Wars', Icon: IconCrossedFlags },
+  { id: 'routes', label: 'Shared Routes', Icon: IconRoute },
+  { id: 'clubs', label: 'All Clubs', Icon: IconGlobe },
+]
+
 export default function ClubPanel({
   hasClub,
   userId,
@@ -130,6 +173,8 @@ export default function ClubPanel({
   // onOpenClubHandled so it only fires once per tap.
   openClubId,
   onOpenClubHandled,
+  // useClubChat() from GamePage (null when the player isn't in a club).
+  chat,
 }) {
   // In a club: 'mine' (the club itself), 'wars' (Club Wars), or 'routes'
   // (routes clubmates have shared).
@@ -534,6 +579,11 @@ export default function ClubPanel({
   }, [openClubId, loadingMyClub])
 
   useEffect(() => {
+    if (clubSection === 'clubs') loadClubs(searchText.trim())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clubSection])
+
+  useEffect(() => {
     if (clubSection !== 'routes' || sharedRoutesLoaded) return
     let cancelled = false
     setSharedRoutesError(null)
@@ -628,30 +678,48 @@ export default function ClubPanel({
     const leaderMustTransfer =
       isLeader && roster.length > 1 && coLeaderCount === 0
     const donateValue = Math.floor(Number(donateAmount))
+    const hasChat = Boolean(chat) && chat.status !== 'no-club'
 
     return (
       <div className="game-cards club-page">
+        {/* Icon-only, same markup/CSS as the Shop's section tabs
+            (.game-shop-tabs); the names live in aria-label/title. */}
         <div
-          className="club-section-tabs"
+          className="game-menu-subtabs game-shop-tabs club-section-tabs"
           role="tablist"
           aria-label="Club sections"
         >
-          {[
-            { id: 'mine', label: 'My Club' },
-            { id: 'wars', label: 'Club Wars' },
-            { id: 'routes', label: 'Shared Routes' },
-          ].map((tab) => (
-            <GameButton
-              key={tab.id}
-              variant="tab"
-              size="compact"
-              className="club-section-tab"
-              selected={clubSection === tab.id}
-              onClick={() => setClubSection(tab.id)}
-            >
-              {tab.label}
-            </GameButton>
-          ))}
+          {CLUB_SECTIONS.filter((tab) => tab.id !== 'chat' || hasChat).map(
+            (tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={clubSection === tab.id}
+                aria-label={tab.label}
+                title={tab.label}
+                className={`game-menu-subtab club-section-tab ${clubSection === tab.id ? 'active' : ''}`}
+                onClick={() => setClubSection(tab.id)}
+              >
+                <tab.Icon />
+                {tab.id === 'chat' &&
+                  chat.unread > 0 &&
+                  clubSection !== 'chat' && (
+                    <span
+                      className="cchat-dot"
+                      role="img"
+                      aria-label="Unread messages"
+                      data-testid="club-chat-unread"
+                    />
+                  )}
+                {tab.badge != null && (
+                  <span className="g-tab-badge">
+                    <Badge kind="count">{tab.badge}</Badge>
+                  </span>
+                )}
+              </button>
+            )
+          )}
         </div>
 
         {clubSection === 'routes' ? (
@@ -676,27 +744,158 @@ export default function ClubPanel({
               </p>
             ) : (
               <ul className="game-rows club-shared-route-list">
-                {sharedRoutes.map((route) => (
-                  <li key={route.id}>
-                    <button
-                      type="button"
-                      className="game-row game-row-clickable club-shared-route-row"
-                      disabled={loadingRouteId === route.id}
-                      onClick={() => handleViewSharedRoute(route.id)}
+                {sharedRoutes.map((route) => {
+                  const hasOwner = Boolean(route.ownerId)
+                  const isMineRoute = hasOwner && route.ownerId === userId
+                  // The route response only carries ownerId + ownerName; the
+                  // picture, nickname and border come from the club roster.
+                  const member = roster.find((m) => m.userId === route.ownerId)
+                  const owner = {
+                    userId: route.ownerId,
+                    fullName: member?.fullName ?? route.ownerName,
+                    nickname: member?.nickname ?? route.ownerNickname,
+                    profilePictureUrl: member?.profilePictureUrl ?? null,
+                    avatarBorder: member?.avatarBorder,
+                  }
+                  const ownerName =
+                    playerNameOf(owner) ||
+                    getRoleDisplayName(route, 'owner', '')
+                  return (
+                    <li key={route.id} className="club-shared-route-item">
+                      {/* Who set this route: tap to open their profile. */}
+                      {hasOwner && (
+                        <button
+                          type="button"
+                          className="club-shared-route-owner"
+                          aria-label={
+                            isMineRoute
+                              ? 'Your profile'
+                              : `View ${ownerName || 'runner'}'s profile`
+                          }
+                          onClick={() =>
+                            onViewProfile?.({
+                              userId: owner.userId,
+                              fullName: owner.fullName,
+                              nickname: owner.nickname,
+                              profilePictureUrl: owner.profilePictureUrl,
+                            })
+                          }
+                        >
+                          <AvatarWithBorder
+                            player={owner}
+                            src={resolveFileUrl(owner.profilePictureUrl)}
+                            name={ownerName || '?'}
+                            size={40}
+                          />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="game-row game-row-clickable club-shared-route-row"
+                        disabled={loadingRouteId === route.id}
+                        onClick={() => handleViewSharedRoute(route.id)}
+                      >
+                        <span className="game-row-info">
+                          <span className="game-row-name">{route.name}</span>
+                          {hasOwner && (
+                            <span className="club-shared-route-by">
+                              by {isMineRoute ? 'You' : ownerName || 'a runner'}
+                            </span>
+                          )}
+                        </span>
+                        <span className="club-shared-route-distance">
+                          {loadingRouteId === route.id
+                            ? '…'
+                            : formatDistance(route.distanceMeters)}
+                        </span>
+                        <IconChevronRight
+                          className="club-shared-route-chevron"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+        ) : clubSection === 'clubs' ? (
+          <section className="game-card club-card">
+            <h3 className="game-card-title game-card-title-sm">All Clubs</h3>
+            <div className="club-search">
+              <IconSearch className="club-search-icon" />
+              <input
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                type="text"
+                className="game-club-input"
+                placeholder="Search by name"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') loadClubs(searchText.trim())
+                }}
+              />
+              <GameButton
+                variant="accent"
+                onClick={() => loadClubs(searchText.trim())}
+                disabled={loadingClubs}
+              >
+                Search
+              </GameButton>
+            </div>
+            {browseError ? (
+              <ClubError
+                message={browseError}
+                onRetry={() => loadClubs(searchText.trim())}
+              />
+            ) : loadingClubs ? (
+              <>
+                <span className="g-skeleton club-sk-row" aria-hidden="true" />
+                <span className="g-skeleton club-sk-row" aria-hidden="true" />
+              </>
+            ) : clubs.length === 0 ? (
+              <p className="club-state-text">
+                No clubs found - try another name.
+              </p>
+            ) : (
+              <ul className="game-rows">
+                {clubs.map((club) => (
+                  <li key={club.id}>
+                    <div
+                      className="game-row game-row-clickable"
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`View ${club.name}`}
+                      onClick={() =>
+                        club.id === myClub.id
+                          ? setClubSection('mine')
+                          : openClubInfo(club)
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          if (club.id === myClub.id) setClubSection('mine')
+                          else openClubInfo(club)
+                        }
+                      }}
                     >
+                      <ClubBadge name={club.name} size={44} />
                       <span className="game-row-info">
-                        <span className="game-row-name">{route.name}</span>
-                      </span>
-                      <span className="club-shared-route-distance">
-                        {loadingRouteId === route.id
-                          ? '…'
-                          : formatDistance(route.distanceMeters)}
+                        <span className="game-row-name">{club.name}</span>
+                        <span className="game-row-meta">
+                          {club.memberCount} / {CLUB_MAX_MEMBERS} members
+                          {club.id === myClub.id ? ' · Your club' : ''}
+                        </span>
+                        <ClubMedals club={club} />
                       </span>
                       <IconChevronRight
                         className="club-shared-route-chevron"
                         aria-hidden="true"
                       />
-                    </button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -718,6 +917,10 @@ export default function ClubPanel({
             onTreasuryChanged={() => loadClubDetails(myClub.id)}
             onViewProfile={onViewProfile}
           />
+        ) : clubSection === 'chat' && chat ? (
+          <div className="club-chat-screen">
+            <ClubChat chat={chat} myRole={myRole} />
+          </div>
         ) : (
           <div className="game-cards">
             <section className="game-card club-card club-banner">
@@ -868,7 +1071,6 @@ export default function ClubPanel({
                 )}
               </div>
             </section>
-
             {canManage && joinRequests.length > 0 && (
               <section className="game-card club-card">
                 <h3 className="game-card-title game-card-title-sm">
@@ -1128,7 +1330,7 @@ export default function ClubPanel({
                             src={resolveFileUrl(member.profilePictureUrl)}
                             name={playerNameOf(member)}
                             size={40}
-                            animated={isMe}
+                            animated
                           />
                           <span className="game-row-info">
                             <span className="game-row-name">
@@ -1270,20 +1472,22 @@ export default function ClubPanel({
           {viewingClub.description && (
             <p className="club-description">{viewingClub.description}</p>
           )}
-          <GameButton
-            size="lg"
-            fullWidth
-            onClick={() => handleJoin(viewingClub)}
-            disabled={joiningId === viewingClub.id || requested || full}
-          >
-            {requested
-              ? 'Request Sent'
-              : full
-                ? 'Club Full'
-                : joiningId === viewingClub.id
-                  ? 'Sending…'
-                  : 'Request to Join'}
-          </GameButton>
+          {!myClub && (
+            <GameButton
+              size="lg"
+              fullWidth
+              onClick={() => handleJoin(viewingClub)}
+              disabled={joiningId === viewingClub.id || requested || full}
+            >
+              {requested
+                ? 'Request Sent'
+                : full
+                  ? 'Club Full'
+                  : joiningId === viewingClub.id
+                    ? 'Sending…'
+                    : 'Request to Join'}
+            </GameButton>
+          )}
           {joinError && (
             <p className="game-controls-hint game-controls-hint-error">
               {joinError}
@@ -1333,7 +1537,7 @@ export default function ClubPanel({
                         src={resolveFileUrl(member.profilePictureUrl)}
                         name={playerNameOf(member)}
                         size={40}
-                        animated={false}
+                        animated
                       />
                       <span className="game-row-info">
                         <span className="game-row-name">

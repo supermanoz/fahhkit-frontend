@@ -10,6 +10,7 @@ import {
   daysLeftToUpload,
   hoursLeftForTerritory,
   isLateForTerritory,
+  isUploadSoon,
 } from '../utils/runLate'
 import './OfflineRuns.css'
 
@@ -17,10 +18,10 @@ const LABEL = {
   [RUN_STATUS.WAITING]: 'Waiting for internet',
   [RUN_STATUS.UPLOADING]: 'Uploading…',
   [RUN_STATUS.DONE]: 'Done',
-  [RUN_STATUS.FAILED]: 'Failed',
+  [RUN_STATUS.FAILED]: "Couldn't upload",
 }
 
-// A queued Conquer run still waiting past the 48 h mark (or close to it): it
+// A queued Conquer run still waiting past the territory deadline (or close to it): it
 // will earn XP and score but not territory.
 function lateNote(r, now) {
   if (r.status === RUN_STATUS.DONE || r.status === RUN_STATUS.FAILED)
@@ -29,7 +30,7 @@ function lateNote(r, now) {
   if (isLateForTerritory(r.summary.endedAt, now))
     return 'Too late for territory - it will still earn XP and score.'
   const left = hoursLeftForTerritory(r.summary.endedAt, now)
-  return left <= 12
+  return left <= 48
     ? `${LATE_TERRITORY_COPY.queuedWarning} About ${Math.max(1, Math.ceil(left))} h left.`
     : null
 }
@@ -39,6 +40,8 @@ function expiryNote(r, now) {
   if (r.status !== RUN_STATUS.WAITING) return null
   const days = daysLeftToUpload(r.summary.endedAt, now)
   if (days == null) return null
+  if (isUploadSoon(r.summary.endedAt, now))
+    return LATE_TERRITORY_COPY.uploadSoon
   if (days === 0) return 'Expires today - connect now to keep it.'
   return days <= 3
     ? `Expires in ${days} day${days === 1 ? '' : 's'} - connect to upload it.`
@@ -124,7 +127,7 @@ export default function PendingRunsList({
         open={Boolean(detail)}
         onClose={() => setOpenId(null)}
         tone="danger"
-        title="Run not submitted"
+        title="Couldn't upload this run"
       >
         {detail && (
           <>
@@ -159,7 +162,7 @@ export default function PendingRunsList({
                   onDelete(detail.clientRunId)
                 }}
               >
-                Delete
+                {tooOld ? 'Discard' : 'Delete'}
               </GameButton>
             </GameActions>
           </>

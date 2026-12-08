@@ -159,6 +159,9 @@ export function replay(
   let resumePending = false
   fixes.forEach((fix, i) => {
     if (pauseAt.includes(i)) {
+      // The tracker's pause(): credit the smoothed path's tail before it is lost.
+      if (distanceFilter && det.getState() === VehicleState.RUNNING)
+        distance += df.flushTail()
       det = createVehicleDetector({
         hasMotionSensing: motionSensing,
         accessibilityMode: accessibility,
@@ -218,16 +221,21 @@ export function replay(
       firstFlagAt = Math.round((fix.timestamp - T0) / 1000)
     if (out.state === VehicleState.DISCARDED && discardedAt == null)
       discardedAt = Math.round((fix.timestamp - T0) / 1000)
+    // Same as the live tracker: the filter sees EVERY accepted fix, whatever
+    // the detector returned; only a non-excluded segment is credited.
+    const filtered = distanceFilter
+      ? df.process(dfFix, {
+          secondsSinceStep: det.secondsSinceStep(fix.timestamp),
+        }).meters
+      : null
+    if (
+      !out.segment &&
+      filtered != null &&
+      out.state !== VehicleState.DISCARDED
+    )
+      distance += filtered
     if (out.segment) {
-      const isJump = out.segment.kind === 'jump'
-      // Same as the live tracker: the filter sees every non-jump fix (it
-      // keeps its anchor), only a non-excluded one is credited.
-      const credited =
-        !isJump && distanceFilter
-          ? df.process(dfFix, {
-              secondsSinceStep: det.secondsSinceStep(fix.timestamp),
-            }).meters
-          : out.segment.distanceMeters
+      const credited = filtered ?? out.segment.distanceMeters
       if (out.segment.excluded) {
         if (out.segment.kind === 'vehicle') excluded += credited
       } else {
@@ -246,6 +254,9 @@ export function replay(
       excluded += back
     }
   })
+  // Same as the tracker's stop(): credit the smoothed path's trailing lag once.
+  if (distanceFilter && det.getState() === VehicleState.RUNNING)
+    distance += df.flushTail()
   const considered = distance + excluded
   const seconds = accepted.length
     ? (accepted[accepted.length - 1].timestamp - accepted[0].timestamp) / 1000

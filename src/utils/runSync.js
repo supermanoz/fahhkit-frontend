@@ -9,7 +9,7 @@
 //  - any other 4xx (validation, anti-cheat, too old...) -> 'failed' with the
 //    server's reason, never retried automatically, and the next run continues.
 import { RUN_STATUS, listOutbox, pruneDone, updateOutboxRun } from './runOutbox'
-import { runErrorMessage } from './runErrors'
+import { PERMANENT_RUN_CODES, runErrorMessage } from './runErrors'
 
 export const BACKOFF_BASE_MS = 5000
 export const BACKOFF_MAX_MS = 5 * 60 * 1000
@@ -24,6 +24,9 @@ export function classifyError(err) {
   // Plain language by the backend's errorCode (never a raw code).
   const message = runErrorMessage(err)
   if (status === 0) return { kind: 'network', message }
+  // RUN_TOO_OLD & co. can never be accepted: never retried, whatever the status.
+  if (err?.errorCode && PERMANENT_RUN_CODES.has(err.errorCode))
+    return { kind: 'permanent', message }
   if (status === 401 || status === 403) return { kind: 'auth', message }
   if (status === 408 || status === 425 || status === 429 || status >= 500) {
     return { kind: 'retry', message }

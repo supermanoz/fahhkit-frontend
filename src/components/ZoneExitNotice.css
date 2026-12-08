@@ -1,0 +1,98 @@
+/* In-run "outside the territory zone" notice. A strip under the HUD, never over
+   the run controls; the page's pointer events stay live around it. */
+.zone-exit {
+  position: absolute;
+  top: calc(var(--hud-top) + 130px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 660;
+  width: min(340px, calc(100% - 32px));
+  box-sizing: border-box;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 14px;
+  background: #fff4d6;
+  border: 2px solid #d9a441;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.25);
+  color: #3b2f12;
+  font-size: 13px;
+  font-weight: 600;
+  animation: zone-exit-in 0.22s ease-out;
+}
+
+.zone-exit--back {
+  justify-content: center;
+  background: #e1f6e3;
+  border-color: #5aa860;
+  color: #1f4a24;
+}
+
+.zone-exit,
+.zone-exit * {
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+}
+
+.zone-exit-arrow {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  line-height: 1;
+  color: #b9770e;
+  transition: transform 0.4s ease-out;
+}
+
+.zone-exit-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.zone-exit-text strong {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.zone-exit-dismiss {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.08);
+  color: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.zone-exit-dismiss:focus-visible {
+  outline: 3px solid #1d6fd8;
+  outline-offset: 2px;
+}
+
+@keyframes zone-exit-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zone-exit {
+    animation: none;
+  }
+  .zone-exit-arrow {
+    transition: none;
+  }
+}

@@ -32,15 +32,6 @@
   white-space: nowrap; /* "1,250,000 m²" must not wrap onto a second line */
 }
 
-/* One-line refresh cadence note above the podium: small, muted, centred. */
-.lb-refresh-note {
-  margin: 6px 0 0;
-  text-align: center;
-  font-size: 11px;
-  line-height: 1.3;
-  color: var(--text-muted, rgba(43, 42, 36, 0.55));
-}
-
 /* --- Podium: 2 · 1 · 3, winner raised --- */
 .lb-podium {
   display: grid;

@@ -7,8 +7,15 @@ import { useToast } from '../game/ui/Toast'
 import VolumeSlider from '../game/ui/VolumeSlider'
 import { TOUR_ACTIONS } from '../constants/tourCopy'
 import { GAME_CONTACT_EMAIL } from '../constants/gameLegal'
-import { clearSession, isNetworkError } from '../api/client'
-import { deleteMyAccount } from '../api/user'
+import { ApiError, clearSession, isNetworkError } from '../api/client'
+import { deleteMyAccount, linkApple } from '../api/user'
+import AppleSignInButton from './AppleSignInButton'
+import {
+  APPLE_LINK_COPY,
+  isAppleLinkedLocally,
+  isAppleSignInAvailable,
+  markAppleLinkedLocally,
+} from '../utils/appleSignIn'
 import { DELETE_ACCOUNT_COPY } from '../utils/deleteAccount'
 import { googleSignOut } from '../utils/googleSession'
 import { isNative } from '../utils/geo'
@@ -194,6 +201,24 @@ export default function GameSettings({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  const [appleLinked, setAppleLinked] = useState(() =>
+    isAppleLinkedLocally(user?.id)
+  )
+  const [appleLinkError, setAppleLinkError] = useState('')
+  // Link (not sign in): the session and tokens are left untouched.
+  async function handleAppleCredential(identityToken, fullName, extra = {}) {
+    setAppleLinkError('')
+    try {
+      await linkApple({ identityToken, fullName, ...extra })
+    } catch (err) {
+      const code = err instanceof ApiError ? err.errorCode : null
+      setAppleLinkError(APPLE_LINK_COPY[code] ?? APPLE_LINK_COPY.failed)
+      return
+    }
+    markAppleLinkedLocally(user?.id)
+    setAppleLinked(true)
+    toast.push(APPLE_LINK_COPY.linked)
+  }
   const [version, setVersion] = useState(null)
   const lastTick = useRef(0)
 
@@ -360,6 +385,30 @@ export default function GameSettings({
           sub="Opens your FahhKit account"
           onClick={onEditProfile}
         />
+        {isAppleSignInAvailable() && (
+          <div className="set-apple-link" data-testid="apple-link-row">
+            <span className="game-settings-row-title">Link Apple ID</span>
+            <span className="game-settings-row-sub">
+              {APPLE_LINK_COPY.explain}
+            </span>
+            {appleLinked ? (
+              <span className="set-apple-linked" data-testid="apple-linked">
+                Linked
+              </span>
+            ) : (
+              <AppleSignInButton
+                label="Link Apple ID"
+                onCredential={handleAppleCredential}
+                onError={(msg) => setAppleLinkError(msg)}
+              />
+            )}
+            {appleLinkError && (
+              <p className="game-controls-hint game-controls-hint-error set-error">
+                {appleLinkError}
+              </p>
+            )}
+          </div>
+        )}
         <div className="set-logout-wrap">
           <button
             type="button"

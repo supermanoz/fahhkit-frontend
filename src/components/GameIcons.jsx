@@ -116,6 +116,36 @@ export function IconSwords(props) {
   )
 }
 
+// Chat - a speech bubble with a tail.
+export function IconChat(props) {
+  return (
+    <GameIcon {...props}>
+      <path
+        d="M5 4.5h14a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 3.5V17.5H5A2.5 2.5 0 0 1 2.5 15V7A2.5 2.5 0 0 1 5 4.5z"
+        {...TINT}
+      />
+      <path d="M7.5 10h9M7.5 13h5" />
+    </GameIcon>
+  )
+}
+
+// Club Wars - two flag poles crossing in an X, flags waving outward.
+export function IconCrossedFlags(props) {
+  return (
+    <GameIcon {...props}>
+      <path d="M6 21 17 3M18 21 7 3" />
+      <path
+        d="M17 3.5c2 1.2 3.4-.4 4.5.6l-1.2 3.4c-1-.9-2.6.6-4.4-.5z"
+        {...TINT}
+      />
+      <path
+        d="M7 3.5c-2 1.2-3.4-.4-4.5.6l1.2 3.4c1-.9 2.6.6 4.4-.5z"
+        {...TINT}
+      />
+    </GameIcon>
+  )
+}
+
 // Solid stroke only, no TINT fill - a 30%-opacity body (like every other
 // icon's "hierarchical" fill here) read as nearly invisible wherever this
 // sits in a pale badge. The Mail header badge, the section-switcher's Mail
@@ -622,6 +652,45 @@ export function IconShield(props) {
       />
       <path d="M12 3l7 2.5v6c0 4.4-3 7.8-7 9.5-4-1.7-7-5.1-7-9.5v-6z" />
       <path d="M9 11.8l2.2 2.2 3.8-4" />
+    </GameIcon>
+  )
+}
+
+// Club crest: a plain shield with a star (IconShield carries a check mark).
+export function IconCrest(props) {
+  return (
+    <GameIcon {...props}>
+      <path
+        d="M12 3l7 2.5v6c0 4.4-3 7.8-7 9.5-4-1.7-7-5.1-7-9.5v-6z"
+        {...TINT}
+      />
+      <path d="M12 3l7 2.5v6c0 4.4-3 7.8-7 9.5-4-1.7-7-5.1-7-9.5v-6z" />
+      <path d="M12 8.2l1.2 2.5 2.7.3-2 1.8.6 2.7-2.5-1.4-2.5 1.4.6-2.7-2-1.8 2.7-.3z" />
+    </GameIcon>
+  )
+}
+
+// Shared route: a map pin over a short trail.
+export function IconRoute(props) {
+  return (
+    <GameIcon {...props}>
+      <path
+        d="M12 3a4.5 4.5 0 0 1 4.5 4.5c0 3.2-4.5 7-4.5 7s-4.5-3.8-4.5-7A4.5 4.5 0 0 1 12 3z"
+        {...TINT}
+      />
+      <path d="M12 3a4.5 4.5 0 0 1 4.5 4.5c0 3.2-4.5 7-4.5 7s-4.5-3.8-4.5-7A4.5 4.5 0 0 1 12 3z" />
+      <circle cx="12" cy="7.5" r="1.6" />
+      <path d="M7 19.5c3-1.6 7-1.6 10 0" />
+    </GameIcon>
+  )
+}
+
+export function IconGlobe(props) {
+  return (
+    <GameIcon {...props}>
+      <circle cx="12" cy="12" r="8.5" {...TINT} />
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5c2.4 2.5 3.4 5.3 3.4 8.5s-1 6-3.4 8.5c-2.4-2.5-3.4-5.3-3.4-8.5s1-6 3.4-8.5z" />
     </GameIcon>
   )
 }

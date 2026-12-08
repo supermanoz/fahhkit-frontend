@@ -55,6 +55,7 @@ describe('stationary anchor', () => {
     let total = 0
     for (let i = 1; i <= 60; i += 1)
       total += f.process(fix(i * 4.2, i * 3, 6, 1.4)).meters
+    total += f.flushTail() // the smoothed path trails the walker: credit the tail
     // true: 60 hops x 4.2 m = 252 m
     expect(total).toBeGreaterThan(252 * 0.97)
     expect(total).toBeLessThan(252 * 1.03)
@@ -100,7 +101,14 @@ describe('stationary anchor', () => {
     for (let i = 21; i <= 40; i += 1)
       total += f.process(fix(80 + (i % 2 ? 6 : -5), i * 3, 12, 0)).meters
     expect(f.getState()).toBe(FilterState.STATIONARY)
-    expect(total).toBeLessThan(5)
+    // Position-first: the smoothed path trails the walker by ~3 hops, so the
+    // last metres really walked are credited just after the stop - never more
+    // than were walked (80 m), and nothing once settled.
+    expect(total).toBeLessThan(15)
+    let settled = 0
+    for (let i = 41; i <= 60; i += 1)
+      settled += f.process(fix(80 + (i % 2 ? 6 : -5), i * 3, 12, 0)).meters
+    expect(settled).toBe(0)
   })
 })
 
@@ -126,14 +134,16 @@ describe('accuracy and plausibility', () => {
     )
   })
 
-  it('imprecise fixes are credited from the chip speed, not the (inflated) hop', () => {
+  it('imprecise fixes are credited from smoothed position, not the (inflated) raw hop', () => {
     const f = createDistanceFilter()
     f.process(fix(0, 0, 15, 1.4))
     for (let i = 1; i <= 10; i += 1)
       f.process(fix(i * 4.2 + (i % 2 ? 9 : -9), i * 3, 15, 1.4))
+    f.flushTail()
     const st = f.getStats()
     expect(st.countedMeters).toBeLessThan(st.rawMeters * 0.6)
-    expect(st.countedMeters).toBeGreaterThan(30)
+    // true length 42 m; a short, very noisy walk may lose some to decimation
+    expect(st.countedMeters).toBeGreaterThan(20)
   })
 
   it('tiny zigzag between precise fixes does not add length', () => {
@@ -169,6 +179,7 @@ describe('step sensor corroboration', () => {
       total += f.process(fix(i * 4.2, i * 3, 8, 1.4), {
         secondsSinceStep: null,
       }).meters
+    total += f.flushTail()
     expect(total).toBeGreaterThan(30 * 4.2 * 0.95)
   })
 
@@ -180,7 +191,40 @@ describe('step sensor corroboration', () => {
       total += f.process(fix(i * 4.2, i * 3, 8, 1.4), {
         secondsSinceStep: 0.4,
       }).meters
+    total += f.flushTail()
     expect(total).toBeGreaterThan(30 * 4.2 * 0.95)
+  })
+})
+
+describe('signal gaps (> gapSeconds)', () => {
+  it('a gap while MOVING credits at most 1.5 m/s x dt, never the straight line', () => {
+    const f = createDistanceFilter()
+    f.process(fix(0, 0, 6, 1.4))
+    for (let i = 1; i <= 20; i += 1) f.process(fix(i * 4, i * 3, 6, 1.4))
+    expect(f.getState()).toBe(FilterState.MOVING)
+    const at = 20 * 3
+    const r = f.process(fix(80 + 200, at + 60, 6, 1.4)) // 200 m "teleport" over 60 s
+    expect(r.meters).toBeLessThanOrEqual(1.5 * 60 + 0.01)
+    expect(r.meters).toBeLessThan(200)
+  })
+
+  it('a gap while STATIONARY credits nothing and does not start a walk', () => {
+    const f = createDistanceFilter()
+    f.process(fix(0, 0, 6, 0))
+    const r = f.process(fix(150, 120, 6, 0))
+    expect(r.meters).toBe(0)
+    expect(f.getState()).toBe(FilterState.STATIONARY)
+  })
+
+  it('after a gap the next hops are measured from the new fix (no bridge)', () => {
+    const f = createDistanceFilter()
+    f.process(fix(0, 0, 6, 1.4))
+    for (let i = 1; i <= 20; i += 1) f.process(fix(i * 4, i * 3, 6, 1.4))
+    f.process(fix(80 + 100, 60 + 60, 6, 1.4))
+    let total = 0
+    for (let i = 1; i <= 10; i += 1)
+      total += f.process(fix(180 + i * 4, 120 + i * 3, 6, 1.4)).meters
+    expect(total).toBeLessThan(10 * 4 * 1.2)
   })
 })
 

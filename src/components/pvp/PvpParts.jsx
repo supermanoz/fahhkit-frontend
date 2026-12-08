@@ -89,7 +89,7 @@ export function RivalFigure({
       src={src}
       size={size}
       ring="#4da3ff"
-      animated={false}
+      animated
     />
   )
 }

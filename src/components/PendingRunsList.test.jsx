@@ -76,7 +76,19 @@ describe('PendingRunsList', () => {
     render(<PendingRunsList runs={[r]} now={NOW} {...handlers()} />)
     await userEvent.click(screen.getByTestId('pending-failed-row'))
     expect(screen.queryByTestId('pending-retry')).toBeNull()
-    expect(screen.getByTestId('pending-delete')).toBeTruthy()
+    expect(screen.getByTestId('pending-delete').textContent).toBe('Discard')
+    expect(screen.getByTestId('pending-failed-row').textContent).toMatch(
+      /Couldn't upload/
+    )
+  })
+  it('a queued run at 13+ days says "Upload soon"', () => {
+    const r = rec('s', 'waiting', {
+      endedAt: new Date(NOW - 13.2 * 864e5).toISOString(),
+    })
+    render(<PendingRunsList runs={[r]} now={NOW} {...handlers()} />)
+    expect(screen.getByTestId('pending-run-late').textContent).toBe(
+      "Upload soon - runs older than 14 days can't be saved"
+    )
   })
   it('an uploading run has nothing to press', () => {
     render(
