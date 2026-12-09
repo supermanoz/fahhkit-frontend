@@ -684,6 +684,7 @@
 }
 .mail-detail-body {
   /* Long messages scroll here; the actions below stay in view. */
+  max-height: 40vh;
   max-height: 40dvh;
   overflow-y: auto;
   overscroll-behavior: contain;

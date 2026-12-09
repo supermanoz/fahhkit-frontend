@@ -235,7 +235,7 @@ import {
 } from '../utils/heroManifest'
 import HeroSprite from '../components/HeroSprite'
 import GuruMonk from '../components/mascot/GuruMonk'
-import HeroStage from '../components/HeroStage'
+import HeroPodium from '../components/HeroPodium'
 import LevelBar from '../components/LevelBar'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import ClubPanel from '../components/ClubPanel'
@@ -420,6 +420,7 @@ import {
   buildRunSummary,
   stepsForPayload,
 } from '../utils/runPayload'
+import { moveRunSplits, rememberRunSplits } from '../utils/runSplits'
 import OfflineRunSavedModal from '../components/OfflineRunSavedModal'
 import IndoorRunScreen from '../components/IndoorRunScreen'
 import TrainingStartSheet from '../components/TrainingStartSheet'
@@ -2897,18 +2898,50 @@ function GamePageInner() {
     }
   }
 
-  async function refreshNearbyParcels() {
+  // Debounced (300 ms), one request at a time (a newer call cancels the one
+  // in flight) and skipped when the last answer still covers this spot.
+  // `force` (after a run / shield, when the parcels CHANGED) bypasses the
+  // coverage check but not the debounce or the cancel.
+  const nearbyRef = useRef({ timer: null, controller: null, covered: null })
+  function refreshNearbyParcels({ force = false } = {}) {
+    const state = nearbyRef.current
+    clearTimeout(state.timer)
+    state.timer = setTimeout(() => runNearbyRefresh(force), 300)
+  }
+  async function runNearbyRefresh(force) {
+    const state = nearbyRef.current
+    const { lat, lng } = playerLocation
+    const c = state.covered
+    if (
+      !force &&
+      c &&
+      Date.now() - c.at < 60_000 &&
+      haversineDistance({ lat: c.lat, lng: c.lng }, { lat, lng }) <=
+        VIEW_RADIUS_METERS - NEARBY_COVER_MARGIN_METERS
+    ) {
+      return
+    }
+    state.controller?.abort()
+    const controller = new AbortController()
+    state.controller = controller
     try {
-      const parcels = await findParcelsNear(
-        playerLocation.lat,
-        playerLocation.lng,
-        VIEW_RADIUS_METERS
-      )
+      const parcels = await findParcelsNear(lat, lng, VIEW_RADIUS_METERS, {
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
+      state.covered = { lat, lng, at: Date.now() }
       setNearbyParcels((parcels || []).map((p) => toDisplayParcel(p, user?.id)))
     } catch {
-      // The map just shows no parcels for this view - not fatal.
+      // Cancelled, or the map just shows no parcels for this view - not fatal.
     }
   }
+  useEffect(
+    () => () => {
+      clearTimeout(nearbyRef.current.timer)
+      nearbyRef.current.controller?.abort()
+    },
+    []
+  )
 
   // ownedItems drives which avatar shows (equippedHero takes priority over
   // the free Comet sprite/local avatar pick - see avatarSrc/
@@ -3011,7 +3044,7 @@ function GamePageInner() {
     if (!wasOfflineRef.current || locating || !isAuthed) return
     wasOfflineRef.current = false
     refreshProfile()
-    refreshNearbyParcels()
+    refreshNearbyParcels({ force: true })
     refreshOwnedItems()
     quests.refetch?.({ fresh: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -4218,7 +4251,7 @@ function GamePageInner() {
         : e
     )
     setShieldInventoryKey((k) => k + 1)
-    refreshNearbyParcels()
+    refreshNearbyParcels({ force: true })
     refreshProfile()
   }
 
@@ -4456,6 +4489,8 @@ function GamePageInner() {
     // The server has the run: tombstone it before anything else so a kill
     // before the stores are cleared can never resume it.
     markRunClosed(run.clientRunId)
+    // The server keeps no splits: keep this phone's, by run id, for the detail.
+    rememberRunSplits(created.id, run)
     // The History list's every page shifts by one with a new run saved -
     // next time the Me tab is open, it re-fetches from page 1 instead of
     // showing the now-stale cache.
@@ -4519,6 +4554,9 @@ function GamePageInner() {
       distance: run.distance,
       duration: run.duration,
       avgPace: created.avgPace,
+      // From this phone's own run curve (the server stores none).
+      splits: run.splits ?? [],
+      splitsPartial: Boolean(run.splitsPartial),
       // Server-measured extras (null when unknown -> hidden everywhere). The
       // phone's own count fills in until the server returns steps.
       steps: created.steps ?? stepsForPayload(run) ?? null,
@@ -4580,6 +4618,7 @@ function GamePageInner() {
     if (!user?.id) return
     // offline: true - queued because the upload could not go out now.
     const payload = buildRunPayload(run, { offline: true })
+    rememberRunSplits(payload.clientRunId, run)
     const record = await enqueueRun({
       clientRunId: payload.clientRunId,
       userId: user.id,
@@ -4615,6 +4654,7 @@ function GamePageInner() {
   // for a moment, then ONE summary toast is shown and only the newest run gets
   // the full result flow.
   function handleSyncedRun(record, created) {
+    moveRunSplits(record.clientRunId, created?.id)
     const batch = syncedBatchRef.current
     batch.items.push({ record, created })
     clearTimeout(batch.timer)
@@ -4833,7 +4873,7 @@ function GamePageInner() {
             })
             announceIfSlow(runId)
             refreshProfileAfterRun()
-            refreshNearbyParcels()
+            refreshNearbyParcels({ force: true })
             return true
           }
         }
@@ -4866,7 +4906,7 @@ function GamePageInner() {
             )
           }
           refreshProfileAfterRun()
-          refreshNearbyParcels()
+          refreshNearbyParcels({ force: true })
           return true
         }
       } catch {
@@ -5255,39 +5295,6 @@ function GamePageInner() {
   const pendingIsTerritory = pendingRun
     ? isTerritoryMode(postRunModeOf(pendingRun))
     : false
-
-  // The player's real loop for the capture-pace card ("With your loop"):
-  // while running or on the pre-submit screen. Otherwise the card uses what-if
-  // circles of 3/5/10 km.
-  const livePath = tracker.status === 'tracking' ? tracker.path : null
-  const popupLoopMetrics = useMemo(() => {
-    if (pendingRun && draftEval) {
-      const pts = pendingRun.points
-      return {
-        distanceMeters: pendingRun.distance,
-        areaSqMeters: draftArea,
-        perimeterMeters: draftPerimeter,
-        closureGapMeters:
-          draftEval.result.closureGapMeters ??
-          (pts?.length >= 2
-            ? haversineDistance(pts[0], pts[pts.length - 1])
-            : null),
-      }
-    }
-    if (livePath && livePath.length >= 3) {
-      return {
-        distanceMeters: tracker.liveDistance,
-        areaSqMeters: polygonAreaSqMeters(livePath),
-        perimeterMeters: loopPerimeterMeters(livePath),
-        closureGapMeters: haversineDistance(
-          livePath[0],
-          livePath[livePath.length - 1]
-        ),
-      }
-    }
-    return null
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingRun, draftEval, livePath, draftArea, draftPerimeter])
 
   const allMenuTabs = [
     { id: 'leaderboard', label: 'Leaderboard', Icon: IconTrophy, tone: 'gold' },
@@ -5852,6 +5859,7 @@ function GamePageInner() {
           playerColor={equippedShade}
           trailColor={equippedTrailColor}
           mapStyleUrl={currentMapStyle?.styleUrl}
+          zones={zones}
           ambience={skyLoaded ? mapAmbience : null}
           animatedMarkerHero={animatedMarkerHero}
           heroEmoteAsset={hudEmoteAsset}
@@ -7380,7 +7388,7 @@ function GamePageInner() {
                         ? highlightedEntry.parcelIds[0]
                         : null
                     }
-                    loopMetrics={popupLoopMetrics}
+                    outline={highlightedEntry.points ?? null}
                     applyShieldBlockedReason={
                       (highlightedEntry.parcelIds?.length || 0) !== 1
                         ? 'This territory is made of several parts. Shield them one by one.'
@@ -8047,13 +8055,16 @@ function GamePageInner() {
                             loadingName
                             loadingClub={!profile}
                           />
-                          <ProfileStatsRow
-                            loading={!profile}
-                            areaSqMeters={profile?.totalAreaSqMeters}
-                            totalKm={profile?.totalKm}
+                        </div>
+                        {/* Header, XP bar, hero, then the stats row. */}
+                        <div className="game-level-hud">
+                          <LevelBar
+                            level={hudProgress.level}
+                            xp={hudProgress.xp}
+                            showXp
                           />
                         </div>
-                        <div className="game-menu-hero is-aura">
+                        <div className="game-menu-hero has-podium">
                           {showHeroTurntable ? (
                             // Plays the equipped emote in place of the idle
                             // turntable when one's equipped and its art actually
@@ -8066,26 +8077,20 @@ function GamePageInner() {
                             // No stage behind the flat avatar-picture fallback below
                             // - that's not a hero playing anything, just a profile
                             // photo/local avatar icon.
-                            <HeroStage
-                              hero={activeHeroName}
-                              className="game-menu-hero-stage"
-                            >
+                            <HeroPodium hero={activeHeroName}>
                               {(h) =>
                                 equippedEmoteItem && equippedEmoteAsset ? (
                                   <EmoteGlyph
                                     heroName={activeHeroName}
                                     emoteName={equippedEmoteItem.name}
-                                    size={h || 260}
+                                    size={h}
                                     active
                                   />
                                 ) : (
-                                  <HeroSprite
-                                    size={h || 260}
-                                    hero={activeHeroName}
-                                  />
+                                  <HeroSprite size={h} hero={activeHeroName} />
                                 )
                               }
-                            </HeroStage>
+                            </HeroPodium>
                           ) : (
                             <img
                               loading="lazy"
@@ -8105,13 +8110,11 @@ function GamePageInner() {
                             />
                           )}
                         </div>
-                        {/* Header, stats, hero, then the XP bar - same order as another
-                    player's profile. */}
-                        <div className="game-level-hud">
-                          <LevelBar
-                            level={hudProgress.level}
-                            xp={hudProgress.xp}
-                            showXp
+                        <div className="pblock pblock-stats">
+                          <ProfileStatsRow
+                            loading={!profile}
+                            areaSqMeters={profile?.totalAreaSqMeters}
+                            totalKm={profile?.totalKm}
                           />
                         </div>
                         {user && !user.nickname?.trim() && (
@@ -9459,6 +9462,9 @@ function GamePageInner() {
 
 // Minimum gap between foreground catch-up syncs (see syncOnForeground).
 const FOREGROUND_SYNC_MIN_GAP_MS = 20000
+// A parcel answer still "covers" the player until they are this close to the
+// edge of the radius it was fetched for.
+const NEARBY_COVER_MARGIN_METERS = 2000
 // Second look at the streak after a run: the backend updates it async.
 const STREAK_RETRY_MS = 2000
 

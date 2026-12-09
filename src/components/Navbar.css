@@ -508,6 +508,7 @@
        address bar changes the visual viewport height as it shows/hides, so
        a vh-based cap is wrong by that much depending on scroll state; dvh
        tracks the real visible height instead. */
+    max-height: calc(100vh - var(--header-h));
     max-height: calc(100dvh - var(--header-h));
     flex-direction: column;
     align-items: stretch;

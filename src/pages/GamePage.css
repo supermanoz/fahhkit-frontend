@@ -70,6 +70,7 @@
   position: fixed;
   inset: 0;
   width: 100vw;
+  height: 100vh;
   height: 100dvh;
   overflow: hidden;
   background: #0a0806;
@@ -1117,7 +1118,7 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   color: #fff;
   text-align: left;
-  --run-details-max: max(96px, calc(55dvh - 300px));
+  --run-details-max: max(96px, calc(55 * var(--dvh, 1vh) - 300px));
 }
 
 .game-run-card-header {
@@ -1560,6 +1561,9 @@
   width: min(92vw, 380px);
   max-width: 100%;
   max-height: calc(
+    100vh - max(16px, var(--safe-top)) - max(16px, var(--safe-bottom))
+  );
+  max-height: calc(
     100dvh - max(16px, var(--safe-top)) - max(16px, var(--safe-bottom))
   );
   overflow-y: auto;
@@ -1600,6 +1604,9 @@
   box-sizing: border-box;
   width: min(92vw, 380px);
   max-width: 100%;
+  max-height: calc(
+    100vh - max(16px, var(--safe-top)) - max(16px, var(--safe-bottom))
+  );
   max-height: calc(
     100dvh - max(16px, var(--safe-top)) - max(16px, var(--safe-bottom))
   );
@@ -2418,6 +2425,7 @@
   z-index: 1300;
   width: 100%;
   height: 100%;
+  height: 100vh;
   height: 100dvh;
   overflow-y: auto;
   /* History/lists loading below must never drag the view down. */
@@ -3089,9 +3097,32 @@
   padding: 12px 4px 0;
 }
 
-/* Me tab: breathing room between the hero and the level bar. */
-.game-menu-hero + .game-level-hud {
+/* Me tab: 16px between the header and the level bar (the bar's own top
+   padding is dropped so the gap is exactly 16px). */
+.pblock + .game-level-hud {
   margin-top: 16px;
+  padding-top: 0;
+}
+
+/* Me tab: stats row sits 16px under the podium, and 16px above whatever
+   follows (My Territories). Flow layout only - nothing overlaps. */
+.game-menu-hero + .pblock-stats {
+  margin-top: 16px;
+}
+.pblock-stats {
+  position: relative;
+  flex-shrink: 0;
+}
+.pblock-stats + * {
+  margin-top: 16px;
+}
+/* The 16px above already separates "My Territories"; drop the heading's own
+   top margin so the gap isn't doubled. */
+.pblock-stats
+  ~ .game-cards
+  .game-me-section
+  > .game-menu-section-title:first-child {
+  margin-top: 0;
 }
 
 .game-level-hud .game-hud-level-track {
@@ -3291,10 +3322,18 @@
        +2px per 100px, 30px max.
      --shop-fill: extra space added to every gap on tall screens (0 up to
        700px tall). Sizes are never scaled; only gaps grow. */
-  --shop-gap: clamp(8px, calc(8px + (100dvh - 640px) * 0.04), 20px);
-  --shop-wallet-gap: clamp(24px, calc(24px + (100dvh - 640px) * 0.02), 30px);
+  --shop-gap: clamp(
+    8px,
+    calc(8px + (100 * var(--dvh, 1vh) - 640px) * 0.04),
+    20px
+  );
+  --shop-wallet-gap: clamp(
+    24px,
+    calc(24px + (100 * var(--dvh, 1vh) - 640px) * 0.02),
+    30px
+  );
   /* Extra per gap on tall screens (0 until the screen is 700px tall). */
-  --shop-fill: clamp(0px, calc((100dvh - 700px) * 0.05), 14px);
+  --shop-fill: clamp(0px, calc((100 * var(--dvh, 1vh) - 700px) * 0.05), 14px);
   --shop-stage-min: 340px;
   --shop-stage-max: 560px;
 }
@@ -4464,17 +4503,23 @@
 .game-menu-shop > .hero-roster .hero-roster-row {
   flex: 0 0 auto;
   align-items: flex-start;
-  min-height: var(--shop-stage-min, 340px);
+  /* The podium sizes the card (aspect-ratio), so the row follows its content. */
+  min-height: 0;
+  container-type: inline-size;
 }
-/* The "Unlocks at level" chip is one more line in the card. */
-.game-menu-shop > .hero-roster .hero-roster-row:has(.hero-card-level-chip) {
-  min-height: calc(var(--shop-stage-min, 340px) + 38px);
-}
-/* Arrows stay centred on the hero stage (not on the whole card). */
+/* Arrows stay centred on the podium image (not on the whole card): half the
+   podium height (row width less the arrows, gaps and the card's 2x6px
+   padding = 92px, times 1312/1199) minus half the arrow. */
 .game-menu-shop > .hero-roster .hero-roster-arrow {
-  margin-top: calc((var(--hero-stage-h, 238px) - 34px) / 2);
+  /* iOS 15 (no cqw): approximate the row width with the viewport. */
+  margin-top: calc((100vw - 124px) * 1312 / 1199 / 2 - 17px);
+  margin-top: calc((100cqw - 92px) * 1312 / 1199 / 2 - 17px);
 }
+/* In flow (not absolute) so stage + name + button set the row height;
+   AnimatePresence pops the exiting card out of flow on its own. */
 .game-menu-shop > .hero-roster .hero-card {
+  position: relative;
+  inset: auto;
   justify-content: flex-start;
   gap: var(--hero-gap);
   padding: 0 6px;
@@ -5149,39 +5194,14 @@
   --game-text-shadow: none;
 }
 
-/* Hero in a glowing aura on a platform (profile screens). */
-.game-menu-hero.is-aura {
-  position: relative;
-  isolation: isolate;
-}
-.game-menu-hero.is-aura::before {
-  content: '';
-  position: absolute;
-  inset: -8% -12% 0;
-  z-index: -1;
-  background: radial-gradient(
-    ellipse at 50% 55%,
-    rgba(150, 100, 255, 0.45) 0%,
-    rgba(150, 100, 255, 0.18) 45%,
-    transparent 70%
-  );
-  pointer-events: none;
-}
-.game-menu-hero.is-aura::after {
-  content: '';
-  position: absolute;
-  left: 12%;
-  right: 12%;
-  bottom: 2%;
-  height: 14%;
-  z-index: -1;
-  border-radius: 50%;
-  background: radial-gradient(
-    ellipse at center,
-    rgba(120, 70, 220, 0.75) 0%,
-    rgba(60, 30, 120, 0.85) 55%,
-    transparent 72%
-  );
-  box-shadow: 0 0 28px 6px rgba(150, 100, 255, 0.5);
-  pointer-events: none;
+/* Hero on a podium (profile screens): HeroPodium.css sizes it off its image. */
+.game-menu-hero.has-podium {
+  width: 100%;
+  max-width: 300px;
+  padding: 0;
+  /* Space under the stats row above. */
+  margin-top: 16px;
+  /* Centred in the screen: without this the 300px box sat at the left edge
+     of the wider Me-tab column. */
+  margin-inline: auto;
 }

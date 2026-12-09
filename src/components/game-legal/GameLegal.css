@@ -1,6 +1,7 @@
 /* Run Conquest terms / privacy: off-white solid panel, red close button,
    dark readable text. Tokens only (see game/styles/tokens.css). */
 .game-legal-page {
+  min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   justify-content: center;
@@ -36,6 +37,9 @@
   overflow: hidden;
 }
 .game-legal-panel.is-page {
+  max-height: calc(
+    100vh - max(12px, var(--overlay-top)) - max(12px, var(--overlay-bottom))
+  );
   max-height: calc(
     100dvh - max(12px, var(--overlay-top)) - max(12px, var(--overlay-bottom))
   );

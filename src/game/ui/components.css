@@ -52,6 +52,13 @@
   max-height: min(
     90vh,
     calc(
+      100vh - max(var(--space-4), var(--overlay-top)) -
+        max(var(--space-4), var(--overlay-bottom))
+    )
+  );
+  max-height: min(
+    90vh,
+    calc(
       100dvh - max(var(--space-4), var(--overlay-top)) -
         max(var(--space-4), var(--overlay-bottom))
     )
