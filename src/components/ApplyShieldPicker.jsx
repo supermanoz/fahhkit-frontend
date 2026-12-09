@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GameModal, GameActions } from '../game/ui/GameModal'
 import GameButton from './ui/GameButton'
-import ShieldArt, { tierTile } from './ShieldArt'
+import { tierTile } from './ShieldArt'
+import ShieldIcon from './ShieldIcon'
 import { formatAreaCompact } from '../utils/formatArea'
 import { applyShield, getShieldInventory } from '../api/shield'
 import {
@@ -102,6 +103,9 @@ export default function ApplyShieldPicker({
   } else if (chosen) {
     body = (
       <>
+        <div className="ss-confirm-art">
+          <ShieldIcon item={chosen} size={72} />
+        </div>
         <p data-testid="shield-confirm">Use 1 {shieldDisplayName(chosen)}?</p>
         {alreadyShielded && (
           <p className="ss-note">
@@ -196,7 +200,7 @@ export default function ApplyShieldPicker({
                     aria-hidden="true"
                     style={{ background: tierTile(shieldTierIndex(storeItem)) }}
                   >
-                    <ShieldArt tier={shieldTierIndex(storeItem)} size={30} />
+                    <ShieldIcon item={storeItem} size={34} />
                   </span>
                   <span className="ss-card-text">
                     <strong className="ss-card-name">
