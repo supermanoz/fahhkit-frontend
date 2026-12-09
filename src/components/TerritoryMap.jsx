@@ -62,7 +62,6 @@ import {
 } from '../utils/mapCache'
 import { PLAYER_COLOR, mergeTouchingParcels } from '../utils/territoryGame'
 import { haversineDistance } from '../utils/run'
-import { getZoneOverlay } from '../utils/territoryZoneOverlay'
 import {
   GLOBE_ENTER_ZOOM,
   GLOBE_EXIT_ZOOM,
@@ -70,30 +69,10 @@ import {
   GLOBE_TILE_CACHE,
   GLOBE_WARM_ZOOM,
 } from '../utils/globeZoom'
-import {
-  MIST_LAYER,
-  SPARKLE_PHASES,
-  readZoneFogFlags,
-  sparkleLayerId,
-} from '../utils/zoneFogLayers'
 import { logEvent } from '../utils/crashLog'
-import {
-  isLowMemory,
-  onMemoryPressure,
-  useLowMemory,
-} from '../utils/memoryPressure'
+import { isLowMemory, useLowMemory } from '../utils/memoryPressure'
 import { loadMapView, saveMapView } from '../utils/mapViewMemory'
 import { heapMB, recordMapBreadcrumb } from '../utils/mapBreadcrumb'
-import {
-  addZoneFog,
-  addZoneLabel,
-  addZoneLockLabel,
-  setZoneTheme,
-  updateZoneFog,
-  updateZoneLabel,
-} from '../utils/zoneFogLayers'
-import { createCloudMotion } from '../utils/cloudMotion'
-import { createCloudFill, fillLayerId, FILL_LAYERS } from '../utils/cloudFill'
 import { useMinuteNow } from '../hooks/useShieldClock'
 // Same fallback image GamePage.jsx uses (its own defaultAvatarImage) - this
 // used to be a different local avatar (Wind), so a broken avatarSrc (e.g.
@@ -193,8 +172,6 @@ function hideSymbolLayers(glMap, mode = 'all') {
   const style = glMap.getStyle()
   if (!style) return
   for (const layer of style.layers) {
-    // The territory zone overlay (tint, clouds, rim) + its labels are ours.
-    if (layer.id.startsWith('territory-zone')) continue
     if (layer.type !== 'symbol') {
       if (mode === 'labels' && layer.layout?.visibility !== 'none') {
         glMap.setLayoutProperty(layer.id, 'visibility', 'none')
@@ -257,22 +234,8 @@ const SmoothMaplibreGL = L.MaplibreGL.extend({
   },
 })
 
-function PokemonStyleBaseLayer({
-  styleUrl,
-  onReady,
-  glMapRef,
-  zoneOverlay,
-  zoneTheme = 'light',
-}) {
+function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
   const map = useMap()
-  // The zone overlay is added on every style.load, from whatever the overlay is
-  // by then; a later zones update only swaps the data (applyZoneRef).
-  const zoneRef = useRef(zoneOverlay)
-  zoneRef.current = zoneOverlay
-  const applyZoneRef = useRef(null)
-  const labelsGlRef = useRef(null)
-  const themeRef = useRef(zoneTheme)
-  themeRef.current = zoneTheme
 
   useEffect(() => {
     const glLayer = new SmoothMaplibreGL({
@@ -308,61 +271,11 @@ function PokemonStyleBaseLayer({
       attributionControl: false,
     }).addTo(map)
     const labelsGl = labelsLayer.getMaplibreMap()
-    labelsGlRef.current = labelsGl
-    labelsGl.on('style.load', () => {
-      addZoneLabel(labelsGl, zoneRef.current)
-      addZoneLockLabel(labelsGl, zoneRef.current, themeRef.current)
-    })
     labelsGl.on('styledata', () => hideSymbolLayers(labelsGl, 'labels'))
     hideSymbolLayers(labelsGl, 'labels')
 
     const glMap = glLayer.getMaplibreMap()
     if (glMapRef) glMapRef.current = glMap
-    // The overlay goes in the BASE canvas (tile pane): under parcels and trails.
-    glMap.on('style.load', () =>
-      addZoneFog(glMap, zoneRef.current, { theme: themeRef.current })
-    )
-    // Slow cloud drift + twinkles: ~2 Hz timer, paused while the map moves or
-    // the app is hidden, static under prefers-reduced-motion.
-    // The drifting cloud fill: rebuilt (debounced) on moveend/zoomend and when
-    // the zones change, on its own source; drifts with the motion timer.
-    const fill = createCloudFill(glMap, {
-      getZones: () => zoneRef.current?.zones ?? null,
-    })
-    const motion = createCloudMotion(glMap, { fill })
-    // Decorative layers: off from the start on a device that is already short
-    // on memory, and switched off the moment a memory warning arrives (data
-    // sources stay, so nothing is re-created when the player recovers).
-    const hideDecor = () => {
-      motion.stop()
-      fill.stop()
-      const ids = [
-        MIST_LAYER,
-        ...FILL_LAYERS.map((l) => fillLayerId(l.key)),
-        ...SPARKLE_PHASES.map(sparkleLayerId),
-      ]
-      for (const id of ids) {
-        try {
-          if (glMap.getLayer(id))
-            glMap.setLayoutProperty(id, 'visibility', 'none')
-        } catch {
-          // style mid-reload: the next style.load re-adds them hidden below
-        }
-      }
-      logEvent('memory', 'clouds/mist hidden')
-    }
-    const offPressure = onMemoryPressure(hideDecor)
-    if (isLowMemory()) {
-      glMap.on('style.load', hideDecor)
-    } else {
-      fill.start()
-      motion.start()
-    }
-    applyZoneRef.current = (overlay) => {
-      updateZoneFog(glMap, overlay)
-      fill.refresh()
-      updateZoneLabel(labelsGl, overlay)
-    }
     glMap.on('styledata', () => hideSymbolLayers(glMap, 'base'))
     hideSymbolLayers(glMap, 'base')
     // "idle" fires once every source has actually finished loading tiles -
@@ -401,11 +314,6 @@ function PokemonStyleBaseLayer({
 
     return () => {
       clearTimeout(giveUp)
-      offPressure()
-      motion.stop()
-      fill.stop()
-      labelsGlRef.current = null
-      applyZoneRef.current = null
       if (glMapRef) glMapRef.current = null
       map.removeLayer(glLayer)
       map.removeLayer(labelsLayer)
@@ -416,16 +324,6 @@ function PokemonStyleBaseLayer({
     // filter driven from .territory-map (see --ambience-filter), so it
     // never forces a re-create.
   }, [map, styleUrl, onReady, glMapRef])
-
-  useEffect(() => {
-    if (glMapRef?.current) setZoneTheme(glMapRef.current, zoneTheme)
-    if (labelsGlRef.current) setZoneTheme(labelsGlRef.current, zoneTheme)
-  }, [zoneTheme, glMapRef])
-
-  // Built once per zones update; the camera never touches it.
-  useEffect(() => {
-    applyZoneRef.current?.(zoneOverlay)
-  }, [zoneOverlay])
 
   return null
 }
@@ -2344,11 +2242,7 @@ export default function TerritoryMap({
   onParcelClick,
   onMapReady,
   headingUp = false, // follow mode: true = heading-up, false = north-up
-  zones = null, // rolled-out zone list (api/territoryZones.js); null = none known
 }) {
-  // Built once per zones update (the store keeps the same object across a
-  // 304), shared by the flat map and the globe.
-  const zoneOverlay = useMemo(() => getZoneOverlay(zones), [zones])
   const routeAnchorIcon = useMemo(() => buildRouteAnchorIcon(), [])
   // The dashed closing preview only makes sense for a territory-conquer loop
   // run - a PvP race or club-war run has no "loop" to close, so drawing a
@@ -2386,10 +2280,7 @@ export default function TerritoryMap({
   const globeMountedRef = useRef(false)
   globeMountedRef.current = Boolean(globeCamera)
   const lowMemory = useLowMemory()
-  const globeDisabled = useMemo(
-    () => lowMemory || readZoneFogFlags().has('noglobe'),
-    [lowMemory]
-  )
+  const globeDisabled = lowMemory
   // The globe is gone (disposed, or its context was lost): never leave the
   // visible flag up, or the next mount would fade in on its own.
   useEffect(() => {
@@ -2564,8 +2455,6 @@ export default function TerritoryMap({
             styleUrl={mapStyleUrl}
             onReady={onMapReady}
             glMapRef={baseGlMapRef}
-            zoneOverlay={zoneOverlay}
-            zoneTheme={ambience?.phase === 'night' ? 'dark' : 'light'}
           />
 
           {mergedTerritories.map((t) => {

@@ -3,8 +3,6 @@ import { Modal } from '../game/ui/Panel'
 import GameButton from './ui/GameButton'
 import {
   ZONE_CHIP_LABEL,
-  ZONE_LEGEND_COPY,
-  ZONE_LEGEND_DISMISS,
   ZONE_REQUESTED_LABEL,
   ZONE_REQUEST_COUNT,
   ZONE_REQUEST_LABEL,
@@ -30,19 +28,6 @@ export function ZoneOutsideChip({ onOpen }) {
       <span className="zone-chip-dot" aria-hidden="true" />
       {ZONE_CHIP_LABEL}
     </button>
-  )
-}
-
-// One-time key to the clouds: "Clouds = territory not rolled out here".
-export function ZoneLegendChip({ onDismiss }) {
-  return (
-    <div className="zone-legend" role="note" data-testid="zone-legend">
-      <span className="zone-legend-swatch" aria-hidden="true" />
-      <span>{ZONE_LEGEND_COPY}</span>
-      <button type="button" className="zone-legend-dismiss" onClick={onDismiss}>
-        {ZONE_LEGEND_DISMISS}
-      </button>
-    </div>
   )
 }
 

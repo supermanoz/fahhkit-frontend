@@ -121,10 +121,8 @@ import { useRolloutStatus } from '../hooks/useRolloutStatus'
 import { useTerritoryZones } from '../state/territoryZoneStore'
 import { useZoneExitWarning } from '../hooks/useZoneExitWarning'
 import { hasZones, isInZone } from '../utils/territoryZone'
-import { isZoneLegendSeen, markZoneLegendSeen } from '../utils/zoneLegend'
 import ZoneExitNotice from '../components/ZoneExitNotice'
 import {
-  ZoneLegendChip,
   ZoneOutsideChip,
   ZoneOutsideSheet,
   ZoneStartConfirm,
@@ -832,7 +830,6 @@ function GamePageInner() {
     Boolean(liveLocation) &&
     !isInZone(liveLocation.lat, liveLocation.lng, zones)
   const [zoneSheetOpen, setZoneSheetOpen] = useState(false)
-  const [zoneLegendSeen, setZoneLegendSeen] = useState(isZoneLegendSeen)
   // A territory run waiting on "Start anyway": the function that starts it.
   const [zoneStartPending, setZoneStartPending] = useState(null)
   const zoneConfirmedRef = useRef(false)
@@ -5842,7 +5839,6 @@ function GamePageInner() {
           center={center}
           playerLocation={playerLocation}
           hasFix={Boolean(liveLocation)}
-          zones={zones}
           snapToPlayer={!gameReady || introPlaying}
           territories={nearbyParcels}
           livePath={tracker.path}
@@ -6003,18 +5999,6 @@ function GamePageInner() {
         playerOutsideZone &&
         tracker.status !== 'tracking' && (
           <ZoneOutsideChip onOpen={() => setZoneSheetOpen(true)} />
-        )}
-      {gameReady &&
-        !introPlaying &&
-        hasZones(zones) &&
-        !zoneLegendSeen &&
-        tracker.status !== 'tracking' && (
-          <ZoneLegendChip
-            onDismiss={() => {
-              markZoneLegendSeen()
-              setZoneLegendSeen(true)
-            }}
-          />
         )}
       {gameReady && (zoneExit.visible || zoneExit.backInside) && (
         <ZoneExitNotice
