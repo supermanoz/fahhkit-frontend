@@ -7,6 +7,7 @@
   padding: 10px;
   border-radius: 12px;
   border: 2px solid var(--cp-c);
+  background: #fff; /* iOS 15: no color-mix */
   background: color-mix(in srgb, var(--cp-c) 14%, #fff);
   color: #1d2433;
   font-size: 13px;
@@ -52,6 +53,7 @@
 }
 .cp-pick.is-on {
   border-color: var(--cp-c);
+  background: #fff;
   background: color-mix(in srgb, var(--cp-c) 18%, #fff);
   font-weight: 700;
 }
@@ -85,4 +87,33 @@
   font-size: 12px;
   font-weight: 600;
   opacity: 0.65;
+}
+.cp-chip.is-quiet {
+  --cp-c: #8a8f9c;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  background: #fff;
+  background: color-mix(in srgb, var(--cp-c) 10%, #fff);
+  border-width: 1px;
+}
+.cp-retry {
+  padding: 3px 10px;
+  border-radius: 99px;
+  border: 2px solid #1d243355;
+  background: #fff;
+  color: #1d2433;
+  font-size: 12px;
+  cursor: pointer;
+}
+.cp-skel-line {
+  height: 12px;
+  width: 60%;
+  border-radius: 6px;
+}
+.cp-skel-head {
+  height: 20px;
+  width: 90%;
+  margin: 3px 0;
+  border-radius: 8px;
 }

@@ -58,34 +58,44 @@ export function findMyParcels(pageNumber = 1, noOfRecords = 100) {
 
 // No pagination on this one server-side — it's a bounding-box lookup
 // (default 500m radius, capped at 2000m), not a paged list.
-export function findParcelsNear(lat, lng, radiusMeters) {
+// `signal` cancels the lookup (the map moved on): it then rejects with an
+// AbortError, which is neither "offline" nor an error worth showing.
+export function findParcelsNear(lat, lng, radiusMeters, { signal } = {}) {
   const params = new URLSearchParams({ lat: String(lat), lng: String(lng) })
   if (radiusMeters) params.set('radiusMeters', String(radiusMeters))
   return fetchNearWithCache(lat, lng, () =>
-    getJson(`/v1/territory/parcel/near?${params.toString()}`)
+    getJson(`/v1/territory/parcel/near?${params.toString()}`, { signal })
   ).then((parcels) => {
     rememberBordersFrom(Array.isArray(parcels) ? parcels : parcels?.content)
     return parcels
   })
 }
 
-// "What pace captures this parcel with this loop?" Loop metrics are sent only
-// as a complete set of four (else none, and the server answers without a
-// capturePace). -> { ..., capturePace: { status, scoreToBeat, ... } }
-export function getParcelCapturePace(parcelId, loop = null) {
-  const keys = [
+// "What pace captures this parcel with this loop?" (the capture card's search
+// for a bigger loop). The four loop metrics are sent as a complete set.
+// -> { ..., capturePace: { status, fastestPaceMinPerKm, slowestPaceMinPerKm } }
+export function getParcelCapturePace(parcelId, loop, { signal } = {}) {
+  const params = new URLSearchParams()
+  ;[
     'distanceMeters',
     'areaSqMeters',
     'perimeterMeters',
     'closureGapMeters',
-  ]
-  const params = new URLSearchParams()
-  if (loop && keys.every((k) => Number.isFinite(loop[k]))) {
-    keys.forEach((k) => params.set(k, String(Math.round(loop[k] * 100) / 100)))
-  }
-  const qs = params.toString()
+  ].forEach((k) => params.set(k, String(Math.round(loop[k] * 100) / 100)))
   return getJson(
-    `/v1/territory/parcel/${encodeURIComponent(parcelId)}${qs ? `?${qs}` : ''}`
+    `/v1/territory/parcel/${encodeURIComponent(parcelId)}?${params.toString()}`,
+    { signal }
+  )
+}
+
+// "What pace captures this parcel?" No loop inputs: the server answers from
+// the parcel alone. -> { status, fastestPaceMinPerKm, slowestPaceMinPerKm,
+// shieldedUntil }, status = ANY_PACE | WINDOW | IMPOSSIBLE | OWN_PARCEL |
+// SHIELDED. `signal` cancels it (popup closed).
+export function getParcelPaceToBeat(parcelId, { signal } = {}) {
+  return getJson(
+    `/v1/territory/parcel/${encodeURIComponent(parcelId)}/pace-to-beat`,
+    { signal }
   )
 }
 

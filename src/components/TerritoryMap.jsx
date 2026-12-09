@@ -39,6 +39,7 @@ import {
 import L from 'leaflet'
 import { Map as MapLibreMap, addProtocol, setWorkerUrl } from 'maplibre-gl'
 import '@maplibre/maplibre-gl-leaflet'
+import { createRolloutShade } from '../utils/rolloutShade'
 
 // maplibre-gl resolves its worker script relative to wherever Vite's
 // production build happens to place its own chunk, and that chunk isn't
@@ -85,7 +86,7 @@ import AnimatedSprite from './AnimatedSprite'
 import 'leaflet/dist/leaflet.css'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './TerritoryMap.css'
-import { isAppActive } from '../utils/appActivity'
+import { isAppActive, onAppActivityChange } from '../utils/appActivity'
 import { visibleInterval } from '../utils/visibleInterval'
 import {
   buildPickIndex,
@@ -234,8 +235,14 @@ const SmoothMaplibreGL = L.MaplibreGL.extend({
   },
 })
 
-function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
+function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zones }) {
   const map = useMap()
+  // The grey shade over not-rolled-out ground lives on this base map and is
+  // rebuilt with it; zones are read through a ref so a new list never
+  // re-creates the whole basemap.
+  const shadeRef = useRef(null)
+  const zonesRef = useRef(zones)
+  zonesRef.current = zones
 
   useEffect(() => {
     const glLayer = new SmoothMaplibreGL({
@@ -278,6 +285,12 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
     if (glMapRef) glMapRef.current = glMap
     glMap.on('styledata', () => hideSymbolLayers(glMap, 'base'))
     hideSymbolLayers(glMap, 'base')
+    try {
+      shadeRef.current = createRolloutShade(glMap)
+      shadeRef.current.update(zonesRef.current)
+    } catch {
+      shadeRef.current = null // no shade, never a crash
+    }
     // "idle" fires once every source has actually finished loading tiles -
     // the point at which the basemap visually looks complete, not just
     // "style applied." Gates GamePage's loading screen.
@@ -306,14 +319,18 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
     glMap.on('error', (e) => {
       if (!styleParsed && !e?.sourceId && !e?.tile) showOfflineBasemap()
     })
+    let readyTimer = null
     const giveUp = setTimeout(() => {
       showOfflineBasemap()
       // Whatever loaded is as good as it gets - never block the game on tiles.
-      setTimeout(markReady, 1500)
+      readyTimer = setTimeout(markReady, 1500)
     }, 8000)
 
     return () => {
       clearTimeout(giveUp)
+      clearTimeout(readyTimer)
+      shadeRef.current?.dispose()
+      shadeRef.current = null
       if (glMapRef) glMapRef.current = null
       map.removeLayer(glLayer)
       map.removeLayer(labelsLayer)
@@ -324,6 +341,10 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef }) {
     // filter driven from .territory-map (see --ambience-filter), so it
     // never forces a re-create.
   }, [map, styleUrl, onReady, glMapRef])
+
+  useEffect(() => {
+    shadeRef.current?.update(zones)
+  }, [zones])
 
   return null
 }
@@ -557,16 +578,25 @@ function InvalidateSizeOnMount() {
 // the "character vanishes after the phone was locked/backgrounded"
 // report: re-measuring on resume is the fix, not anything about the
 // marker/icon itself.
-function InvalidateSizeOnResume() {
+function InvalidateSizeOnResume({ glMapRef }) {
   const map = useMap()
-  useEffect(() => {
-    function onVisibilityChange() {
-      if (document.visibilityState === 'visible') map.invalidateSize()
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    return () =>
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-  }, [map])
+  useEffect(
+    // appActivity merges visibilitychange with Capacitor's appStateChange.
+    () =>
+      onAppActivityChange((active) => {
+        if (!active) return
+        map.invalidateSize()
+        // The OS may have dropped the WebGL backbuffer while backgrounded
+        // (or the context outright - MapLibre restores itself): repaint.
+        try {
+          glMapRef?.current?.resize()
+          glMapRef?.current?.triggerRepaint()
+        } catch {
+          // a map mid-teardown - nothing to repaint
+        }
+      }),
+    [map, glMapRef]
+  )
   return null
 }
 
@@ -704,7 +734,6 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
   const signature = rings.length ? ringsSignature(rings) : ''
   const ringsRef = useRef(rings)
   ringsRef.current = rings
-  const recenterRef = useRef(null)
 
   // Interaction lock while a territory is being viewed: every Leaflet
   // handler that was ON is switched off and restored exactly (the ones that
@@ -746,7 +775,7 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
 
   // Fit the WHOLE geometry (every ring/part) into the area the UI leaves
   // free. Runs on enter, territory change, geometry arriving/changing
-  // (signature), recenter taps and container resizes - never on refresh
+  // (signature) and container resizes - never on refresh
   // ticks (the deps are the key + signature, not the array identities).
   const fit = useCallback(
     (animate) => {
@@ -814,11 +843,6 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
     }
   }, [map, active, fit])
 
-  useEffect(() => {
-    if (recenterRef.current)
-      L.DomEvent.disableClickPropagation(recenterRef.current)
-  }, [active])
-
   if (!focus) return null
   const color = focus.color || '#FFFFFF'
   return (
@@ -850,25 +874,6 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
           )}
         </Polygon>
       ))}
-      <button
-        ref={recenterRef}
-        type="button"
-        className="territory-recenter-btn"
-        aria-label="Recenter on territory"
-        data-testid="territory-recenter"
-        onClick={() => fit(true)}
-      >
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-          <path
-            d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </button>
     </>
   )
 }
@@ -1220,6 +1225,45 @@ function useSmoothMarkerPosition(markerRef, target, snap = false) {
   const durationRef = useRef(MARKER_TWEEN_DEFAULT_MS)
   const lastArrivalRef = useRef(null)
   const rafRef = useRef(null)
+  const lastTickRef = useRef(null)
+
+  // Back from the background: a rAF chain the OS froze may never fire again
+  // (rafRef would stay set and block every later tween). Drop it and, if a
+  // tween was unfinished, glide the rest of the way from where the marker
+  // is - never a teleport.
+  useEffect(
+    () =>
+      onAppActivityChange((active) => {
+        if (!active) return
+        if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+        lastTickRef.current = null
+        const cur = currentRef.current
+        const dest = toRef.current
+        if (!cur || !dest || cur === dest) return
+        const startedAt = performance.now()
+        const step = () => {
+          const m = markerRef.current
+          if (!m) {
+            rafRef.current = null
+            return
+          }
+          const t = Math.min(
+            1,
+            (performance.now() - startedAt) / MARKER_TWEEN_DEFAULT_MS
+          )
+          const next = {
+            lat: cur.lat + (dest.lat - cur.lat) * t,
+            lng: cur.lng + (dest.lng - cur.lng) * t,
+          }
+          currentRef.current = next
+          m.setLatLng([next.lat, next.lng])
+          rafRef.current = t < 1 ? requestAnimationFrame(step) : null
+        }
+        rafRef.current = requestAnimationFrame(step)
+      }),
+    [markerRef]
+  )
 
   useEffect(() => {
     const marker = markerRef.current
@@ -1271,10 +1315,17 @@ function useSmoothMarkerPosition(markerRef, target, snap = false) {
         rafRef.current = null
         return
       }
-      const t = Math.min(
-        1,
-        (performance.now() - startRef.current) / durationRef.current
-      )
+      // The WebView froze rAF (background/lock) and woke up long after the
+      // tween should have ended: glide from where the marker is instead of
+      // jumping straight to the destination.
+      const nowMs = performance.now()
+      if (lastTickRef.current != null && nowMs - lastTickRef.current > 500) {
+        fromRef.current = currentRef.current
+        startRef.current = nowMs
+        durationRef.current = MARKER_TWEEN_DEFAULT_MS
+      }
+      lastTickRef.current = nowMs
+      const t = Math.min(1, (nowMs - startRef.current) / durationRef.current)
       const from = fromRef.current
       const to = toRef.current
       const next = {
@@ -1398,6 +1449,22 @@ function useSpriteFacing(markerRef, heading, icon) {
     if (!marker || currentRef.current == null) return
     applyMarkerFlip(marker, currentRef.current)
   }, [markerRef, icon])
+
+  // Back from the background: a frozen rAF chain must not leave the flip
+  // stuck mid-tween - settle on the committed facing.
+  useEffect(
+    () =>
+      onAppActivityChange((active) => {
+        if (!active) return
+        if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+        const m = markerRef.current
+        if (!m || currentRef.current == null) return
+        currentRef.current = facingRef.current
+        applyMarkerFlip(m, facingRef.current)
+      }),
+    [markerRef]
+  )
 
   useEffect(
     () => () => {
@@ -2060,6 +2127,22 @@ function TerritoryGlobe({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [styleUrl])
 
+  // Back from the background: re-measure and repaint (the backbuffer may be
+  // gone; a lost context is reported through webglcontextlost above).
+  useEffect(
+    () =>
+      onAppActivityChange((active) => {
+        if (!active) return
+        try {
+          glMapRef.current?.resize()
+          glMapRef.current?.triggerRepaint()
+        } catch {
+          // mid-teardown
+        }
+      }),
+    []
+  )
+
   // While hidden, mirror the Leaflet camera so the reveal lines up exactly
   // with the flat map it fades in over.
   useEffect(() => {
@@ -2219,6 +2302,7 @@ export default function TerritoryMap({
   playerColor,
   trailColor,
   mapStyleUrl,
+  zones = null,
   ambience,
   animatedMarkerHero,
   heroEmoteAsset = null,
@@ -2455,6 +2539,7 @@ export default function TerritoryMap({
             styleUrl={mapStyleUrl}
             onReady={onMapReady}
             glMapRef={baseGlMapRef}
+            zones={zones}
           />
 
           {mergedTerritories.map((t) => {
@@ -2649,7 +2734,7 @@ export default function TerritoryMap({
           )}
           <InvalidateSizeOnMount />
           <SnapToPlayer active={snapToPlayer} playerLocation={playerLocation} />
-          <InvalidateSizeOnResume />
+          <InvalidateSizeOnResume glMapRef={baseGlMapRef} />
           <ZoomRangeLimiter />
           <MapViewMemory isFollowing={isFollowing} />
           <GlobeHandoff

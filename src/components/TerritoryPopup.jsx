@@ -7,7 +7,10 @@ import { AvatarWithBorder } from '../avatarBorders'
 import ShieldBadge from './ShieldBadge'
 import { useShieldRemaining } from '../hooks/useShieldClock'
 import { formatShieldRemaining } from '../utils/shield'
-import CapturePaceChip from './CapturePaceChip'
+import CapturePaceChip, {
+  CapturePaceError,
+  CapturePaceSkeleton,
+} from './CapturePaceChip'
 import ErrorBoundary from './ErrorBoundary'
 import useCapturePace from '../hooks/useCapturePace'
 import GameButton from './ui/GameButton'
@@ -72,30 +75,18 @@ export default function TerritoryPopup({
   onApplyShield, // own territory only: opens the Apply Shield picker
   applyShieldBlockedReason = null, // string -> Apply Shield disabled, with this reason
   parcelId = null, // the tapped parcel (only when the territory is one parcel)
-  loopMetrics = null, // the player's real loop { distanceMeters, areaSqMeters, perimeterMeters, closureGapMeters }
+  outline = null, // the parcel's outer ring [{lat,lng}], for the loop-length estimate
 }) {
   const reduced = useReducedMotion()
   // Counts down every minute (no requests) and goes to 0 at expiry, which
   // clears the badge and re-enables Run on someone else's territory.
   const shieldLeft = useShieldRemaining(shieldedUntilMs)
   const shielded = shieldLeft > 0
-  const cp = useCapturePace(
-    status === 'ready' && !isMine ? parcelId : null,
-    loopMetrics
-  )
-  // The shown score to beat comes from the server's capture-pace answer.
-  const shownScore = Number.isFinite(cp.pace?.scoreToBeat)
-    ? cp.pace.scoreToBeat
-    : runScore
-  // OWN_PARCEL: nothing to show. A failed call hides the card silently.
   const showCapture =
-    status === 'ready' &&
-    !isMine &&
-    !warning &&
-    parcelId != null &&
-    !cp.loading &&
-    !cp.failed &&
-    cp.pace?.status !== 'OWN_PARCEL'
+    status === 'ready' && !isMine && !warning && parcelId != null
+  const cp = useCapturePace(showCapture ? parcelId : null, outline)
+  // The score tile shows the run score; the card no longer carries a score.
+  const shownScore = runScore
   const title = isMine ? 'Your Territory' : 'Territory owner'
   const near =
     startDistanceMeters != null && startDistanceMeters <= NEAR_START_METERS
@@ -204,25 +195,21 @@ export default function TerritoryPopup({
             )}
 
             {showCapture && (
-              <ErrorBoundary name="capture-pace" fallback={<></>}>
-                <CapturePaceChip
-                  pace={cp.pace}
-                  km={cp.loopKm}
-                  retryKm={cp.retryKm}
-                  whatIf={cp.chip !== 'mine'}
-                  mine={cp.chip === 'mine'}
-                  areaSqMeters={loopMetrics?.areaSqMeters ?? null}
-                  tooStrong={cp.tooStrong}
-                  sizes={
-                    cp.tooStrong
-                      ? null
-                      : {
-                          chips: cp.chips,
-                          chip: cp.chip,
-                          onSelect: cp.select,
-                        }
-                  }
-                />
+              <ErrorBoundary
+                name="capture-pace"
+                fallback={<CapturePaceError onRetry={cp.retry} />}
+              >
+                {cp.state === 'loading' && <CapturePaceSkeleton />}
+                {cp.state === 'error' && (
+                  <CapturePaceError onRetry={cp.retry} />
+                )}
+                {cp.state === 'ready' && (
+                  <CapturePaceChip
+                    pace={cp.pace}
+                    outline={outline}
+                    onExpire={cp.retry}
+                  />
+                )}
               </ErrorBoundary>
             )}
 

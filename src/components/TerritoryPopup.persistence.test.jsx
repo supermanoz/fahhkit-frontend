@@ -22,11 +22,14 @@ vi.mock('@capacitor/app', () => ({
   },
 }))
 vi.mock('../utils/geo', () => ({ isNative: true }))
-vi.mock('../api/territory', () => ({ getParcelCapturePace: vi.fn() }))
+vi.mock('../api/territory', () => ({
+  getParcelPaceToBeat: vi.fn(),
+  getParcelCapturePace: vi.fn(),
+}))
 
 import TerritoryPopup from './TerritoryPopup'
 import { useAndroidBackButton } from '../hooks/useAndroidBackButton'
-import { getParcelCapturePace } from '../api/territory'
+import { getParcelPaceToBeat } from '../api/territory'
 import { clearCapturePaceCache } from '../hooks/useCapturePace'
 
 // GamePage's wiring in miniature: the popup is open while `entry` is set, only
@@ -60,9 +63,7 @@ beforeEach(() => {
   listeners.length = 0
   localStorage.clear()
   clearCapturePaceCache()
-  getParcelCapturePace.mockResolvedValue({
-    capturePace: { status: 'ANY_PACE', scoreToBeat: 40, maxPossibleScore: 90 },
-  })
+  getParcelPaceToBeat.mockResolvedValue({ status: 'ANY_PACE' })
 })
 afterEach(() => {
   cleanup()
@@ -92,21 +93,14 @@ describe('TerritoryPopup stays open until X / Back', () => {
     expect(screen.queryByTestId('closed')).toBeNull()
   })
 
-  it('keeps the chosen size when the answers arrive and data refreshes', async () => {
+  it('asks once per parcel and keeps the card across data refreshes', async () => {
     let setEntry
     render(<Host initial={e1} onEntry={(f) => (setEntry = f)} />)
-    await waitFor(() => expect(screen.getByTestId('cp-pick-10')).toBeTruthy())
-    // 3, 5 and 10 km asked in parallel; the smallest working one is shown
-    expect(getParcelCapturePace).toHaveBeenCalledTimes(3)
-    expect(screen.getByTestId('cp-pick-3').getAttribute('aria-pressed')).toBe(
-      'true'
-    )
-    fireEvent.click(screen.getByTestId('cp-pick-10'))
+    await waitFor(() => expect(screen.getByTestId('cp-any')).toBeTruthy())
+    expect(getParcelPaceToBeat).toHaveBeenCalledTimes(1)
     act(() => setEntry({ ...e1, score: 70 }))
-    expect(screen.getByTestId('cp-pick-10').getAttribute('aria-pressed')).toBe(
-      'true'
-    )
-    expect(getParcelCapturePace).toHaveBeenCalledTimes(3) // cached per parcel
+    expect(screen.getByTestId('cp-any')).toBeTruthy()
+    expect(getParcelPaceToBeat).toHaveBeenCalledTimes(1) // cached per parcel
     expect(screen.getByTestId('territory-popup')).toBeTruthy()
   })
 
@@ -118,7 +112,7 @@ describe('TerritoryPopup stays open until X / Back', () => {
     expect(screen.getByTestId('territory-popup')).toBe(card)
     expect(screen.getByText('Bob')).toBeTruthy()
     await waitFor(() =>
-      expect(getParcelCapturePace.mock.calls.map((c) => c[0])).toContain('p2')
+      expect(getParcelPaceToBeat.mock.calls.map((c) => c[0])).toContain('p2')
     )
   })
 

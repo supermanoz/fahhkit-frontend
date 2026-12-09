@@ -77,6 +77,9 @@ const MIN_POINT_INTERVAL_MS = 2500
 // A fix stamped earlier than the run's start by more than this is a cached /
 // stale one (the OS replaying its last location): never part of the run.
 const STALE_FIX_SLACK_MS = 5000
+// A fix older than this is history, not "where the runner is now": it is
+// recorded in the run but never shown / used for heading.
+const DISPLAY_FIX_MAX_AGE_MS = 5000
 // The run's FIRST point anchors everything after it, so it waits for a good
 // one: accuracy at or better than this, or until the wait below has passed
 // (poor GPS must not block a run forever).
@@ -518,14 +521,19 @@ export function useRunTracker() {
           ts: position.timestamp,
         })
         // Every raw fix, unfiltered, for the heading-up map (see gpsFeed).
-        publishFix({
-          lat: latitude,
-          lng: longitude,
-          accuracy: accuracy ?? null,
-          speed: validDeviceSpeed(speed),
-          heading: Number.isFinite(heading) && heading >= 0 ? heading : null,
-          t: position.timestamp,
-        })
+        // Only LIVE ones: after a background the native plugin hands over the
+        // buffered fixes in one burst, and the heading/run-view machines time
+        // fixes by arrival - a replayed old fix would spin the hero or jump
+        // the marker. The run itself still records every one of them below.
+        if (Date.now() - position.timestamp <= DISPLAY_FIX_MAX_AGE_MS)
+          publishFix({
+            lat: latitude,
+            lng: longitude,
+            accuracy: accuracy ?? null,
+            speed: validDeviceSpeed(speed),
+            heading: Number.isFinite(heading) && heading >= 0 ? heading : null,
+            t: position.timestamp,
+          })
         if (
           startedAtRef.current &&
           position.timestamp <
@@ -806,6 +814,7 @@ export function useRunTracker() {
         elapsedSeconds: saved.elapsedSeconds ?? null,
         avgPaceMinPerKm: saved.avgPaceMinPerKm ?? null,
         splits: saved.splits ?? [],
+        splitsPartial: saved.splitsPartial ?? false,
         startedAt: savedStartedAt,
         endedAt: savedEndedAt,
         fixCount: saved.fixCount ?? saved.points.length,
@@ -1029,6 +1038,7 @@ export function useRunTracker() {
       elapsedSeconds: result.elapsedSeconds ?? null,
       avgPaceMinPerKm: result.avgPaceMinPerKm ?? null,
       splits: result.splits ?? [],
+      splitsPartial: result.splitsPartial ?? false,
       fixCount: result.fixCount,
       lowAccuracyFixCount: result.lowAccuracyFixCount,
       lastAccuracy: result.lastAccuracy,
@@ -1114,6 +1124,8 @@ export function useRunTracker() {
       ),
       avgPaceMinPerKm: hasCurve ? metrics.avgPaceMinPerKm() : null,
       splits: hasCurve ? metrics.splits() : [],
+      // Restored after a reload: the splits only cover what came after it.
+      splitsPartial: hasCurve && metrics.isPartial(),
       startedAt,
       endedAt,
       fixCount: fixCountRef.current,

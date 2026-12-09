@@ -974,22 +974,3 @@
   display: block;
   margin: 4px;
 }
-
-/* Territory view: refit button (bottom-right, above the safe area). */
-.territory-recenter-btn {
-  position: absolute;
-  right: 12px;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
-  z-index: 700;
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.85);
-  background: rgba(10, 14, 40, 0.82);
-  color: #fff;
-  cursor: pointer;
-  pointer-events: auto;
-}

@@ -1,121 +1,157 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getParcelCapturePace } from '../api/territory'
-import { CHIP_KMS, circleLoop, isCompleteLoop } from '../utils/captureLoop'
+import { getParcelCapturePace, getParcelPaceToBeat } from '../api/territory'
+import {
+  outlineAreaSqMeters,
+  outlineLengthMeters,
+} from '../utils/outlineLength'
 
-// "What does it take to capture this parcel?" On open, asks the server in
-// parallel about what-if circles of 3, 5 and 10 km (plus the player's own loop
-// when there is one) and picks the smallest size that can work. Answers are
-// cached per parcel + chip, so reopening or switching back costs nothing.
-// Every failure is silent (the card just doesn't show).
-const DEBOUNCE_MS = 250
+// "What pace captures this parcel?" Asks the server once when a territory is
+// opened (GET .../pace-to-beat, no loop inputs); IMPOSSIBLE adds a search for
+// a bigger loop that can win. The answer is cached per
+// parcel id for 60 s; closing the popup cancels the request. A failure is not
+// cached and never throws: the card shows "Pace info unavailable" + Retry.
 const TTL_MS = 60_000
-export const SIZES = CHIP_KMS.map(String)
-const cache = new Map() // `${parcelId}|${chip}` -> { pace, at }
+const STATUSES = ['ANY_PACE', 'WINDOW', 'IMPOSSIBLE', 'OWN_PARCEL', 'SHIELDED']
+// On IMPOSSIBLE, up to 3 more calls look for a bigger loop that can win (area x
+// 1.25, x1.5, x2; one at a time, stopping at the first WINDOW / ANY_PACE).
+export const BIGGER_FACTORS = [1.25, 1.5, 2]
+const cache = new Map() // parcelId -> { pace, at }
 
-const keyOf = (parcelId, chip) => `${parcelId}|${chip}`
-function peek(parcelId, chip) {
-  const hit = cache.get(keyOf(parcelId, chip))
-  if (!hit) return undefined
+function peek(parcelId) {
+  const hit = cache.get(parcelId)
+  if (!hit) return null
   if (Date.now() - hit.at > TTL_MS) {
-    cache.delete(keyOf(parcelId, chip))
-    return undefined
+    cache.delete(parcelId)
+    return null
   }
   return hit.pace
 }
 export const clearCapturePaceCache = () => cache.clear()
 
-const works = (s) => s === 'ANY_PACE' || s === 'WINDOW'
+const sane = (f, sl) =>
+  Number.isFinite(f) && Number.isFinite(sl) && f > 0 && sl >= f
 
-export default function useCapturePace(parcelId, realLoop) {
-  const hasMine = isCompleteLoop(realLoop)
-  const loopRef = useRef(realLoop)
-  loopRef.current = realLoop
+// What a what-if answer means: 'window' | 'any' | 'no' (INVALID_LOOP /
+// IMPOSSIBLE: this size can't win) | null (unusable: treat as an error).
+function readBigger(r) {
+  const c = r?.capturePace
+  if (!c) return null
+  if (c.status === 'ANY_PACE') return { kind: 'any' }
+  if (c.status === 'IMPOSSIBLE' || c.status === 'INVALID_LOOP') {
+    return { kind: 'no' }
+  }
+  if (
+    c.status === 'WINDOW' &&
+    sane(c.fastestPaceMinPerKm, c.slowestPaceMinPerKm)
+  ) {
+    return {
+      kind: 'window',
+      fastest: c.fastestPaceMinPerKm,
+      slowest: c.slowestPaceMinPerKm,
+    }
+  }
+  return null
+}
 
-  const [data, setData] = useState({ id: null, by: {} })
-  const [pick, setPick] = useState({ id: null, chip: null })
+// Looks for a bigger loop. -> { kind: 'window'|'any', factor, km, ... } |
+// { kind: 'none' } | null (no geometry, or a call failed: keep the plain
+// message). Throws only on abort/network, which the caller treats as null.
+async function searchBigger(parcelId, outline, signal) {
+  const area = outlineAreaSqMeters(outline)
+  const perimeter = outlineLengthMeters(outline)
+  if (!area || !perimeter) return null
+  for (const factor of BIGGER_FACTORS) {
+    const per = perimeter * Math.sqrt(factor)
+    const r = await getParcelCapturePace(
+      parcelId,
+      {
+        areaSqMeters: area * factor,
+        perimeterMeters: per,
+        distanceMeters: per,
+        closureGapMeters: 0,
+      },
+      { signal }
+    )
+    const hit = readBigger(r)
+    if (!hit) return null
+    if (hit.kind !== 'no') return { ...hit, factor, km: per / 1000 }
+  }
+  return { kind: 'none' }
+}
+
+// A usable answer, or null (-> error state).
+function validate(r) {
+  if (!r || !STATUSES.includes(r.status)) return null
+  if (r.status === 'WINDOW') {
+    const { fastestPaceMinPerKm: f, slowestPaceMinPerKm: s } = r
+    if (!Number.isFinite(f) || !Number.isFinite(s) || f <= 0 || s < f) {
+      return null
+    }
+  }
+  return r
+}
+
+// -> { state: 'idle' | 'loading' | 'ready' | 'error', pace, retry }
+export default function useCapturePace(parcelId, outline = null) {
+  // Read when the answer arrives; a new array identity must not refetch.
+  const outlineRef = useRef(outline)
+  outlineRef.current = outline
+  const [tries, setTries] = useState(0)
+  // `id` ties a result to the parcel it answered, so a stale answer from the
+  // previous territory is never shown for the next one.
+  const [res, setRes] = useState({ id: null, pace: null, error: false })
 
   useEffect(() => {
     if (parcelId == null) return undefined
-    const needed = hasMine ? [...SIZES, 'mine'] : SIZES
-    const seeded = {}
-    const missing = []
-    needed.forEach((c) => {
-      const hit = peek(parcelId, c)
-      if (hit !== undefined) seeded[c] = { pace: hit }
-      else missing.push(c)
-    })
-    setData({ id: parcelId, by: seeded })
-    if (!missing.length) return undefined
-    let cancelled = false
-    const put = (c, entry) =>
-      setData((d) =>
-        d.id === parcelId ? { id: d.id, by: { ...d.by, [c]: entry } } : d
-      )
-    const timer = setTimeout(() => {
-      missing.forEach((c) => {
-        const loop = c === 'mine' ? loopRef.current : circleLoop(Number(c))
-        getParcelCapturePace(parcelId, loop)
-          .then((r) => {
-            const pace = r?.capturePace ?? null
-            cache.set(keyOf(parcelId, c), { pace, at: Date.now() })
-            if (!cancelled) put(c, { pace })
-          })
-          .catch(() => {
-            if (!cancelled) put(c, { pace: null })
-          })
-      })
-    }, DEBOUNCE_MS)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
+    const hit = tries === 0 ? peek(parcelId) : null
+    if (hit) {
+      setRes({ id: parcelId, pace: hit, error: false })
+      return undefined
     }
-  }, [parcelId, hasMine])
+    setRes({ id: parcelId, pace: null, error: false })
+    const controller = new AbortController()
+    const { signal } = controller
+    ;(async () => {
+      try {
+        const base = validate(await getParcelPaceToBeat(parcelId, { signal }))
+        if (signal.aborted) return
+        if (!base) {
+          setRes({ id: parcelId, pace: null, error: true })
+          return
+        }
+        let pace = base
+        if (base.status === 'IMPOSSIBLE') {
+          // The skeleton stays up while looking. Any failure here keeps the
+          // plain IMPOSSIBLE message (and is not cached).
+          let bigger = null
+          try {
+            bigger = await searchBigger(parcelId, outlineRef.current, signal)
+          } catch {
+            bigger = null
+          }
+          if (signal.aborted) return
+          if (bigger) pace = { ...base, bigger }
+        }
+        if (pace.status !== 'IMPOSSIBLE' || pace.bigger) {
+          cache.set(parcelId, { pace, at: Date.now() })
+        }
+        setRes({ id: parcelId, pace, error: false })
+      } catch {
+        if (!signal.aborted) setRes({ id: parcelId, pace: null, error: true })
+      }
+    })()
+    return () => controller.abort()
+  }, [parcelId, tries])
 
-  const by = data.id === parcelId ? data.by : {}
-  const needed = hasMine ? [...SIZES, 'mine'] : SIZES
-  const loading = parcelId != null && !needed.every((c) => by[c])
-  const status = (c) => by[c]?.pace?.status
+  const retry = useCallback(() => {
+    if (parcelId != null) cache.delete(parcelId)
+    setTries((n) => n + 1)
+  }, [parcelId])
 
-  // Which loop the card talks about: the player's pick, else their real loop,
-  // else the smallest size that works, else a non-capturable answer (shield,
-  // own parcel...) so the card can say so.
-  const picked =
-    pick.id === parcelId && (pick.chip !== 'mine' || hasMine) ? pick.chip : null
-  let chip = picked ?? (hasMine ? 'mine' : null)
-  if (!chip) chip = SIZES.find((c) => works(status(c))) ?? null
-  if (!chip) {
-    chip = SIZES.find((c) => by[c]?.pace && status(c) !== 'IMPOSSIBLE') ?? null
-  }
-  const answered = SIZES.filter((c) => by[c]?.pace)
-  const tooStrong =
-    !loading &&
-    !chip &&
-    answered.length === SIZES.length &&
-    SIZES.every((c) => status(c) === 'IMPOSSIBLE')
-  const pace = chip && !loading ? (by[chip]?.pace ?? null) : null
-  const failed = !loading && !tooStrong && !pace
-
-  const loopKm =
-    chip === 'mine' ? (realLoop?.distanceMeters ?? 0) / 1000 : Number(chip)
-  // A bigger size known to work, for "Try 10 km".
-  const retryKm =
-    SIZES.map(Number).find((k) => k > loopKm && works(status(String(k)))) ??
-    null
-
-  const select = useCallback(
-    (next) => setPick({ id: parcelId, chip: next }),
-    [parcelId]
-  )
-
-  return {
-    pace,
-    loading,
-    failed,
-    tooStrong,
-    chip,
-    chips: hasMine ? ['mine', ...SIZES] : SIZES,
-    loopKm,
-    retryKm,
-    select,
-  }
+  if (parcelId == null) return { state: 'idle', pace: null, retry }
+  const mine = res.id === parcelId
+  if (!mine) return { state: 'loading', pace: null, retry }
+  if (res.error) return { state: 'error', pace: null, retry }
+  if (res.pace) return { state: 'ready', pace: res.pace, retry }
+  return { state: 'loading', pace: null, retry }
 }
