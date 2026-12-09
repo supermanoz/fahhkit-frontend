@@ -13,7 +13,7 @@ import MedalMini from '../medals/MedalMini'
 import PodiumHero from './PodiumHero'
 import GameButton from './ui/GameButton'
 import { formatRank } from '../utils/leaderboardPaging'
-import { getStageAnchors, STAGE_ASPECT, stageAt } from '../utils/stageAnchors'
+import podiumArt from '../assets/podium-top3.png'
 import './LeaderboardPodium.css'
 
 // Streak flame after a name; falls back to the public profile when the
@@ -51,22 +51,17 @@ const PODIUM_AVATAR = { 1: 76, 2: 60, 3: 60 }
 // they decode one after another and never dance in lockstep.
 const PODIUM_HERO_DELAY_MS = { 1: 0, 2: 450, 3: 900 }
 
-// Hero stage (Top Players): each place gets the stage art of its own hero
-// (utils/stageAnchors.js, which owns the feet/height anchors). Stage width is
-// a fraction of the podium width: 1st 100%, 2nd and 3rd 78%, the two lower
-// stages sit below it, pushed outward so their platforms clear each other
-// (the outer 12% of their art crops at the podium edge), with the 1st in front. The stages carry their own rock
-// platform, so there are no podium blocks - the name/avatar plate sits over
-// the bottom clouds of each stage (the bottom PLATE_BAND of it).
-// Units below are fractions of the podium width W.
+// Hero stage (Top Players): the artwork is 1536x1024 and carries the banners
+// and platforms. Each hero is anchored by its feet at a point on the platform
+// ring, as % of the stage; hero height is % of the stage height.
+const STAGE_RATIO = 1024 / 1536
 const STAGE_SPOT = {
-  1: { w: 1, left: 0, top: 0 },
-  2: { w: 0.78, left: -0.12, top: 0.56 },
-  3: { w: 0.78, left: 0.34, top: 0.56 },
+  // left/top: hero feet. infoTop: avatar centre of the stack on the rock
+  // face below the platform. avatarPct: avatar width, % of stage width.
+  1: { left: 50, top: 58.5, heightPct: 46, infoTop: 70, avatarPct: 12 },
+  2: { left: 20.5, top: 67, heightPct: 34, infoTop: 74, avatarPct: 11 },
+  3: { left: 79, top: 68, heightPct: 34, infoTop: 74, avatarPct: 11 },
 }
-const PLATE_BAND = 0.06 // bottom share of the stage the plate overlaps
-// Podium height / width: the lowest stage's bottom edge.
-const PODIUM_HEIGHT = STAGE_SPOT[2].top + STAGE_SPOT[2].w / STAGE_ASPECT
 // Used before the stage has been measured (and in jsdom).
 const STAGE_FALLBACK_WIDTH = 360
 
@@ -125,70 +120,52 @@ function PodiumSpot({ entry, place }) {
   )
 }
 
-// Where one place's stage, hero feet and plate land, in px of the podium -
-// the same anchors/sizes as every other stage (utils/stageAnchors.js).
-function placeSpot(place, hero, stageWidth) {
-  const W = stageWidth || STAGE_FALLBACK_WIDTH
-  const spot = STAGE_SPOT[place]
-  const anchors = getStageAnchors(hero?.heroName)
-  const st = stageAt(anchors, spot.w * W, spot.left * W, spot.top * W)
-  return { anchors, ...st }
-}
-
 // A hero on the stage. Hero loading is unchanged: undefined = profile still
 // loading, null = failed; both leave the platform empty at the same size.
-function StageHero({ entry, place, hero, spot }) {
+function StageHero({ entry, place, hero, stageWidth }) {
   if (!entry) return null
-  const height = Math.round(spot.heroH)
+  const spot = STAGE_SPOT[place]
+  const height = Math.round(
+    (stageWidth || STAGE_FALLBACK_WIDTH) * STAGE_RATIO * (spot.heightPct / 100)
+  )
   return (
-    <>
-      <span
-        className="lb-stage-shadow"
-        aria-hidden="true"
-        style={{
-          left: spot.feet.x,
-          top: spot.feet.y,
-          width: spot.shadowW,
-          height: spot.shadowW * 0.28,
-          '--stage-shadow': spot.anchors.color,
-        }}
-      />
-      <button
-        type="button"
-        className={`lb-stage-hero place-${place}`}
-        style={{ left: spot.feet.x, top: spot.feet.y }}
-        onClick={entry.onClick}
-        disabled={!entry.onClick}
-        aria-label={`${PLACE_LABEL[place]}: ${entry.name}`}
-      >
-        {hero ? (
-          <PodiumHero
-            heroName={hero.heroName}
-            emoteName={hero.emoteName}
-            height={height}
-            startDelay={PODIUM_HERO_DELAY_MS[place]}
-          />
-        ) : (
-          <span className="lb-podium-hero" style={{ height }} />
-        )}
-      </button>
-    </>
+    <button
+      type="button"
+      className={`lb-stage-hero place-${place}`}
+      style={{ left: `${spot.left}%`, top: `${spot.top}%` }}
+      onClick={entry.onClick}
+      disabled={!entry.onClick}
+      aria-label={`${PLACE_LABEL[place]}: ${entry.name}`}
+    >
+      {hero ? (
+        <PodiumHero
+          heroName={hero.heroName}
+          emoteName={hero.emoteName}
+          height={height}
+          startDelay={PODIUM_HERO_DELAY_MS[place]}
+        />
+      ) : (
+        <span className="lb-podium-hero" style={{ height }} />
+      )}
+    </button>
   )
 }
 
-// Avatar + name/territory plate over the bottom clouds of a place's stage.
-// Centred on the platform's x, vertically in the bottom PLATE_BAND.
-function StageInfo({ entry, place, spot }) {
+// Avatar, name and territory, stacked on the rock face under a hero. The
+// avatar centre sits at (left, infoTop) of the stage; sizes scale with it.
+function StageInfo({ entry, place, stageWidth }) {
   if (!entry) return null
-  const avatarPx = Math.round(spot.height * PLATE_BAND)
+  const spot = STAGE_SPOT[place]
+  const avatarPx = Math.round(
+    (stageWidth || STAGE_FALLBACK_WIDTH) * (spot.avatarPct / 100)
+  )
   return (
     <button
       type="button"
       className={`lb-stage-info place-${place} ${entry.isPlayer ? 'is-player' : ''}`}
       style={{
-        left: spot.feet.x,
-        top: spot.top + spot.height * (1 - PLATE_BAND / 2),
-        maxWidth: spot.width * 0.8,
+        left: `${spot.left}%`,
+        top: `calc(${spot.infoTop}% - ${spot.avatarPct / 2}cqw)`,
       }}
       onClick={entry.onClick}
       disabled={!entry.onClick}
@@ -204,14 +181,12 @@ function StageInfo({ entry, place, spot }) {
         className="lb-avatar lb-podium-avatar"
         wrapClassName="lb-podium-avatar-wrap"
       />
-      <span className="lb-stage-text">
-        <span className="lb-stage-name">
-          <span className="lb-name-text">{entry.name}</span>
-          <EntryStreak player={entry.player} />
-          {entry.isPlayer && <span className="lb-you-tag">You</span>}
-        </span>
-        <span className="lb-stage-area">{entry.area}</span>
+      <span className="lb-stage-name">
+        <span className="lb-name-text">{entry.name}</span>
+        <EntryStreak player={entry.player} />
+        {entry.isPlayer && <span className="lb-you-tag">You</span>}
       </span>
+      <span className="lb-stage-area">{entry.area}</span>
     </button>
   )
 }
@@ -224,54 +199,27 @@ function HeroPodium({ first, second, third, heroes }) {
     [first, 1],
     [third, 3],
   ]
-  const spots = slots.map(([entry, place]) =>
-    placeSpot(place, entry ? heroes[entry.key] : undefined, stageWidth)
-  )
-  // Back to front: the two lower stages, then the 1st's in front of them,
-  // then heroes, then plates.
-  const stageOrder = [0, 2, 1]
   return (
     <div
       className="lb-podium-stage"
       ref={stageRef}
-      style={{ aspectRatio: `1 / ${PODIUM_HEIGHT}` }}
+      style={{ backgroundImage: `url(${podiumArt})` }}
     >
-      {stageOrder.map((i) => {
-        const [entry, place] = slots[i]
-        const sp = spots[i]
-        if (!entry) return null
-        return (
-          <img
-            key={`s${place}`}
-            className="lb-stage-art"
-            src={sp.anchors.src}
-            alt=""
-            aria-hidden="true"
-            decoding="async"
-            style={{
-              left: sp.left,
-              top: sp.top,
-              width: sp.width,
-              height: sp.height,
-            }}
-          />
-        )
-      })}
-      {slots.map(([entry, place], i) => (
+      {slots.map(([entry, place]) => (
         <StageHero
           key={`h${place}`}
           entry={entry}
           place={place}
           hero={entry ? heroes[entry.key] : undefined}
-          spot={spots[i]}
+          stageWidth={stageWidth}
         />
       ))}
-      {slots.map(([entry, place], i) => (
+      {slots.map(([entry, place]) => (
         <StageInfo
           key={`i${place}`}
           entry={entry}
           place={place}
-          spot={spots[i]}
+          stageWidth={stageWidth}
         />
       ))}
     </div>

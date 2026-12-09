@@ -87,22 +87,18 @@
 }
 
 /* --- Hero podium (Top Players) ---
-   Three stage images (1st full width, 2nd/3rd 78%) with a hero on each; all
-   positions are px set from JS (LeaderboardPodium.jsx), the stage's own rock
-   platform replaces the old podium blocks. Text scales with cqw. */
+   The artwork (1536x1024, banners + platforms baked in) is the stage
+   background; heroes stand on it, the info row sits below it. Everything is
+   in % of the stage, so it scales with the container width. */
 .lb-podium-stage {
   position: relative;
   width: 100%;
-  container-type: inline-size; /* cqw: text scales with the podium */
-  overflow: hidden; /* the outer stages' extra clouds crop here */
+  aspect-ratio: 1536 / 1024;
+  container-type: inline-size; /* cqw: text and avatars scale with the stage */
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
 }
-.lb-stage-art {
-  position: absolute;
-  max-width: none;
-  pointer-events: none;
-  user-select: none;
-}
-/* Anchored by the feet: left/top (inline) is the bottom-centre of the frame. */
+/* Anchored by the feet: left/top (inline) is the point on the platform. */
 .lb-stage-hero {
   all: unset;
   box-sizing: border-box;
@@ -131,35 +127,33 @@
   flex: none;
   contain: layout;
 }
-/* Tinted feet shadow (stage colour) replaces the sprite's black one. */
-.lb-stage-shadow {
-  position: absolute;
-  z-index: 1;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  pointer-events: none;
+/* Soft oval shadow under the feet (the sprite's own ::before, so it tracks
+   the figure's real width at any size). */
+.lb-podium-hero .animated-sprite::before {
+  width: 60%;
+  height: 13%;
+  bottom: -5%;
   background: radial-gradient(
     ellipse at center,
-    color-mix(in srgb, var(--stage-shadow, #000) 65%, transparent) 0%,
-    color-mix(in srgb, var(--stage-shadow, #000) 30%, transparent) 50%,
-    transparent 72%
+    rgba(0, 0, 0, 0.6) 0%,
+    rgba(0, 0, 0, 0.32) 45%,
+    rgba(0, 0, 0, 0) 72%
   );
 }
-.lb-podium-hero .animated-sprite::before {
-  display: none;
-}
-/* Avatar + name/territory plate over the bottom clouds of the stage: centred
-   on the platform's x (inline left) and the bottom band of the stage (top). */
+/* Avatar / name / territory stack under each hero, on the rock face.
+   Everything inside is in cqw so it scales with the stage width. */
 .lb-stage-info {
   all: unset;
   box-sizing: border-box;
   position: absolute;
   z-index: 3;
-  transform: translate(-50%, -50%);
+  transform: translateX(-50%);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 1.2cqw;
-  text-align: left;
+  gap: 0.6cqw;
+  max-width: 30cqw;
+  text-align: center;
   cursor: pointer;
 }
 .lb-stage-info:disabled {
@@ -173,57 +167,66 @@
 .lb-stage-info .lb-podium-avatar-wrap {
   flex: none;
 }
-.lb-stage-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-/* White name / gold territory, dark outline so they read on the clouds.
-   paint-order keeps the stroke outside the glyph. */
+/* White name / gold territory, each with a dark outline + shadow so they read
+   on the artwork. paint-order keeps the stroke outside the glyph. */
 .lb-stage-name,
 .lb-stage-area,
 .lb-stage-area .lb-trophy-stat {
-  -webkit-text-stroke: 0.7cqw #0d0614;
+  -webkit-text-stroke: 0.9cqw #0d0614;
   paint-order: stroke fill;
   text-shadow:
     0 0.3cqw 0 #0d0614,
     0 0.5cqw 1cqw rgba(0, 0, 0, 0.9);
-  line-height: 1.05;
-  font-weight: 800;
+  line-height: 1.15;
 }
 .lb-stage-name {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  color: #fff;
-  font-size: 2.7cqw;
-}
-.lb-stage-name .lb-name-text {
+  max-width: 28cqw;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  padding: 0.2cqw 0.4cqw;
+  color: #fff;
+  font-size: 3.7cqw;
+  font-weight: 800;
+}
+.lb-stage-info.place-1 .lb-stage-name {
+  font-size: 4.1cqw;
 }
 .lb-stage-area,
 .lb-stage-area .lb-trophy-stat {
   color: #f2a30f;
-  font-size: 2.7cqw;
-  gap: 0.8cqw;
+  font-size: 3.8cqw;
+  font-weight: 800;
 }
-.lb-stage-info.place-1 .lb-stage-name,
 .lb-stage-info.place-1 .lb-stage-area,
 .lb-stage-info.place-1 .lb-stage-area .lb-trophy-stat {
-  font-size: 3.2cqw;
+  font-size: 4.1cqw;
+}
+.lb-stage-area .lb-trophy-stat {
+  gap: 0.8cqw;
 }
 .lb-stage-area svg {
   width: 1.1em;
   height: 1.1em;
   flex: none;
+  /* Same dark offset + glow as the text, so the flag reads like the km². */
+  filter: drop-shadow(0 0.35cqw 0 #0d0614)
+    drop-shadow(0 0.6cqw 0.9cqw rgba(0, 0, 0, 0.9));
+}
+/* Stronger shadow on the stat than the name: gold needs it for contrast. */
+.lb-stage-area,
+.lb-stage-area .lb-trophy-stat {
+  text-shadow:
+    0 0.5cqw 0 #000,
+    0 0.9cqw 0 rgba(0, 0, 0, 0.7),
+    0 0.8cqw 1.2cqw #000,
+    0 0 2cqw rgba(0, 0, 0, 0.9);
 }
 .lb-stage-info.is-player .lb-stage-name {
   color: #ffe9b0;
 }
 .lb-stage-info .lb-you-tag {
-  font-size: 1.8cqw;
+  font-size: 2cqw;
   margin-left: 0.8cqw;
   -webkit-text-stroke: 0;
   text-shadow: none;

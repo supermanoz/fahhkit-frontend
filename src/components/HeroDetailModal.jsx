@@ -14,7 +14,6 @@ import {
 } from './GameIcons'
 import HeroFigure from './HeroFigure'
 import HeroStage from './HeroStage'
-import { getStageAnchors, stageForFrame } from '../utils/stageAnchors'
 import EmoteGlyph from './EmoteGlyph'
 import { getHeroSprite } from '../utils/heroSprites'
 import { heroAbilityParts, heroRoleLabel } from '../utils/hero'
@@ -80,28 +79,17 @@ function HeroEmoteStage({
   heroLocked = false,
 }) {
   const stageRef = useRef(null)
-  const [stageSize, setStageSize] = useState({ w: 0, h: 0 })
+  const [stageHeight, setStageHeight] = useState(0)
   useEffect(() => {
     const el = stageRef.current
     if (!el) return undefined
     const ro = new ResizeObserver(([entry]) =>
-      setStageSize({
-        w: entry.contentRect.width,
-        h: entry.contentRect.height,
-      })
+      setStageHeight(entry.contentRect.height)
     )
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  // Same sizing/placement as HeroStage's own children (stageAnchors.js).
-  const stageFrame = stageSize.w
-    ? stageForFrame(getStageAnchors(hero.name), stageSize.w, stageSize.h)
-    : null
-  const spriteHeight = stageFrame ? Math.round(stageFrame.heroH) : 190
-  // Push the slide's content down so the hero's bottom sits on the feet point.
-  const slidePadTop = stageFrame
-    ? Math.max(0, Math.round(stageFrame.feet.y - spriteHeight))
-    : 0
+  const spriteHeight = stageHeight ? Math.round(stageHeight * 0.875) : 190
 
   // heroManifest.js's resolveManifest sets emotes.emote1 to this exact
   // same object (not a copy) as poses.idle, so comparing by reference
@@ -248,9 +236,6 @@ function HeroEmoteStage({
               style={{
                 width: '100%',
                 height: '100%',
-                boxSizing: 'border-box',
-                paddingTop: slidePadTop,
-                alignItems: 'flex-start',
                 transformPerspective: 900,
               }}
               className="hero-emote-slide"
