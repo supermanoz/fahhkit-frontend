@@ -40,7 +40,9 @@ export function normalizeZones(data) {
 // -> { notModified: true, etag } | { notModified: false, etag, zones }
 // Throws on a network/HTTP error or a malformed body (callers keep their cache).
 export async function fetchTerritoryZones(etag = null) {
-  const res = await getJsonConditional(ZONES_PATH, etag)
+  // The server allows a 5-minute private cache; revalidate every time (a cheap
+  // 304 when unchanged) so a toggled city shows up right away.
+  const res = await getJsonConditional(ZONES_PATH, etag, { noCache: true })
   if (res.notModified) return { notModified: true, etag: res.etag ?? etag }
   const zones = normalizeZones(res.data)
   if (!zones) throw new Error('Malformed territory zones response')

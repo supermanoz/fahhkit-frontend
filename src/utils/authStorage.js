@@ -64,6 +64,13 @@ export async function restoreFromPreferences(prefs = Preferences) {
 }
 
 let hydration = null
+// True from the start of the Preferences read until it finishes - even past the
+// 3 s startup timeout. The auth gate treats it as "still loading" (splash), so
+// a slow storage read never flashes the sign-in screen at a signed-in player.
+let restorePending = false
+export function isAuthRestorePending() {
+  return restorePending
+}
 
 // Resolves when the stored session is loaded (or on a short timeout - never
 // blocks app start). Safe to call many times.
@@ -72,19 +79,21 @@ export function hydrateAuthStorage() {
     hydration = !isNative
       ? Promise.resolve('local')
       : Promise.race([
-          restoreFromPreferences()
+          (() => {
+            restorePending = true
+            return restoreFromPreferences()
+          })()
             .catch(() => 'error')
             .then((result) => {
+              restorePending = false
+              try {
+                window.dispatchEvent(new Event('fahhkit:auth-changed'))
+              } catch {
+                // No window (tests).
+              }
               // Finished AFTER the timeout already let the app render: the
               // auth gate is listening for this event, so a slow storage read
               // signs the player in instead of leaving them on the login screen.
-              if (result === 'restored') {
-                try {
-                  window.dispatchEvent(new Event('fahhkit:auth-changed'))
-                } catch {
-                  // No window (tests).
-                }
-              }
               return result
             }),
           new Promise((resolve) =>

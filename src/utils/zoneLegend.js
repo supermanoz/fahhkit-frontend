@@ -1,4 +1,4 @@
-// "Gray = territory not rolled out here": shown once, until dismissed.
+// "Clouds = territory not rolled out here": shown once, until dismissed.
 const KEY = 'fahhkit_zone_legend_seen_v1'
 
 export function isZoneLegendSeen() {

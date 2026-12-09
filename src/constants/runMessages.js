@@ -68,6 +68,6 @@ export const ZONE_EXIT_COPY = 'Go back to the zone to keep capturing.'
 export const ZONE_EXIT_DISMISS = 'Dismiss'
 export const ZONE_BACK_COPY = 'Back in the zone'
 
-// First-time legend for the gray fog over unrolled areas.
-export const ZONE_LEGEND_COPY = 'Gray = territory not rolled out here'
+// First-time legend for the clouds over unrolled areas.
+export const ZONE_LEGEND_COPY = 'Clouds = territory not rolled out here'
 export const ZONE_LEGEND_DISMISS = 'Got it'

@@ -18,13 +18,13 @@ const item = (over) => ({
 const own = (it, equipped = false) => ({ storeItem: it, equipped })
 
 describe('names', () => {
-  it('uses the item name, adding Flag / Trail', () => {
-    expect(itemDisplayName(item(), 'territory')).toBe('Purple Flag')
+  it('uses the item name, adding Shade / Trail', () => {
+    expect(itemDisplayName(item(), 'territory')).toBe('Purple Shade')
     expect(itemDisplayName(item(), 'trail')).toBe('Purple Trail')
   })
   it('does not double the suffix', () => {
-    expect(itemDisplayName(item({ name: 'Sunset Flag' }), 'territory')).toBe(
-      'Sunset Flag'
+    expect(itemDisplayName(item({ name: 'Sunset Shade' }), 'territory')).toBe(
+      'Sunset Shade'
     )
     expect(itemDisplayName(item({ name: 'Teal trail' }), 'trail')).toBe(
       'Teal trail'
@@ -33,7 +33,7 @@ describe('names', () => {
   it('generates a name from the colour when the item has none', () => {
     expect(
       itemDisplayName(item({ name: '', colorValue: '#DC143C' }), 'territory')
-    ).toBe('Crimson Flag')
+    ).toBe('Crimson Shade')
     expect(
       itemDisplayName(item({ name: null, colorValue: '#00897B' }), 'trail')
     ).toBe('Teal Trail')
@@ -56,7 +56,7 @@ describe('names', () => {
       expect(nameFromHex(hex)).toBe(name)
   })
   it('falls back to Classic with neither a name nor a colour', () => {
-    expect(itemDisplayName({}, 'territory')).toBe('Classic Flag')
+    expect(itemDisplayName({}, 'territory')).toBe('Classic Shade')
   })
   it('only lets hex colours through', () => {
     expect(safeColor('#abc')).toBe('#abc')

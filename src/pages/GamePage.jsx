@@ -20,6 +20,7 @@ import {
   IconCheck,
   IconChevronDown,
   IconClose,
+  IconTicket,
   IconCrosshairs,
   IconNavArrow,
   IconEnvelope,
@@ -217,7 +218,7 @@ import {
   markRunClosed,
 } from '../utils/run'
 import { playSfx } from '../utils/gameSound'
-import { resumeAudio, routeElement, suspendAudio } from '../utils/audioGraph'
+import { resumeAudio, routeElement } from '../utils/audioGraph'
 import { useAudioVolumes } from '../hooks/useAudioVolumes'
 import GameSettings from '../components/GameSettings'
 import { installUiSounds } from '../utils/uiSounds'
@@ -346,6 +347,7 @@ import { getDisplayName, playerNameOf } from '../utils/playerName'
 import { findPlayerByNickname } from '../api/user'
 import { formatCoins, formatNumber } from '../utils/format'
 import CoinAmount from '../components/CoinAmount'
+import RedeemCodeModal from '../components/RedeemCodeModal'
 import { formatPrice, getHeroUnlockItem } from '../utils/price'
 import Price from '../components/Price'
 import {
@@ -425,6 +427,7 @@ import IndoorRunScreen from '../components/IndoorRunScreen'
 import TrainingStartSheet from '../components/TrainingStartSheet'
 import StepsPermissionPrompt from '../components/StepsPermissionPrompt'
 import MotionAccessPrompt from '../components/MotionAccessPrompt'
+import RunModeIcon from '../components/RunModeIcon'
 import { ensureMotionAccess } from '../utils/motionAccess'
 import { useIndoorRun } from '../hooks/useIndoorRun'
 import { TRAINING_KIND } from '../utils/trainingKind'
@@ -1011,6 +1014,7 @@ function GamePageInner() {
   const [storeError, setStoreError] = useState(null)
   const [storeActionError, setStoreActionError] = useState(null)
   const [coinShopOpen, setCoinShopOpen] = useState(false)
+  const [redeemOpen, setRedeemOpen] = useState(false)
   const [coinBundles, setCoinBundles] = useState([])
   const [coinBundlesError, setCoinBundlesError] = useState(null)
   // The bundle a Buy tap picked, driving the "Open the Shop" redirect
@@ -3050,12 +3054,8 @@ function GamePageInner() {
     }
 
     let retrying = false
-    let backgrounded = false
 
-    // Only ever resumes while foregrounded, and never when music is 0
-    // (this effect isn't even mounted then - musicMuted is a dependency).
     function tryPlay() {
-      if (document.hidden || backgrounded) return
       resumeAudio()
       audio
         .play()
@@ -3091,65 +3091,30 @@ function GamePageInner() {
     // just works without a fresh gesture once the very first play() this
     // session has already succeeded (same browser-side "unlocked" state
     // a click would grant, it doesn't reset on backgrounding).
-    // Audio only: the run tracker / GPS watch / wake lock have their own
-    // listeners and are untouched. Pausing + suspending the context + clearing
-    // mediaSession removes the iOS lock-screen "Now Playing" player.
-    function goBackground() {
-      backgrounded = true
-      removeRetryListeners()
-      audio.pause()
-      suspendAudio()
-      clearMediaSession()
-    }
-    function goForeground() {
-      backgrounded = false
-      tryPlay() // resumeAudio() + play(); also recovers after a call / Siri
-    }
-    function clearMediaSession() {
-      try {
-        if ('mediaSession' in navigator) {
-          navigator.mediaSession.metadata = null
-          navigator.mediaSession.playbackState = 'none'
-        }
-      } catch {
-        // ignore
-      }
-    }
     function handleVisibility() {
-      if (document.hidden) goBackground()
-      else goForeground()
-    }
-    // iOS pauses the element itself on a phone call / Siri; when that ends the
-    // app is still foregrounded and no visibility event fires, so restart it.
-    function handleAudioPaused() {
-      if (!document.hidden && !backgrounded && audio.paused) {
-        setTimeout(() => {
-          if (!document.hidden && !backgrounded && audio.paused) tryPlay()
-        }, 500)
+      if (document.hidden) {
+        audio.pause()
+      } else {
+        tryPlay()
       }
     }
-    // Keep the lock-screen controls from ever being offered.
-    clearMediaSession()
-    audio.addEventListener('pause', handleAudioPaused)
 
+    // Native shells: the WebView doesn't always fire visibilitychange when
+    // the OS backgrounds the app, and audio can keep playing under the home
+    // screen - so pause/resume on Capacitor's own app state too.
     let appStateHandle
     if (isNative) {
       appStateHandle = CapacitorApp.addListener('appStateChange', (state) => {
-        if (state.isActive) goForeground()
-        else goBackground()
+        if (state.isActive) tryPlay()
+        else audio.pause()
       })
     }
 
     tryPlay()
     document.addEventListener('visibilitychange', handleVisibility)
-    window.addEventListener('pagehide', goBackground)
-    window.addEventListener('pageshow', handleVisibility)
 
     return () => {
       removeRetryListeners()
-      audio.removeEventListener('pause', handleAudioPaused)
-      window.removeEventListener('pagehide', goBackground)
-      window.removeEventListener('pageshow', handleVisibility)
       document.removeEventListener('visibilitychange', handleVisibility)
       appStateHandle?.then((h) => h.remove())
     }
@@ -8383,6 +8348,10 @@ function GamePageInner() {
                                         onClick={() => handleViewRun(r.id)}
                                         disabled={loadingRunId === r.id}
                                       >
+                                        <RunModeIcon
+                                          mode={r.mode}
+                                          style={{ marginRight: 0 }}
+                                        />
                                         <span className="game-me-history-area">
                                           {formatDistance(r.distance)} ·{' '}
                                           {formatDuration(r.duration)}
@@ -9049,6 +9018,16 @@ function GamePageInner() {
                 <IconClose />
               </button>
               <p className="game-menu-avatars-title">Buy Fahhcoin</p>
+              <GameButton
+                variant="gold"
+                size="md"
+                fullWidth
+                icon={<IconTicket />}
+                data-testid="redeem-open"
+                onClick={() => setRedeemOpen(true)}
+              >
+                Redeem code
+              </GameButton>
               {coinBundlesError ? (
                 <p className="game-menu-empty">{coinBundlesError}</p>
               ) : coinBundles.length === 0 ? (
@@ -9081,6 +9060,8 @@ function GamePageInner() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <RedeemCodeModal open={redeemOpen} onClose={() => setRedeemOpen(false)} />
 
       <AnimatePresence>
         {buyRedirectBundle && (

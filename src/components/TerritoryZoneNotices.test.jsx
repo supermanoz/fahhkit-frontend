@@ -118,7 +118,7 @@ describe('ZoneLegendChip', () => {
     const onDismiss = vi.fn()
     render(<ZoneLegendChip onDismiss={onDismiss} />)
     expect(screen.getByTestId('zone-legend').textContent).toMatch(
-      'Gray = territory not rolled out here'
+      'Clouds = territory not rolled out here'
     )
     fireEvent.click(screen.getByRole('button', { name: 'Got it' }))
     expect(onDismiss).toHaveBeenCalledTimes(1)

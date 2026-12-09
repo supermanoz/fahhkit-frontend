@@ -1,11 +1,9 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import StreakBadge from './StreakBadge'
 import Badge from '../game/ui/Badge'
-import CoinAmount from './CoinAmount'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import { canKickMember } from '../utils/clubPermissions'
 import CoinIcon from './CoinIcon'
-import { formatCoins } from '../utils/format'
 import { afterCoinChange } from '../state/coins'
 import { useEffect, useState } from 'react'
 import {
@@ -1024,18 +1022,6 @@ export default function ClubPanel({
               )}
 
               <div className="club-treasury">
-                <div className="club-treasury-balance">
-                  <span className="club-coin">
-                    <CoinIcon size={28} />
-                  </span>
-                  <span>
-                    <CoinAmount
-                      className="club-treasury-value"
-                      text={treasury ? formatCoins(treasury.balance) : '—'}
-                    />
-                    <span className="game-row-meta">Club treasury</span>
-                  </span>
-                </div>
                 <form className="club-donate" onSubmit={handleDonate}>
                   <input
                     autoComplete="off"

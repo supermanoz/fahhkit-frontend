@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { SPRITE_FRAME_MS } from '../utils/spriteTiming'
 import { acquireSheet } from '../utils/spriteSheetCache'
+import { useLowMemory } from '../utils/memoryPressure'
 import './AnimatedSprite.css'
 
 // The one shared player for every hero sprite-sheet animation in the app -
@@ -123,9 +124,12 @@ export default function AnimatedSprite({
     }
   }, [firstSheet, posterLoadUrl])
 
+  // Under memory pressure the sprite stays on its static first frame: no
+  // sheet decode, no per-frame canvas draws.
+  const lowMemory = useLowMemory()
   useEffect(() => {
     setReady(false)
-    if (!active || !sheets?.length) return undefined
+    if (!active || !sheets?.length || lowMemory) return undefined
     if (
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -311,7 +315,16 @@ export default function AnimatedSprite({
       canvasEl?.removeEventListener('contextrestored', onContextRestored)
       releaseAll()
     }
-  }, [active, sheets, frameCount, cellW, cellH, reloadKey, releaseGraceMs])
+  }, [
+    active,
+    sheets,
+    frameCount,
+    cellW,
+    cellH,
+    reloadKey,
+    releaseGraceMs,
+    lowMemory,
+  ])
 
   useEffect(() => {
     if (paused) controlRef.current?.pause()

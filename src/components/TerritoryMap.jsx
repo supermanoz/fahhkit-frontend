@@ -62,13 +62,38 @@ import {
 } from '../utils/mapCache'
 import { PLAYER_COLOR, mergeTouchingParcels } from '../utils/territoryGame'
 import { haversineDistance } from '../utils/run'
-import { buildZoneOverlay } from '../utils/territoryZoneOverlay'
+import { getZoneOverlay } from '../utils/territoryZoneOverlay'
+import {
+  GLOBE_ENTER_ZOOM,
+  GLOBE_EXIT_ZOOM,
+  GLOBE_MAX_PIXEL_RATIO,
+  GLOBE_TILE_CACHE,
+  GLOBE_WARM_ZOOM,
+} from '../utils/globeZoom'
+import {
+  MIST_LAYER,
+  SPARKLE_PHASES,
+  readZoneFogFlags,
+  sparkleLayerId,
+} from '../utils/zoneFogLayers'
+import { logEvent } from '../utils/crashLog'
+import {
+  isLowMemory,
+  onMemoryPressure,
+  useLowMemory,
+} from '../utils/memoryPressure'
+import { loadMapView, saveMapView } from '../utils/mapViewMemory'
+import { heapMB, recordMapBreadcrumb } from '../utils/mapBreadcrumb'
 import {
   addZoneFog,
   addZoneLabel,
+  addZoneLockLabel,
+  setZoneTheme,
   updateZoneFog,
   updateZoneLabel,
 } from '../utils/zoneFogLayers'
+import { createCloudMotion } from '../utils/cloudMotion'
+import { createCloudFill, fillLayerId, FILL_LAYERS } from '../utils/cloudFill'
 import { useMinuteNow } from '../hooks/useShieldClock'
 // Same fallback image GamePage.jsx uses (its own defaultAvatarImage) - this
 // used to be a different local avatar (Wind), so a broken avatarSrc (e.g.
@@ -168,7 +193,7 @@ function hideSymbolLayers(glMap, mode = 'all') {
   const style = glMap.getStyle()
   if (!style) return
   for (const layer of style.layers) {
-    // The territory zone fog + its edge label are ours, not the style's.
+    // The territory zone overlay (tint, clouds, rim) + its labels are ours.
     if (layer.id.startsWith('territory-zone')) continue
     if (layer.type !== 'symbol') {
       if (mode === 'labels' && layer.layout?.visibility !== 'none') {
@@ -232,13 +257,22 @@ const SmoothMaplibreGL = L.MaplibreGL.extend({
   },
 })
 
-function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zoneOverlay }) {
+function PokemonStyleBaseLayer({
+  styleUrl,
+  onReady,
+  glMapRef,
+  zoneOverlay,
+  zoneTheme = 'light',
+}) {
   const map = useMap()
-  // The zone fog is added on every style.load, from whatever the overlay is
+  // The zone overlay is added on every style.load, from whatever the overlay is
   // by then; a later zones update only swaps the data (applyZoneRef).
   const zoneRef = useRef(zoneOverlay)
   zoneRef.current = zoneOverlay
   const applyZoneRef = useRef(null)
+  const labelsGlRef = useRef(null)
+  const themeRef = useRef(zoneTheme)
+  themeRef.current = zoneTheme
 
   useEffect(() => {
     const glLayer = new SmoothMaplibreGL({
@@ -248,8 +282,11 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zoneOverlay }) {
       // canvas until the redraw) doesn't expose bare edges mid-gesture.
       padding: 0.3,
       // A bigger tile cache means zooming back in/out over ground you've
-      // already seen redraws from memory instead of re-fetching.
-      maxTileCacheSize: 1000,
+      // already seen redraws from memory instead of re-fetching - but every
+      // cached tile is GPU + JS memory, and 1000 per source got the WebView
+      // killed on small phones. 400 still covers a few screens of zoom-out;
+      // a device already under memory pressure gets a small one.
+      maxTileCacheSize: isLowMemory() ? 120 : 400,
       className: 'territory-map-tiles',
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -264,22 +301,66 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zoneOverlay }) {
       style: styleUrl || BASEMAP_STYLE_URL,
       transformRequest: mapTransformRequest,
       padding: 0.3,
-      maxTileCacheSize: 1000,
+      // Labels only (no fill layers): a small cache is plenty.
+      maxTileCacheSize: isLowMemory() ? 40 : 150,
       className: 'territory-map-tiles territory-map-labels',
       pane: 'labels',
       attributionControl: false,
     }).addTo(map)
     const labelsGl = labelsLayer.getMaplibreMap()
-    labelsGl.on('style.load', () => addZoneLabel(labelsGl, zoneRef.current))
+    labelsGlRef.current = labelsGl
+    labelsGl.on('style.load', () => {
+      addZoneLabel(labelsGl, zoneRef.current)
+      addZoneLockLabel(labelsGl, zoneRef.current, themeRef.current)
+    })
     labelsGl.on('styledata', () => hideSymbolLayers(labelsGl, 'labels'))
     hideSymbolLayers(labelsGl, 'labels')
 
     const glMap = glLayer.getMaplibreMap()
     if (glMapRef) glMapRef.current = glMap
-    // Fog goes in the BASE canvas (tile pane): under parcels and trails.
-    glMap.on('style.load', () => addZoneFog(glMap, zoneRef.current))
+    // The overlay goes in the BASE canvas (tile pane): under parcels and trails.
+    glMap.on('style.load', () =>
+      addZoneFog(glMap, zoneRef.current, { theme: themeRef.current })
+    )
+    // Slow cloud drift + twinkles: ~2 Hz timer, paused while the map moves or
+    // the app is hidden, static under prefers-reduced-motion.
+    // The drifting cloud fill: rebuilt (debounced) on moveend/zoomend and when
+    // the zones change, on its own source; drifts with the motion timer.
+    const fill = createCloudFill(glMap, {
+      getZones: () => zoneRef.current?.zones ?? null,
+    })
+    const motion = createCloudMotion(glMap, { fill })
+    // Decorative layers: off from the start on a device that is already short
+    // on memory, and switched off the moment a memory warning arrives (data
+    // sources stay, so nothing is re-created when the player recovers).
+    const hideDecor = () => {
+      motion.stop()
+      fill.stop()
+      const ids = [
+        MIST_LAYER,
+        ...FILL_LAYERS.map((l) => fillLayerId(l.key)),
+        ...SPARKLE_PHASES.map(sparkleLayerId),
+      ]
+      for (const id of ids) {
+        try {
+          if (glMap.getLayer(id))
+            glMap.setLayoutProperty(id, 'visibility', 'none')
+        } catch {
+          // style mid-reload: the next style.load re-adds them hidden below
+        }
+      }
+      logEvent('memory', 'clouds/mist hidden')
+    }
+    const offPressure = onMemoryPressure(hideDecor)
+    if (isLowMemory()) {
+      glMap.on('style.load', hideDecor)
+    } else {
+      fill.start()
+      motion.start()
+    }
     applyZoneRef.current = (overlay) => {
       updateZoneFog(glMap, overlay)
+      fill.refresh()
       updateZoneLabel(labelsGl, overlay)
     }
     glMap.on('styledata', () => hideSymbolLayers(glMap, 'base'))
@@ -320,6 +401,10 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zoneOverlay }) {
 
     return () => {
       clearTimeout(giveUp)
+      offPressure()
+      motion.stop()
+      fill.stop()
+      labelsGlRef.current = null
       applyZoneRef.current = null
       if (glMapRef) glMapRef.current = null
       map.removeLayer(glLayer)
@@ -331,6 +416,11 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zoneOverlay }) {
     // filter driven from .territory-map (see --ambience-filter), so it
     // never forces a re-create.
   }, [map, styleUrl, onReady, glMapRef])
+
+  useEffect(() => {
+    if (glMapRef?.current) setZoneTheme(glMapRef.current, zoneTheme)
+    if (labelsGlRef.current) setZoneTheme(labelsGlRef.current, zoneTheme)
+  }, [zoneTheme, glMapRef])
 
   // Built once per zones update; the camera never touches it.
   useEffect(() => {
@@ -1020,11 +1110,41 @@ const MAX_MAP_ZOOM = 18
 // and this independent, zoom-only tilt were the two things that combined
 // into a past "flattened, sideways-looking landscape" glitch), so there's
 // nothing left here to guard against stacking with.
+// Runs `fn` at most once per animation frame, however often it is called:
+// Leaflet fires 'zoom'/'move' on every touchmove of a pinch (faster than the
+// screen refreshes), and each handler below writes DOM/CSS variables that
+// restyle the whole marker layer. cancel() drops a pending call (unmount).
+function rafCoalesce(fn) {
+  let id = null
+  const run = () => {
+    id = null
+    fn()
+  }
+  const call = () => {
+    if (id === null) id = requestAnimationFrame(run)
+  }
+  call.cancel = () => {
+    if (id !== null) cancelAnimationFrame(id)
+    id = null
+  }
+  return call
+}
+
 function ZoomTiltEffect({ tiltRef, isFollowing }) {
+  const syncFrame = useMemo(
+    () =>
+      rafCoalesce(() => {
+        syncCloseInTiltRef.current()
+        syncMarkerZoomScaleRef.current()
+      }),
+    []
+  )
+  const syncCloseInTiltRef = useRef(() => {})
+  const syncMarkerZoomScaleRef = useRef(() => {})
+  useEffect(() => () => syncFrame.cancel(), [syncFrame])
   const map = useMapEvents({
     zoom() {
-      syncCloseInTilt()
-      syncMarkerZoomScale()
+      syncFrame()
     },
     // Animated zooms (buttons, wheel, double-tap) fire no 'zoom' until the
     // end, so the size would jump after the map finished moving. zoomanim
@@ -1054,6 +1174,8 @@ function ZoomTiltEffect({ tiltRef, isFollowing }) {
       !isFollowing && map.getZoom() >= CLOSE_IN_TILT_ZOOM
     )
   }
+  syncCloseInTiltRef.current = syncCloseInTilt
+  syncMarkerZoomScaleRef.current = () => syncMarkerZoomScale()
 
   useEffect(() => {
     syncCloseInTilt()
@@ -1459,9 +1581,12 @@ function WeatherLayer({ ambience }) {
       L.DomUtil.setPosition(el, map.containerPointToLayerPoint([0, 0]))
     }
     sync()
-    map.on('move zoom resize', sync)
+    // Once per frame, not once per touchmove of a pinch/pan.
+    const syncFrame = rafCoalesce(sync)
+    map.on('move zoom resize', syncFrame)
     return () => {
-      map.off('move zoom resize', sync)
+      map.off('move zoom resize', syncFrame)
+      syncFrame.cancel()
       el.remove()
       // Leaflet has no public removePane() - createPane() always makes a
       // brand new element (never reuses one by name), so without this a
@@ -1758,16 +1883,20 @@ function PlayerMarker({ playerLocation, icon, heading, emote, snap, coneDeg }) {
 // gesture that ends right on the boundary from ping-ponging between them.
 // Both are Leaflet zoom levels - MapLibre's 512px tiles put its own zoom
 // one level lower for the same scale.
-const GLOBE_ENTER_ZOOM = 4
-const GLOBE_EXIT_ZOOM = 5
-// From this zoom out, the globe is already mounted (invisible) and tracking
-// the Leaflet camera, so its tiles are loaded by the time it fades in -
-// otherwise the handoff flashes an empty sphere while they stream in.
-const GLOBE_WARM_ZOOM = 6
+// From GLOBE_WARM_ZOOM out (globeZoom.js), the globe is mounted (invisible)
+// and tracking the Leaflet camera, so its tiles are loaded by the time it
+// fades in. Back past it, the globe is disposed (its WebGL context freed).
 // Street-level zoom a tapped territory dot dives down to.
 const GLOBE_DIVE_ZOOM = 16
 // Longest the globe waits on the flat map's tiles before fading out anyway.
 const GLOBE_EXIT_WAIT_MS = 1500
+// How long the warm (hidden) globe is kept after the player zooms back in past
+// GLOBE_WARM_ZOOM. Creating a MapLibre globe means a new WebGL context, tile
+// fetches and shader compiles; pinching in and out around zoom 5 used to
+// destroy and rebuild it on every crossing, which is the most expensive thing
+// the zoom does. Kept briefly, then freed so no 2nd context lives at street
+// level. Under memory pressure it is freed at once.
+const GLOBE_DISPOSE_DELAY_MS = 6000
 
 // Leaflet bottoms out at GLOBE_ENTER_ZOOM - the globe takes over from there,
 // all the way out to the whole earth. No pan bounds either way.
@@ -1783,18 +1912,75 @@ function ZoomRangeLimiter() {
   return null
 }
 
+// Saves the camera when a gesture ends (debounced) and puts it back when the
+// map mounts, so an OS-restarted WebView lands where the player was. Not while
+// a run is being followed - the GPS camera owns the view then.
+function MapViewMemory({ isFollowing }) {
+  const map = useMap()
+  useEffect(() => {
+    if (isFollowing) return
+    const saved = loadMapView()
+    if (saved && saved.zoom >= GLOBE_ENTER_ZOOM) {
+      map.setView([saved.lat, saved.lng], saved.zoom, { animate: false })
+      logEvent('map', `view restored z${saved.zoom}`)
+    }
+  }, [map]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let t = null
+    const save = () => {
+      clearTimeout(t)
+      t = setTimeout(() => {
+        const c = map.getCenter()
+        saveMapView(c.lat, c.lng, map.getZoom())
+      }, 400)
+    }
+    map.on('moveend', save)
+    return () => {
+      map.off('moveend', save)
+      clearTimeout(t)
+    }
+  }, [map])
+  return null
+}
+
 // Warms the globe up as the player zooms out toward it, keeps its camera in
 // step with Leaflet's, and reveals it once Leaflet is zoomed all the way out.
 // Never during a tracked run - NavigationCameraEffect owns the camera then.
-function GlobeHandoff({ isFollowing, onGlobeCamera, onRevealGlobe }) {
+function GlobeHandoff({
+  isFollowing,
+  onGlobeCamera,
+  onRevealGlobe,
+  globeMountedRef,
+}) {
+  const disposeTimerRef = useRef(null)
+  const cancelDispose = () => {
+    clearTimeout(disposeTimerRef.current)
+    disposeTimerRef.current = null
+  }
+  useEffect(() => cancelDispose, [])
   const map = useMapEvents({
     moveend() {
       const zoom = map.getZoom()
       if (isFollowing || zoom > GLOBE_WARM_ZOOM) {
-        onGlobeCamera(null)
+        if (isFollowing || isLowMemory()) {
+          cancelDispose()
+          onGlobeCamera(null)
+        } else if (globeMountedRef.current && !disposeTimerRef.current) {
+          disposeTimerRef.current = setTimeout(() => {
+            disposeTimerRef.current = null
+            // Back out toward the globe meanwhile: it stays.
+            if (map.getZoom() > GLOBE_WARM_ZOOM) onGlobeCamera(null)
+          }, GLOBE_DISPOSE_DELAY_MS)
+        }
         return
       }
+      cancelDispose()
       const c = map.getCenter()
+      if (zoom <= GLOBE_ENTER_ZOOM) {
+        recordMapBreadcrumb('globe-reveal', { zoom, heapMB: heapMB() })
+      } else if (!globeMountedRef.current) {
+        recordMapBreadcrumb('globe-create', { zoom, heapMB: heapMB() })
+      }
       onGlobeCamera({ lat: c.lat, lng: c.lng, zoom: zoom - 1 })
       if (zoom <= GLOBE_ENTER_ZOOM) onRevealGlobe()
     },
@@ -1846,21 +2032,21 @@ function TerritoryGlobe({
   territories,
   currentUserId,
   playerColor,
-  zoneOverlay,
   onExit,
+  onContextLost,
 }) {
   const containerRef = useRef(null)
   const glMapRef = useRef(null)
   const onExitRef = useRef(onExit)
   onExitRef.current = onExit
+  const onLostRef = useRef(onContextLost)
+  onLostRef.current = onContextLost
   const dots = useMemo(
     () => territoryDotsGeoJSON(territories, currentUserId, playerColor),
     [territories, currentUserId, playerColor]
   )
   const dotsRef = useRef(dots)
   dotsRef.current = dots
-  const zoneRef = useRef(zoneOverlay)
-  zoneRef.current = zoneOverlay
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const cameraRef = useRef(camera)
@@ -1877,10 +2063,18 @@ function TerritoryGlobe({
       maxZoom: GLOBE_EXIT_ZOOM - 1,
       dragRotate: false,
       pitchWithRotate: false,
+      // Cheap context: capped pixel ratio, small tile cache.
+      pixelRatio: Math.min(window.devicePixelRatio || 1, GLOBE_MAX_PIXEL_RATIO),
+      maxTileCacheSize: GLOBE_TILE_CACHE,
       attributionControl: { compact: true },
     })
     glMap.touchZoomRotate.disableRotation()
     glMapRef.current = glMap
+
+    // A lost WebGL context leaves a blank sphere. MapLibre restores itself on
+    // 'webglcontextrestored', but the flat map is right there - drop back to
+    // it and let the globe be re-created fresh on the next zoom-out.
+    glMap.on('webglcontextlost', () => onLostRef.current?.())
 
     // Pre-render the whole-earth zoom while still hidden, so pulling back
     // into space on reveal draws from cached tiles instead of popping them
@@ -1900,9 +2094,7 @@ function TerritoryGlobe({
       glMap.setProjection({ type: 'globe' })
       glMap.setSky({ 'atmosphere-blend': 1 })
       hideSymbolLayers(glMap)
-      // Rolled-out zone fog, under the territory dots (same layers as the
-      // flat map; the edge label is flat-map only).
-      addZoneFog(glMap, zoneRef.current)
+      // The zone overlay is flat-map only: the globe never gets any of it.
       glMap.addSource('territory-dots', {
         type: 'geojson',
         data: dotsRef.current,
@@ -2002,10 +2194,6 @@ function TerritoryGlobe({
   useEffect(() => {
     glMapRef.current?.getSource('territory-dots')?.setData(dots)
   }, [dots])
-
-  useEffect(() => {
-    if (glMapRef.current) updateZoneFog(glMapRef.current, zoneOverlay)
-  }, [zoneOverlay])
 
   return (
     <div
@@ -2160,7 +2348,7 @@ export default function TerritoryMap({
 }) {
   // Built once per zones update (the store keeps the same object across a
   // 304), shared by the flat map and the globe.
-  const zoneOverlay = useMemo(() => buildZoneOverlay(zones), [zones])
+  const zoneOverlay = useMemo(() => getZoneOverlay(zones), [zones])
   const routeAnchorIcon = useMemo(() => buildRouteAnchorIcon(), [])
   // The dashed closing preview only makes sense for a territory-conquer loop
   // run - a PvP race or club-war run has no "loop" to close, so drawing a
@@ -2195,6 +2383,18 @@ export default function TerritoryMap({
   // camera it follows while hidden. See GlobeHandoff.
   const [globeCamera, setGlobeCamera] = useState(null)
   const [globeVisible, setGlobeVisible] = useState(false)
+  const globeMountedRef = useRef(false)
+  globeMountedRef.current = Boolean(globeCamera)
+  const lowMemory = useLowMemory()
+  const globeDisabled = useMemo(
+    () => lowMemory || readZoneFogFlags().has('noglobe'),
+    [lowMemory]
+  )
+  // The globe is gone (disposed, or its context was lost): never leave the
+  // visible flag up, or the next mount would fade in on its own.
+  useEffect(() => {
+    if (!globeCamera) setGlobeVisible(false)
+  }, [globeCamera])
   const baseGlMapRef = useRef(null)
   // Leaflet is lined up underneath first, and the globe only fades once the
   // flat map has finished drawing there - otherwise the fade reveals tiles
@@ -2365,6 +2565,7 @@ export default function TerritoryMap({
             onReady={onMapReady}
             glMapRef={baseGlMapRef}
             zoneOverlay={zoneOverlay}
+            zoneTheme={ambience?.phase === 'night' ? 'dark' : 'light'}
           />
 
           {mergedTerritories.map((t) => {
@@ -2561,10 +2762,12 @@ export default function TerritoryMap({
           <SnapToPlayer active={snapToPlayer} playerLocation={playerLocation} />
           <InvalidateSizeOnResume />
           <ZoomRangeLimiter />
+          <MapViewMemory isFollowing={isFollowing} />
           <GlobeHandoff
             isFollowing={isFollowing}
             onGlobeCamera={setGlobeCamera}
             onRevealGlobe={() => setGlobeVisible(true)}
+            globeMountedRef={globeMountedRef}
           />
           <ZoomTiltEffect tiltRef={tiltRef} isFollowing={isFollowing} />
           <NavigationCameraEffect
@@ -2593,7 +2796,7 @@ export default function TerritoryMap({
           <WeatherLayer ambience={ambience} />
         </MapContainer>
       </div>
-      {globeCamera && (
+      {globeCamera && !globeDisabled && (
         <TerritoryGlobe
           camera={globeCamera}
           visible={globeVisible}
@@ -2601,8 +2804,12 @@ export default function TerritoryMap({
           territories={mergedTerritories}
           currentUserId={currentUserId}
           playerColor={playerColor}
-          zoneOverlay={zoneOverlay}
           onExit={exitGlobe}
+          onContextLost={() => {
+            recordMapBreadcrumb('globe-context-lost', { heapMB: heapMB() })
+            setGlobeVisible(false)
+            setGlobeCamera(null)
+          }}
         />
       )}
       {/* Hidden mid-run - GamePage's own Free/Follow location buttons sit in

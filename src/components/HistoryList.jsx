@@ -3,6 +3,7 @@ import { runExtraStats } from '../utils/runMetrics'
 import { Link } from 'react-router-dom'
 import { EVENT_TYPE_LABELS, formatDate } from '../utils/events'
 import { formatDistance, formatDuration, formatPace } from '../utils/run'
+import RunModeIcon from './RunModeIcon'
 import RunThumbnailMap from './RunThumbnailMap' // TEMP — testing only, remove when told to
 import './HistoryList.css'
 
@@ -63,7 +64,10 @@ export default function HistoryList({
               <dl className="history-item-run-stats">
                 <div>
                   <dt>Distance</dt>
-                  <dd>{formatDistance(item.run.distance)}</dd>
+                  <dd>
+                    <RunModeIcon mode={item.run.mode} />
+                    {formatDistance(item.run.distance)}
+                  </dd>
                 </div>
                 <div>
                   <dt>Duration</dt>

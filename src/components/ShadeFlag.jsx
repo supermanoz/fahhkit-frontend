@@ -17,7 +17,7 @@ export default function ShadeFlag({ color, className = '' }) {
       viewBox="0 0 160 120"
       preserveAspectRatio="xMidYMid slice"
       role="img"
-      aria-label="Flag in this colour"
+      aria-label="Shade in this colour"
     >
       <defs>
         <radialGradient id={`${id}-bg`} cx="55%" cy="40%" r="75%">

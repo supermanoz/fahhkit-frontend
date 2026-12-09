@@ -15,16 +15,43 @@ export function setCityRolloutEnabled(cityId, enabled) {
 // Every imported city (not just enabled ones), paginated and name-searchable
 // - each row carries its own `enabled` flag, so a moderator can find any
 // city by name and toggle it on/off without already knowing its numeric id.
-export function findTerritoryCities(
+export async function findTerritoryCities(
   pageNumber = 1,
   noOfRecords = 20,
-  searchText = ''
+  searchText = '',
+  // 'all' | 'enabled' | 'disabled'
+  status = 'all'
 ) {
-  return postJson('/v1/territory-rollout/city/list', {
+  // The server's /city/list can't filter on `enabled` (that field is not on
+  // its City table and the request errors), so "Enabled" uses the dedicated
+  // /city/enabled list (every enabled city) and does the name search and
+  // paging here.
+  if (status === 'enabled') {
+    const all = (await getEnabledCities()) || []
+    const q = searchText.trim().toLowerCase()
+    const matches = q
+      ? all.filter((c) => (c.cityName || '').toLowerCase().includes(q))
+      : all
+    matches.sort((a, b) => (a.cityName || '').localeCompare(b.cityName || ''))
+    const start = (pageNumber - 1) * noOfRecords
+    return {
+      content: matches.slice(start, start + noOfRecords),
+      totalPages: Math.max(1, Math.ceil(matches.length / noOfRecords)),
+    }
+  }
+  const search = []
+  if (searchText) search.push({ field: 'name', value: searchText })
+  const page = await postJson('/v1/territory-rollout/city/list', {
     pageNumber,
     noOfRecords,
-    search: searchText ? [{ field: 'name', value: searchText }] : undefined,
+    search: search.length ? search : undefined,
   })
+  // "Disabled" is the same list minus the enabled rows (also not filterable
+  // on the server), so a page can come back shorter than a full page.
+  if (status === 'disabled' && page?.content) {
+    return { ...page, content: page.content.filter((c) => !c.enabled) }
+  }
+  return page
 }
 
 // --- Player-facing request - real, implemented server-side (see

@@ -186,6 +186,18 @@ export function IconGift(props) {
   )
 }
 
+export function IconTicket(props) {
+  return (
+    <GameIcon {...props}>
+      <path
+        d="M3 8.5a1.5 1.5 0 0 1 1.5-1.5h15A1.5 1.5 0 0 1 21 8.5v2a1.8 1.8 0 0 0 0 3.5v2a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16v-2a1.8 1.8 0 0 0 0-3.5z"
+        {...TINT}
+      />
+      <path d="M14.5 7v10" strokeDasharray="1.6 2" />
+    </GameIcon>
+  )
+}
+
 export function IconMegaphone(props) {
   return (
     <GameIcon {...props}>
@@ -242,6 +254,21 @@ export function IconVolumeMute(props) {
         {...TINT}
       />
       <path d="m16 9.5 5 5M21 9.5l-5 5" />
+    </GameIcon>
+  )
+}
+
+// Shade icon (Shop's Territory tab): a paint palette.
+export function IconShade(props) {
+  return (
+    <GameIcon {...props}>
+      <path
+        d="M12 3.5c-4.7 0-8.5 3.5-8.5 8s3.8 8.5 8.5 8.5c1.4 0 2-.9 2-1.7 0-1.3-1.1-1.7-1.1-2.8 0-.9.7-1.5 1.6-1.5H17c2 0 3.5-1.4 3.5-3.4 0-4-3.7-7.1-8.5-7.1z"
+        {...TINT}
+      />
+      <circle cx="7.8" cy="11.5" r="1" {...SOLID} />
+      <circle cx="10.5" cy="7.8" r="1" {...SOLID} />
+      <circle cx="15" cy="8" r="1" {...SOLID} />
     </GameIcon>
   )
 }
@@ -705,6 +732,31 @@ export function IconBackpack(props) {
       <path d="M7 10a5 5 0 0 1 10 0v8a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 7 18z" />
       <path d="M10 5.2V4.5a2 2 0 0 1 4 0v.7" />
       <path d="M9.5 14.5h5v3h-5z" />
+    </GameIcon>
+  )
+}
+
+// Boss Fight - a skull: cranium, eye sockets, nose and teeth.
+export function IconSkull(props) {
+  return (
+    <GameIcon {...props}>
+      <path
+        d="M12 3.5c-4.4 0-7.5 3-7.5 7 0 2.4 1.1 4 2.5 5v3.5h10V15.5c1.4-1 2.5-2.6 2.5-5 0-4-3.1-7-7.5-7z"
+        {...TINT}
+      />
+      <circle cx="9" cy="11" r="1.5" {...SOLID} />
+      <circle cx="15" cy="11" r="1.5" {...SOLID} />
+      <path d="M10 19v2M14 19v2M12 13.5v1.5" />
+    </GameIcon>
+  )
+}
+
+// Training - a stopwatch: dial, crown button and a hand.
+export function IconStopwatch(props) {
+  return (
+    <GameIcon {...props}>
+      <circle cx="12" cy="13.5" r="7.5" {...TINT} />
+      <path d="M12 13.5V9.5M9.5 2.5h5M12 2.5v3.5M18.5 7l1.5-1.5" />
     </GameIcon>
   )
 }

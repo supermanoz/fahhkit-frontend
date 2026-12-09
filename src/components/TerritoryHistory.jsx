@@ -10,6 +10,7 @@ import {
   rowTitleLabel,
   rowsForTapped,
 } from '../utils/territoryHistory'
+import RunModeIcon from './RunModeIcon'
 import AreaText from './AreaText'
 import { formatArea } from '../utils/formatArea'
 import { playerName } from '../utils/playerName'
@@ -51,6 +52,7 @@ function Row({ row, isOwn, onOpenRun, onShowOnMap, mapBlocked }) {
         <span className="th-meta">{rowTitleLabel(row)}</span>
         {(dist || mode) && (
           <span className="th-meta">
+            <RunModeIcon mode={row.mode} />
             {[dist, mode].filter(Boolean).join(' · ')}
           </span>
         )}
@@ -125,7 +127,7 @@ function TerritoryHistorySheet({
       className="ths-sheet"
       role="dialog"
       aria-modal="true"
-      aria-label="Territory history"
+      aria-label="Territories"
       data-testid="territory-history-sheet"
     >
       <header className="ths-header">
@@ -139,7 +141,7 @@ function TerritoryHistorySheet({
         >
           <IconChevronLeft />
         </GameButton>
-        <h2 className="ths-title">Territory history</h2>
+        <h2 className="ths-title">Territories</h2>
       </header>
       <div
         className="ths-list"
@@ -200,6 +202,8 @@ export default function TerritoryHistory({
   mapBlocked = false,
   // { ids, area, points } of the tapped territory (map popup only).
   tapped,
+  // No white card frame (profile screens: rows sit on the page).
+  flat = false,
 }) {
   const raw = useTerritoryHistory({ userId, isOwn })
   const rowsAll = useMemo(
@@ -238,11 +242,11 @@ export default function TerritoryHistory({
   return (
     <section
       ref={cardRef}
-      className="th-card"
-      aria-label="Territory history"
+      className={`th-card${flat ? ' is-flat' : ''}`}
+      aria-label="Territories"
       data-testid="territory-history"
     >
-      <h4 className="th-title">Territory history</h4>
+      <h4 className="th-title">Territories</h4>
 
       {status === 'loading' && h.rows.length === 0 && (
         <div data-testid="th-skeleton" aria-hidden="true">

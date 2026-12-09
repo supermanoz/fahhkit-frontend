@@ -6,6 +6,7 @@ import {
   setUser,
   subscribeAuth,
 } from '../api/client'
+import { isAuthRestorePending } from '../utils/authStorage'
 
 // Every page renders <Navbar>, which calls this hook independently of
 // whatever the page itself calls it for (e.g. LandingPage) — without dedup,
@@ -81,6 +82,12 @@ export function useCurrentUser() {
   const isAuthed = Boolean(token)
   const [user, setLocalUser] = useState(getUser())
   const [loading, setLoading] = useState(isAuthed)
+  // Session still being read back from device storage: not signed out yet.
+  const restoring = useSyncExternalStore(
+    subscribeAuth,
+    isAuthRestorePending,
+    () => false
+  )
 
   useEffect(() => {
     if (!isAuthed) {
@@ -111,5 +118,5 @@ export function useCurrentUser() {
     setLocalUser(updated)
   }
 
-  return { user, isAuthed, loading, replaceUser }
+  return { user, isAuthed, loading: loading || restoring, replaceUser }
 }

@@ -73,22 +73,6 @@
     0 0 16px rgba(255, 147, 41, 0.22);
 }
 
-/* --- Hero podium (Top Players): hero on a platform, avatar below --- */
-.lb-podium-spot.has-hero {
-  gap: 0;
-}
-.lb-podium-spot.place-2.has-hero,
-.lb-podium-spot.place-3.has-hero {
-  /* 2nd/3rd stand clearly below the winner: their feet land ~22px under
-     1st's (1st = crown 26px + 124px hero; these = 104px hero). */
-  padding-top: 68px;
-}
-/* No gold edge box around #1 in the hero podium. */
-.lb-podium-spot.place-1.has-hero {
-  padding: 0 4px;
-  box-shadow: none;
-}
-
 .lb-podium-spot.place-1 {
   --neon: #ffcc1f;
   --neon-soft: rgba(255, 190, 30, 0.55);
@@ -102,71 +86,49 @@
   --neon-soft: rgba(40, 190, 255, 0.55);
 }
 
-.lb-podium-crown {
-  width: 40px;
-  height: 30px;
-  margin-bottom: -4px;
-  flex: none;
+/* --- Hero podium (Top Players) ---
+   The artwork (1536x1024, banners + platforms baked in) is the stage
+   background; heroes stand on it, the info row sits below it. Everything is
+   in % of the stage, so it scales with the container width. */
+.lb-podium-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1536 / 1024;
+  container-type: inline-size; /* cqw: text and avatars scale with the stage */
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
 }
-
-/* The hero's box: the figure stands alone, no platform. Fixed height (set
-   inline) so the layout never jumps while the profile loads. */
+/* Anchored by the feet: left/top (inline) is the point on the platform. */
+.lb-stage-hero {
+  all: unset;
+  box-sizing: border-box;
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, -100%);
+  cursor: pointer;
+}
+.lb-stage-hero.place-1 {
+  z-index: 2;
+}
+.lb-stage-hero:disabled {
+  cursor: default;
+}
+.lb-stage-hero:focus-visible {
+  outline: 2px solid var(--game-gold-light, #ffb15c);
+  outline-offset: 2px;
+}
+/* The hero's box: fixed height (set inline) so the layout never jumps while
+   the profile loads. */
 .lb-podium-hero {
   position: relative;
-  z-index: 1;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  max-width: 100%;
   flex: none;
   contain: layout;
-  pointer-events: none;
 }
-/* Aura behind the hero: a soft halo that breathes (opacity+transform only,
-   so it runs on the compositor and costs nothing per frame). */
-.lb-podium-hero::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  left: 50%;
-  top: 50%;
-  width: 150%;
-  height: 112%;
-  margin: -56% 0 0 -75%;
-  background: radial-gradient(
-    ellipse at center,
-    var(--neon-soft) 0%,
-    rgba(255, 255, 255, 0) 68%
-  );
-  animation: lb-aura 2.8s ease-in-out infinite alternate;
-  pointer-events: none;
-}
-.lb-podium-spot.place-2 .lb-podium-hero::before {
-  animation-delay: -0.9s;
-}
-.lb-podium-spot.place-3 .lb-podium-hero::before {
-  animation-delay: -1.8s;
-}
-@keyframes lb-aura {
-  from {
-    opacity: 0.55;
-    transform: scale(0.94);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1.06);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .lb-podium-hero::before {
-    animation: none;
-  }
-}
-
-/* Soft oval ground shadow under the feet: dark, blurred edge (a radial
-   gradient - no filter), 60% of the figure's own width. It is the sprite's
-   own ::before, so it tracks the figure's real width at any phone size. It
-   sits at most 5% below the sprite box; the pill below clears it. */
+/* Soft oval shadow under the feet (the sprite's own ::before, so it tracks
+   the figure's real width at any size). */
 .lb-podium-hero .animated-sprite::before {
   width: 60%;
   height: 13%;
@@ -178,35 +140,96 @@
     rgba(0, 0, 0, 0) 72%
   );
 }
-
-/* "1st / 2nd / 3rd": small pill under the shadow, gold / silver / bronze. */
-.lb-podium-spot.has-hero .lb-podium-place {
-  --pill-a: #ffe27a;
-  --pill-b: #f0a81f;
-  margin-top: 9px;
-  padding: 1px 12px;
-  background: linear-gradient(180deg, var(--pill-a) 0%, var(--pill-b) 100%);
-  border: 2px solid var(--game-ink);
-  box-shadow: 0 2px 0 var(--game-ink);
-  color: var(--game-ink);
-  font-size: 12px;
-  font-weight: 900;
-  line-height: 1.35;
+/* Avatar / name / territory stack under each hero, on the rock face.
+   Everything inside is in cqw so it scales with the stage width. */
+.lb-stage-info {
+  all: unset;
+  box-sizing: border-box;
+  position: absolute;
+  z-index: 3;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6cqw;
+  max-width: 30cqw;
+  text-align: center;
+  cursor: pointer;
 }
-.lb-podium-spot.place-2.has-hero .lb-podium-place {
-  --pill-a: #f4f6fb;
-  --pill-b: #aeb6c9;
+.lb-stage-info:disabled {
+  cursor: default;
 }
-.lb-podium-spot.place-3.has-hero .lb-podium-place {
-  --pill-a: #ffc79a;
-  --pill-b: #d9834a;
+.lb-stage-info:focus-visible {
+  outline: 2px solid var(--game-gold-light, #ffb15c);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
-/* margin-top clears the pill's drop shadow. */
-.lb-podium-spot.has-hero .lb-podium-avatar-wrap {
-  margin-top: 10px;
+.lb-stage-info .lb-podium-avatar-wrap {
+  flex: none;
 }
-.lb-podium-spot.has-hero .lb-podium-name {
-  margin-top: 2px;
+/* White name / gold territory, each with a dark outline + shadow so they read
+   on the artwork. paint-order keeps the stroke outside the glyph. */
+.lb-stage-name,
+.lb-stage-area,
+.lb-stage-area .lb-trophy-stat {
+  -webkit-text-stroke: 0.9cqw #0d0614;
+  paint-order: stroke fill;
+  text-shadow:
+    0 0.3cqw 0 #0d0614,
+    0 0.5cqw 1cqw rgba(0, 0, 0, 0.9);
+  line-height: 1.15;
+}
+.lb-stage-name {
+  max-width: 28cqw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0.2cqw 0.4cqw;
+  color: #fff;
+  font-size: 3.7cqw;
+  font-weight: 800;
+}
+.lb-stage-info.place-1 .lb-stage-name {
+  font-size: 4.1cqw;
+}
+.lb-stage-area,
+.lb-stage-area .lb-trophy-stat {
+  color: #f2a30f;
+  font-size: 3.8cqw;
+  font-weight: 800;
+}
+.lb-stage-info.place-1 .lb-stage-area,
+.lb-stage-info.place-1 .lb-stage-area .lb-trophy-stat {
+  font-size: 4.1cqw;
+}
+.lb-stage-area .lb-trophy-stat {
+  gap: 0.8cqw;
+}
+.lb-stage-area svg {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+  /* Same dark offset + glow as the text, so the flag reads like the km². */
+  filter: drop-shadow(0 0.35cqw 0 #0d0614)
+    drop-shadow(0 0.6cqw 0.9cqw rgba(0, 0, 0, 0.9));
+}
+/* Stronger shadow on the stat than the name: gold needs it for contrast. */
+.lb-stage-area,
+.lb-stage-area .lb-trophy-stat {
+  text-shadow:
+    0 0.5cqw 0 #000,
+    0 0.9cqw 0 rgba(0, 0, 0, 0.7),
+    0 0.8cqw 1.2cqw #000,
+    0 0 2cqw rgba(0, 0, 0, 0.9);
+}
+.lb-stage-info.is-player .lb-stage-name {
+  color: #ffe9b0;
+}
+.lb-stage-info .lb-you-tag {
+  font-size: 2cqw;
+  margin-left: 0.8cqw;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
 }
 
 /* Avatar (or club badge) sizes are set in JS (PODIUM_AVATAR); this keeps it
@@ -657,4 +680,29 @@
   50% {
     opacity: 0.2;
   }
+}
+
+/* Name + streak + "You": the name shortens with "..." first; the streak badge
+   and tag never shrink or clip. */
+.lb-stage-name,
+.lb-podium-name,
+.lb-row .lb-col-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.lb-stage-name,
+.lb-podium-name {
+  justify-content: center;
+}
+.lb-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lb-stage-name > :not(.lb-name-text),
+.lb-podium-name > :not(.lb-name-text),
+.lb-col-name > :not(.lb-name-text) {
+  flex: none;
 }

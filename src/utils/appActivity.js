@@ -9,6 +9,7 @@
 // animation at once (see index.css).
 import { App as CapacitorApp } from '@capacitor/app'
 import { isNative } from './geo'
+import { logEvent } from './crashLog'
 
 let active = typeof document === 'undefined' ? true : !document.hidden
 const listeners = new Set()
@@ -16,6 +17,7 @@ const listeners = new Set()
 function set(next) {
   if (next === active) return
   active = next
+  logEvent('app', next ? 'foreground' : 'background')
   if (typeof document !== 'undefined') {
     if (active) delete document.documentElement.dataset.appHidden
     else document.documentElement.dataset.appHidden = '1'

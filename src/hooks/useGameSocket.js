@@ -39,6 +39,9 @@ function parse(message) {
   }
 }
 
+// A background longer than this forces a fresh socket on return.
+const STALE_AFTER_BACKGROUND_MS = 60_000
+
 // handlers: { onRunProcessed, onMail, onBroadcastMail, onTerritoryEvent,
 // onPvp(eventName, challengeOrQueueEntry), onClubChat(event), onConnect() -
 // fires on every (re)connect, so a screen can refetch what it missed } - all
@@ -100,15 +103,35 @@ export function useGameSocket(userId, handlers) {
     client.activate()
     // A phone suspends the socket in the background; on return, don't wait out
     // a long backoff - reconnect (and so resubscribe) straight away.
-    const offActivity = onAppActivityChange((active) => {
-      if (!active || client.connected) return
+    // After a LONG background the socket can still claim to be connected while
+    // the OS has silently dropped it (heartbeats only notice ~10-20 s later),
+    // so a long absence forces a fresh connection even if `connected` is true.
+    let backgroundedAt = null
+    const reconnectNow = () => {
       client.reconnectDelay = RECONNECT_BASE_MS
       client.deactivate().then(() => {
         if (isAppActive()) client.activate()
       })
+    }
+    const offActivity = onAppActivityChange((active) => {
+      if (!active) {
+        backgroundedAt = Date.now()
+        return
+      }
+      const away = backgroundedAt ? Date.now() - backgroundedAt : 0
+      backgroundedAt = null
+      if (client.connected && away < STALE_AFTER_BACKGROUND_MS) return
+      reconnectNow()
     })
+    // Network came back (airplane mode off, wifi <-> cellular): don't wait out
+    // a backoff.
+    const onOnline = () => {
+      if (!client.connected && isAppActive()) reconnectNow()
+    }
+    window.addEventListener('online', onOnline)
     return () => {
       offActivity()
+      window.removeEventListener('online', onOnline)
       client.deactivate()
     }
   }, [userId])

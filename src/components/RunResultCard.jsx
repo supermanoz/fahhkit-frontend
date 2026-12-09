@@ -19,6 +19,7 @@ import {
 } from '../utils/runResultMessages'
 import './RunResultCard.css'
 import GameButton from './ui/GameButton'
+import RunModeIcon, { runModeName } from './RunModeIcon'
 
 // Distance / pace / time of the finished run - the shared StatChip row.
 export function CompletedRunStats({ run }) {
@@ -28,7 +29,13 @@ export function CompletedRunStats({ run }) {
   return (
     <StatRow className="run-result-stats">
       <StatChip
-        icon={<IconRunning />}
+        icon={
+          runModeName(run.mode) ? (
+            <RunModeIcon mode={run.mode} />
+          ) : (
+            <IconRunning />
+          )
+        }
         value={distance.value}
         unit={distance.unit}
         label="Distance"

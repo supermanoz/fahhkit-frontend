@@ -79,7 +79,7 @@ describe('podium with heroes', () => {
     area: <span>{rank}</span>,
   }))
 
-  it('renders a hero per podium spot, crown only on 1st, none for rank 4+', () => {
+  it('renders a hero per podium spot on the stage, none for rank 4+', () => {
     const heroes = {
       u1: { heroName: 'blaze', emoteName: null },
       u2: { heroName: 'comet', emoteName: null },
@@ -89,14 +89,20 @@ describe('podium with heroes', () => {
       <LeaderboardPodium entries={entries} heroes={heroes} />
     )
     expect(getAllByTestId('lb-podium-hero')).toHaveLength(2)
-    expect(container.querySelectorAll('.lb-podium-crown')).toHaveLength(1)
-    // No platform; each hero spot keeps its 1st/2nd/3rd pill.
-    expect(container.querySelector('.lb-podium-plat')).toBeNull()
+    // The artwork carries the banners: no crown, no 1st/2nd/3rd pills.
+    expect(container.querySelector('.lb-podium-crown')).toBeNull()
+    expect(container.querySelector('.lb-podium-place')).toBeNull()
     expect(
-      [...container.querySelectorAll('.lb-podium-place')].map(
+      [...container.querySelectorAll('.lb-stage-hero')].map((n) =>
+        n.getAttribute('aria-label')
+      )
+    ).toEqual(['2nd: R2', '1st: R1', '3rd: R3'])
+    // Info stacks on the stage, in 2nd, 1st, 3rd order.
+    expect(
+      [...container.querySelectorAll('.lb-podium-stage .lb-stage-name')].map(
         (n) => n.textContent
       )
-    ).toEqual(['2nd', '1st', '3rd'])
+    ).toEqual(['R2', 'R1', 'R3'])
     expect(container.querySelector('.lb-list').textContent).toContain('R4')
   })
 

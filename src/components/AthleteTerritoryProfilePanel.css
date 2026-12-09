@@ -409,3 +409,12 @@
 .athlete-profile-content .game-menu-km-logged {
   color: var(--text-title-dark);
 }
+
+/* Redesigned profile: header + stats + hero in a glowing aura, all on the
+   page background. */
+.athlete-profile-content {
+  background-color: transparent;
+}
+.athlete-profile-content > .game-menu-hero.is-aura {
+  max-width: 340px;
+}

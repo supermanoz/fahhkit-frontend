@@ -33,7 +33,7 @@ export function ZoneOutsideChip({ onOpen }) {
   )
 }
 
-// One-time key to the gray fog: "Gray = territory not rolled out here".
+// One-time key to the clouds: "Clouds = territory not rolled out here".
 export function ZoneLegendChip({ onDismiss }) {
   return (
     <div className="zone-legend" role="note" data-testid="zone-legend">
@@ -53,6 +53,7 @@ export function ZoneLegendChip({ onDismiss }) {
 export function ZoneOutsideSheet({
   alreadyRequested = false,
   justRequested = false,
+  cityLive = false,
   requestCount = null,
   submitting = false,
   submitError = null,
@@ -73,13 +74,23 @@ export function ZoneOutsideSheet({
           {ZONE_REQUEST_COUNT(requestCount)}
         </p>
       )}
+      {cityLive && !showRequested && (
+        <p
+          className="zone-sheet-note"
+          role="status"
+          data-testid="zone-city-live"
+        >
+          Your city is already switched on - territory is only claimable inside
+          the highlighted zone. Head there to capture land.
+        </p>
+      )}
       {submitError && (
         <p className="zone-sheet-error" role="alert">
           {submitError}
         </p>
       )}
       <div className="zone-sheet-actions">
-        {showRequested ? (
+        {cityLive && !showRequested ? null : showRequested ? (
           <GameButton variant="neutral" fullWidth disabled>
             {ZONE_REQUESTED_LABEL}
           </GameButton>

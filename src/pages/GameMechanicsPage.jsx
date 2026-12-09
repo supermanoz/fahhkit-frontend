@@ -9,6 +9,7 @@ import {
   findTerritoryCities,
   setCityRolloutEnabled,
 } from '../api/territoryRollout'
+import { refreshZones } from '../state/territoryZoneStore'
 import { useCurrentUser } from '../hooks/useCurrentUser'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import Navbar from '../components/Navbar'
@@ -76,6 +77,7 @@ export default function GameMechanicsPage() {
   const [rolloutOpen, setRolloutOpen] = useState(true)
   const [citySearch, setCitySearch] = useState('')
   const debouncedCitySearch = useDebouncedValue(citySearch)
+  const [cityStatus, setCityStatus] = useState('all')
   const [cityPage, setCityPage] = useState(1)
   const [cityTotalPages, setCityTotalPages] = useState(1)
 
@@ -120,7 +122,7 @@ export default function GameMechanicsPage() {
   // instead of needing its numeric id memorized.
   useEffect(() => {
     setCityPage(1)
-  }, [debouncedCitySearch])
+  }, [debouncedCitySearch, cityStatus])
 
   useEffect(() => {
     if (userLoading || !isAdmin(user)) {
@@ -129,7 +131,12 @@ export default function GameMechanicsPage() {
     }
     setCitiesLoading(true)
     setCitiesError(null)
-    findTerritoryCities(cityPage, CITY_PAGE_SIZE, debouncedCitySearch)
+    findTerritoryCities(
+      cityPage,
+      CITY_PAGE_SIZE,
+      debouncedCitySearch,
+      cityStatus
+    )
       .then((page) => {
         setCities(page?.content || [])
         setCityTotalPages(Math.max(1, page?.totalPages || 1))
@@ -140,7 +147,7 @@ export default function GameMechanicsPage() {
         )
       )
       .finally(() => setCitiesLoading(false))
-  }, [userLoading, user, cityPage, debouncedCitySearch])
+  }, [userLoading, user, cityPage, debouncedCitySearch, cityStatus])
 
   if (userLoading) {
     return (
@@ -187,6 +194,8 @@ export default function GameMechanicsPage() {
     setCityBusyId(city.cityId)
     try {
       await setCityRolloutEnabled(city.cityId, !city.enabled)
+      // The map's zone list is cached client-side: pull the new one now.
+      refreshZones({ force: true })
       setCities((prev) =>
         prev.map((c) =>
           c.cityId === city.cityId ? { ...c, enabled: !city.enabled } : c
@@ -285,6 +294,27 @@ export default function GameMechanicsPage() {
               onChange={(e) => setCitySearch(e.target.value)}
             />
           </div>
+          <div
+            className="game-mechanics-filter"
+            role="group"
+            aria-label="Filter cities by status"
+          >
+            {[
+              ['all', 'All'],
+              ['enabled', 'Enabled'],
+              ['disabled', 'Disabled'],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={`btn btn-outline ${cityStatus === value ? 'is-active' : ''}`}
+                aria-pressed={cityStatus === value}
+                onClick={() => setCityStatus(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           {cityActionError && (
             <div className="banner error">{cityActionError}</div>
           )}
@@ -295,7 +325,9 @@ export default function GameMechanicsPage() {
             <p className="game-mechanics-muted">
               {citySearch
                 ? `No cities match "${citySearch}".`
-                : 'No cities found.'}
+                : cityStatus === 'all'
+                  ? 'No cities found.'
+                  : `No ${cityStatus} cities.`}
             </p>
           ) : (
             <ul className="game-mechanics-city-list">
