@@ -119,6 +119,39 @@ export default function ClubChat({ chat, myRole, className = '' }) {
     }
   }
 
+  // On-screen keyboard: size the chat sheet to the VISIBLE viewport so the
+  // composer rides above the keyboard, keep the newest message in view, and
+  // restore everything when the keyboard closes. (Android's WebView resizes
+  // itself; iOS only shrinks visualViewport.)
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return undefined
+    const root = document.documentElement
+    let lastH = vv.height
+    const sync = () => {
+      root.style.setProperty('--cchat-vh', `${Math.round(vv.height)}px`)
+      root.style.setProperty('--cchat-top', `${Math.round(vv.offsetTop)}px`)
+      root.classList.toggle(
+        'cchat-kb-open',
+        window.innerHeight - vv.height > 120
+      )
+      if (vv.height !== lastH) {
+        lastH = vv.height
+        if (stickRef.current) requestAnimationFrame(scrollToBottom)
+      }
+    }
+    sync()
+    vv.addEventListener('resize', sync)
+    vv.addEventListener('scroll', sync)
+    return () => {
+      vv.removeEventListener('resize', sync)
+      vv.removeEventListener('scroll', sync)
+      root.style.removeProperty('--cchat-vh')
+      root.style.removeProperty('--cchat-top')
+      root.classList.remove('cchat-kb-open')
+    }
+  }, [scrollToBottom])
+
   // Older messages were prepended: keep the reader on the same message.
   useLayoutEffect(() => {
     const el = listRef.current
