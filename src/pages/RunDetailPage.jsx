@@ -5,6 +5,8 @@ import { FaMapMarkerAlt } from 'react-icons/fa'
 import { ApiError } from '../api/client'
 import { getRun } from '../api/runs'
 import RunMap from '../components/RunMap'
+import RunSplits from '../components/RunSplits'
+import { loadRunSplits } from '../utils/runSplits'
 import { isIndoorRun } from '../utils/indoorRuns'
 import ShareRunCarousel from '../components/ShareRunCarousel'
 import Navbar from '../components/Navbar'
@@ -82,6 +84,9 @@ export default function RunDetailPage() {
                 </div>
               ))}
             </dl>
+
+            {/* Only for runs recorded on this phone: the server stores none. */}
+            <RunSplits {...(loadRunSplits(run.id) ?? {})} />
 
             {/* An indoor (treadmill) run has no route: no map, no button. */}
             {!isIndoorRun(run) && (

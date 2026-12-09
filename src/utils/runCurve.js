@@ -76,6 +76,7 @@ export function createRunCurve({
 } = {}) {
   let samples = [] // {t, d}: cumulative credited metres at fix time t (ms)
   let baseMovingMs = 0 // moving time from before a seed() (a reloaded run)
+  let seeded = false // true once seed() restarted the curve after a reload
 
   return {
     addFix(tMs, meters = 0) {
@@ -113,7 +114,12 @@ export function createRunCurve({
     seed(tMs, totalMeters, movingMs = 0) {
       samples = [{ t: tMs, d: Math.max(0, totalMeters) }]
       baseMovingMs = Math.max(0, movingMs)
+      seeded = true
     },
+
+    // True when the curve was restarted from a reload (seed()): its splits only
+    // cover what was tracked afterwards, so the UI must label them as partial.
+    isPartial: () => seeded,
 
     // Takes `meters` back off the end of the curve (never below 0), so every
     // derived number - splits included - stays consistent with the total.
@@ -196,6 +202,7 @@ export function createRunCurve({
     reset() {
       samples = []
       baseMovingMs = 0
+      seeded = false
     },
   }
 }
