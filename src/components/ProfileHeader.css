@@ -1,0 +1,175 @@
+/* Profile header + stats row (ProfileHeader.jsx / ProfileStatsRow.jsx).
+   Light surface: solid dark text, no outlined type. */
+.pblock {
+  /* The box is exactly as wide as the stats row (the header below can't widen
+     it, see .phead), centred on the screen: equal space left and right of the
+     stats, and the avatar's left edge = the flag icon's left edge. */
+  width: fit-content;
+  /* never collapses (the header inside takes this width) */
+  min-width: min(300px, 100%);
+  max-width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2, 12px);
+}
+.phead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* Takes the stats row's width, never widens it. */
+  width: 0;
+  min-width: 100%;
+  /* keeps long names clear of the close button at the top-right */
+  padding-right: 4px;
+  box-sizing: border-box;
+  text-align: left;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  --game-text-stroke-width: 0px;
+  --game-text-shadow: none;
+}
+.phead .profile-avatar-card {
+  flex: none;
+  margin: 0;
+  /* room for the badge hanging below the avatar */
+  padding-bottom: 12px;
+}
+/* The runner-label badge straddles the avatar's bottom edge, centred. */
+.phead .g-avatar-level {
+  right: auto;
+  left: 50%;
+  bottom: -12px;
+  transform: translateX(-50%);
+}
+.phead-text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.phead-name {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  font-family: var(--font-body);
+  font-size: 24px;
+  line-height: 1.1;
+  font-weight: 900;
+  color: var(--text-title-dark);
+}
+.phead-name-text {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phead-name > :not(.phead-name-text) {
+  flex: none;
+}
+.phead-club {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+button.phead-club {
+  cursor: pointer;
+}
+.phead-club .club-badge {
+  flex: none;
+}
+.phead-club-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.15;
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 900;
+  text-transform: uppercase;
+  color: var(--text-title-dark);
+}
+
+.pstats {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 16px;
+  width: 100%;
+  font-family: var(--font-body);
+  color: var(--text-title-dark);
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  --game-text-stroke-width: 0px;
+  --game-text-shadow: none;
+}
+.pstats-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+.pstats-icon {
+  width: 0.95em;
+  height: 0.95em;
+}
+.pstats .pstats-km {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 900;
+  color: inherit;
+}
+.pstats-divider {
+  width: 2px;
+  align-self: stretch;
+  min-height: 26px;
+  background: var(--divider, #cfcabb);
+}
+
+/* Loading skeleton: same boxes as the loaded header / stats row. */
+.phead-sk {
+  display: block;
+  border-radius: 8px;
+}
+.phead-sk-name {
+  height: 26px;
+  width: 70%;
+}
+.phead-sk-club {
+  height: 30px;
+  width: 85%;
+}
+.pstats-sk {
+  height: 28px;
+  border-radius: 8px;
+}
+.pstats-sk-area {
+  width: 165px;
+}
+.pstats-sk-km {
+  width: 110px;
+}
+
+.phead-avatar {
+  flex: none;
+  display: flex;
+}
+
+/* Me tab: extra room between the icon tabs and the header. Padding, not
+   margin: the tabs already have a 20px bottom margin that a margin here would
+   collapse into, and the avatar's border art sticks out ~11px above the photo,
+   which is what ate the visible gap. */
+.game-me-tabs + .pblock {
+  padding-top: 14px;
+}

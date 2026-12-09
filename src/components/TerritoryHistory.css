@@ -204,3 +204,23 @@
   visibility: hidden;
   pointer-events: none;
 }
+
+/* Profile screens: rows sit straight on the page, no card frame. */
+.th-card.is-flat {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.th-card.is-flat .th-title {
+  font-size: 22px;
+}
+.th-card.is-flat .th-area {
+  font-size: 20px;
+  font-weight: 900;
+}
+.th-card.is-flat .th-outline {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+}

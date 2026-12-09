@@ -9,6 +9,7 @@ import { isIndoorRun } from '../utils/indoorRuns'
 import ShareRunCarousel from '../components/ShareRunCarousel'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
+import RunModeIcon from '../components/RunModeIcon'
 import {
   formatDistance,
   formatDuration,
@@ -61,7 +62,10 @@ export default function RunDetailPage() {
             <dl className="run-detail-stats glass-card">
               <div>
                 <dt>Distance</dt>
-                <dd>{formatDistance(run.distance)}</dd>
+                <dd>
+                  <RunModeIcon mode={run.mode} />
+                  {formatDistance(run.distance)}
+                </dd>
               </div>
               <div>
                 <dt>Duration</dt>

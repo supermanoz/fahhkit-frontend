@@ -2,13 +2,18 @@
 import { formatKm } from '../utils/formatDistance'
 
 // "128.4 km logged" line shown under the territory area on profiles.
-export default function TotalKmText({ value, className = '' }) {
+export default function TotalKmText({
+  value,
+  className = '',
+  bare = false, // no trailing "logged"
+}) {
   return (
     <span
       className={`game-menu-km-logged ${className}`.trim()}
       data-testid="total-km"
     >
-      {formatKm(value)} logged
+      {formatKm(value)}
+      {bare ? '' : ' logged'}
     </span>
   )
 }

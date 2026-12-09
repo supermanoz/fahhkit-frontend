@@ -208,3 +208,15 @@
   color: var(--muted);
   font-size: 13px;
 }
+
+.game-mechanics-filter {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.game-mechanics-filter .btn.is-active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}

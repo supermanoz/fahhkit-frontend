@@ -10,7 +10,7 @@ import {
 import { AvatarWithBorder } from '../avatarBorders'
 import { GameActions, GameModal } from '../game/ui/GameModal'
 import { CLUB_CHAT_MAX_LENGTH } from '../api/clubChat'
-import { ApiError } from '../api/client'
+import { ApiError, resolveFileUrl } from '../api/client'
 import {
   canDeleteChatMessage,
   chatRelativeTime,
@@ -26,6 +26,12 @@ const COUNTER_FROM = 450
 const LONG_PRESS_MS = 450
 // Within this many px of the bottom still counts as "at the bottom".
 const BOTTOM_SLACK = 48
+// Only the newest INITIAL_WINDOW messages are in the DOM; scrolling to the top
+// reveals PAGE_STEP more. (The backend has no paging: it keeps and returns the
+// newest 50 per club, so this is a client-side window over that.)
+const INITIAL_WINDOW = 30
+const PAGE_STEP = 30
+const TOP_SLACK = 80
 
 // The club's group chat: bubbles (mine right-aligned, in the accent colour),
 // day dividers, a composer, tap / long-press a bubble to delete it. All the
@@ -33,13 +39,15 @@ const BOTTOM_SLACK = 48
 //   chat    the useClubChat() result; falsy = not in a club -> renders nothing
 //   myRole  'LEADER' | 'CO_LEADER' | 'MEMBER' - leaders may delete anyone's
 export default function ClubChat({ chat, myRole, className = '' }) {
-  const { attach } = chat || {}
+  const { attach, setAtBottom } = chat || {}
   useEffect(() => (attach ? attach() : undefined), [attach])
 
   const listRef = useRef(null)
   const stickRef = useRef(true)
   const prevLastId = useRef(null)
   const [pending, setPending] = useState(0) // new messages while scrolled up
+  const [windowSize, setWindowSize] = useState(INITIAL_WINDOW)
+  const restoreRef = useRef(null) // scrollHeight before older messages render
   const [now, setNow] = useState(() => Date.now())
   const [draft, setDraft] = useState('')
   const [selectedId, setSelectedId] = useState(null)
@@ -50,7 +58,12 @@ export default function ClubChat({ chat, myRole, className = '' }) {
   const longPressed = useRef(false)
 
   const messages = useMemo(() => chat?.messages ?? [], [chat?.messages])
-  const items = useMemo(() => withDayDividers(messages), [messages])
+  const shown = useMemo(
+    () => messages.slice(-windowSize),
+    [messages, windowSize]
+  )
+  const hasOlder = messages.length > shown.length
+  const items = useMemo(() => withDayDividers(shown), [shown])
   const userId = chat?.userId
   const status = chat?.status
 
@@ -65,7 +78,8 @@ export default function ClubChat({ chat, myRole, className = '' }) {
     if (el) el.scrollTop = el.scrollHeight
     stickRef.current = true
     setPending(0)
-  }, [])
+    setAtBottom?.(true)
+  }, [setAtBottom])
 
   // Follow new messages unless the reader scrolled up (my own always follow).
   const lastMessage = messages.at(-1)
@@ -97,8 +111,21 @@ export default function ClubChat({ chat, myRole, className = '' }) {
     const atBottom =
       el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLACK
     stickRef.current = atBottom
+    setAtBottom?.(atBottom)
     if (atBottom) setPending(0)
+    if (el.scrollTop <= TOP_SLACK && hasOlder && !restoreRef.current) {
+      restoreRef.current = el.scrollHeight - el.scrollTop
+      setWindowSize((n) => n + PAGE_STEP)
+    }
   }
+
+  // Older messages were prepended: keep the reader on the same message.
+  useLayoutEffect(() => {
+    const el = listRef.current
+    const before = restoreRef.current
+    if (el && before != null) el.scrollTop = el.scrollHeight - before
+    restoreRef.current = null
+  }, [windowSize])
 
   if (!chat || status === 'no-club') return null
 
@@ -214,10 +241,9 @@ export default function ClubChat({ chat, myRole, className = '' }) {
               {!mine && (
                 <AvatarWithBorder
                   userId={m.senderId}
-                  src={m.senderProfilePictureUrl || undefined}
+                  src={resolveFileUrl(m.senderProfilePictureUrl) || undefined}
                   name={name || '?'}
                   size={34}
-                  animated={false}
                 />
               )}
               <div className="cchat-col">

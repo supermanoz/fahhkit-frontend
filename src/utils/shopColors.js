@@ -50,11 +50,13 @@ export function nameFromHex(hex) {
   return 'Magenta'
 }
 
-// "<name> Flag" / "<name> Trail" - the item's own name, or one generated from
+// "<name> Shade" / "<name> Trail" - the item's own name, or one generated from
 // its colour. kind: 'territory' | 'trail'.
 export function itemDisplayName(item, kind) {
-  const suffix = kind === 'trail' ? 'Trail' : 'Flag'
-  const base = item?.name?.trim() || nameFromHex(item?.colorValue) || 'Classic'
+  const suffix = kind === 'trail' ? 'Trail' : 'Shade'
+  const raw = item?.name?.trim() || nameFromHex(item?.colorValue) || 'Classic'
+  // Legacy backend names end in "Flag" - show them as "Shade".
+  const base = kind === 'trail' ? raw : raw.replace(/\s+Flag$/i, '')
   return new RegExp(`\\s${suffix}$`, 'i').test(base)
     ? base
     : `${base} ${suffix}`

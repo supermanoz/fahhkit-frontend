@@ -1,17 +1,16 @@
 import polygonClipping from 'polygon-clipping'
 import { destinationPoint, hasZones } from './territoryZone'
+import { buildCloudField } from './cloudField'
 
-// Geometry for the "fog of war" over everything OUTSIDE the rolled-out zone.
-// Pure and cheap - callers build it once per zones update, never per frame.
+// Geometry for the cartoon "not rolled out" shade over everything OUTSIDE the
+// rolled-out zone. Pure and cheap - callers build it once per zones update
+// (getZoneOverlay memoises), never per frame and never from a camera handler.
 //
 // The zone itself stays the exact server rule (circle of matchRadiusMeters
-// around each city). The fog is a stack of FOG_OFFSETS_M.length masks: mask i
-// is "the world minus the zone grown OUTWARD by FOG_OFFSETS_M[i]". Offset 0
-// is the true edge, so nothing inside the real radius is ever shaded; the
-// later masks start further out, so stacked they fade the gray in softly.
-//
-// Overlapping circles are MERGED (polygon union) before the hole is cut, at
-// every offset, so the holes never overlap and the overlap has no seam.
+// around each city). The tint is ONE mask: the world minus the TRUE zone, so
+// nothing inside the real radius is ever shaded. Overlapping circles are
+// MERGED (polygon union) before the hole is cut, so the overlap has no seam.
+// The cloud sprites (cloudField.js) are visual only and sit outside it.
 
 export const CIRCLE_STEPS = 64
 // Web-mercator's latitude limit - the world polygon stops there so the fill
@@ -26,21 +25,6 @@ const WORLD = [
     [-180, -MAX_LAT],
   ],
 ]
-
-// How far past the true radius each mask's hole reaches (metres), and the
-// TOTAL gray you see once you are beyond that mask (cumulative, 0..1). The
-// last entry is the full outside value.
-export const FOG_OFFSETS_M = [0, 250, 500, 800, 1200]
-export const FOG_CUMULATIVE_ALPHA = [0.15, 0.28, 0.4, 0.52, 0.62]
-
-// The masks are drawn on top of each other, so each layer's own opacity is
-// what is left to add: 1-(1-a)(1-o) = cumulative. -> one opacity per layer.
-export function fogLayerOpacities(cumulative = FOG_CUMULATIVE_ALPHA) {
-  return cumulative.map((total, i) => {
-    const before = i === 0 ? 0 : cumulative[i - 1]
-    return Math.round((1 - (1 - total) / (1 - before)) * 1000) / 1000
-  })
-}
 
 // One closed [lng, lat] ring of `steps` points, `radius` metres around the
 // centre. Longitudes are unwrapped (continuous), so a circle over the
@@ -68,54 +52,139 @@ function wrapCopies(ring) {
   return [-360, 0, 360].map((shift) => ring.map(([x, y]) => [x + shift, y]))
 }
 
-// The merged zone, grown by `offset` metres, clipped to the world.
-function grownZone(cities, radius, offset, steps) {
+// The merged zone: every city's circle UNIONED into one geometry (never
+// overlapping holes), clipped to the world. `grow` metres of extra radius give
+// the same merged shape pushed outward - rounded, with no self-intersection at
+// the seams where two circles meet (unlike a line-offset of the outline, which
+// cuts straight wedges there).
+function trueZone(cities, radius, steps, grow = 0) {
   const circles = []
   for (const c of cities) {
-    const ring = circleRing(c.latitude, c.longitude, radius + offset, steps)
+    const ring = circleRing(c.latitude, c.longitude, radius + grow, steps)
     for (const copy of wrapCopies(ring)) circles.push([copy])
   }
   return polygonClipping.intersection(polygonClipping.union(...circles), WORLD)
 }
 
-// -> null (no usable zones: draw NOTHING, never a world-wide gray) or
+// The mist: MIST_BANDS stacked bands between the true edge and the zone grown
+// outward by up to MIST_WIDTH_FRACTION of the zone radius, each at low opacity,
+// so the shade is densest at the edge (no gap) and fades smoothly outward.
+// They only ever lie OUTSIDE the zone.
+export const MIST_BANDS = 14
+export const MIST_WIDTH_FRACTION = 0.25
+export const MIST_BAND_OPACITY = 0.055
+
+const tintFeature = (coordinates) => ({
+  type: 'Feature',
+  properties: { step: 0, k: 'tint' },
+  geometry: { type: 'MultiPolygon', coordinates },
+})
+const edgeFeature = (coordinates) => ({
+  type: 'Feature',
+  properties: { k: 'edge' },
+  geometry: { type: 'MultiLineString', coordinates },
+})
+
+// The server answered "no city is enabled": a loaded list with a valid radius
+// and cities: []. That is an ANSWER (everything is not rolled out), unlike
+// null / a malformed list, which are UNKNOWN and draw nothing.
+function isEmptyZoneList(zones) {
+  return (
+    Boolean(zones) &&
+    Number.isFinite(zones.matchRadiusMeters) &&
+    zones.matchRadiusMeters > 0 &&
+    Array.isArray(zones.cities) &&
+    zones.cities.length === 0
+  )
+}
+
+// Whole world under the tint: no hole, no zone edge, no cloud bank (clouds
+// ring a zone, there is none), no lock labels.
+function buildAllFogOverlay(emptyZones) {
+  const mask = tintFeature([WORLD])
+  const none = { type: 'FeatureCollection', features: [] }
+  return {
+    fog: { type: 'FeatureCollection', features: [mask] },
+    mask,
+    mist: none,
+    edge: edgeFeature([]),
+    clouds: none,
+    locks: none,
+    source: { type: 'FeatureCollection', features: [mask] },
+    zones: emptyZones,
+  }
+}
+
+// -> null (no usable zones: draw NOTHING, never a world-wide tint) or
 //    {
-//      fog:  FeatureCollection - one MultiPolygon Feature per fog mask, with
-//            properties { step, offset } (world minus the grown zone),
-//      mask: the step-0 Feature (world minus the TRUE zone),
-//      edge: Feature<MultiLineString> - the zone's true boundary,
+//      fog:    FeatureCollection - the one tint Feature (MultiPolygon, world
+//              minus the true zone),
+//      mask:   that same Feature,
+//      mist:   FeatureCollection - MIST_BANDS outside-only bands (the zone grown
+//              by up to 25% of its radius, minus the zone), { k, step, op },
+//      edge:   Feature<MultiLineString> - the zone's true boundary,
+//      clouds: FeatureCollection of cloud / sparkle points (cloudField.js),
+//      locks:  FeatureCollection of the one "Not rolled out yet" badge point,
+//      source: FeatureCollection - tint + mist + edge + clouds in ONE list,
+//              the single GeoJSON source the map layers filter by `k`,
 //    }
 export function buildZoneOverlay(zones, steps = CIRCLE_STEPS) {
+  if (isEmptyZoneList(zones)) return buildAllFogOverlay(zones)
   if (!hasZones(zones)) return null
   const cities = zones.cities.filter(
     (c) => Number.isFinite(c?.latitude) && Number.isFinite(c?.longitude)
   )
   if (cities.length === 0) return null
 
-  const fog = []
-  let edgeRings = null
-  for (let i = 0; i < FOG_OFFSETS_M.length; i++) {
-    const offset = FOG_OFFSETS_M[i]
-    const zone = grownZone(cities, zones.matchRadiusMeters, offset, steps)
-    if (zone.length === 0) return null
-    if (i === 0) edgeRings = zone.flatMap((polygon) => polygon)
-    fog.push({
-      type: 'Feature',
-      properties: { step: i, offset },
-      geometry: {
-        type: 'MultiPolygon',
-        coordinates: polygonClipping.difference(WORLD, zone),
-      },
-    })
-  }
-
-  return {
-    fog: { type: 'FeatureCollection', features: fog },
-    mask: fog[0],
-    edge: {
-      type: 'Feature',
-      properties: {},
-      geometry: { type: 'MultiLineString', coordinates: edgeRings },
+  const zone = trueZone(cities, zones.matchRadiusMeters, steps)
+  if (zone.length === 0) return null
+  const mask = tintFeature(polygonClipping.difference(WORLD, zone))
+  const mist = Array.from({ length: MIST_BANDS }, (_, step) => ({
+    type: 'Feature',
+    properties: { k: 'mist', step, op: MIST_BAND_OPACITY },
+    geometry: {
+      type: 'MultiPolygon',
+      coordinates: polygonClipping.difference(
+        trueZone(
+          cities,
+          zones.matchRadiusMeters,
+          steps,
+          (zones.matchRadiusMeters * MIST_WIDTH_FRACTION * (step + 1)) /
+            MIST_BANDS
+        ),
+        zone
+      ),
     },
+  }))
+  const edge = edgeFeature(zone.flatMap((polygon) => polygon))
+  const { clouds, locks } = buildCloudField(zones, cities, zone)
+  return {
+    fog: { type: 'FeatureCollection', features: [mask] },
+    mask,
+    mist: { type: 'FeatureCollection', features: mist },
+    edge,
+    clouds,
+    locks,
+    source: {
+      type: 'FeatureCollection',
+      features: [mask, ...mist, edge, ...clouds.features],
+    },
+    // the zones themselves: the cloud fill (cloudFill.js) is built from them
+    zones,
   }
+}
+
+// Memoised per `zones` object (the store keeps the same object across a 304):
+// the overlay is built once per zones update, never from a camera/zoom
+// handler. `zoneOverlayStats.builds` counts real builds (tests, and a cheap
+// way to confirm on a device that a zoom gesture builds nothing).
+const overlayCache = new WeakMap()
+export const zoneOverlayStats = { builds: 0 }
+export function getZoneOverlay(zones) {
+  if (!zones || typeof zones !== 'object') return null
+  if (overlayCache.has(zones)) return overlayCache.get(zones)
+  zoneOverlayStats.builds += 1
+  const overlay = buildZoneOverlay(zones)
+  overlayCache.set(zones, overlay)
+  return overlay
 }

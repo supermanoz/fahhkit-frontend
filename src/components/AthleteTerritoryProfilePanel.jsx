@@ -8,17 +8,15 @@ import EmoteGlyph from './EmoteGlyph'
 import ProfileAvatar from './ProfileAvatar'
 import LevelBar from './LevelBar'
 import StreakBadge from './StreakBadge'
-import PlayerNameRow from './PlayerNameRow'
-import RunnerLabelPill from './RunnerLabelPill'
-import ClubBadge from './ClubBadge'
+import RunnerLabelBadge from './RunnerLabelBadge'
+import ProfileHeader from './ProfileHeader'
+import ProfileStatsRow from './ProfileStatsRow'
 import { playerName } from '../utils/playerName'
 import { getTerritoryProfileByUserId } from '../api/territory'
 import { getJson, resolveFileUrl } from '../api/client'
 import { describeLoadError, logLoadFailure } from '../utils/loadError'
 import { normalizeProfile } from '../utils/normalizeProfile'
 import { PARCELS_PER_FLAG } from '../utils/territoryGame'
-import AreaText from './AreaText'
-import TotalKmText from './TotalKmText'
 import { DEFAULT_HERO_NAME, isPlaceholderHero } from '../utils/hero'
 import { resolveAthleteProfileHero } from '../utils/athleteProfileHero'
 import defaultAvatarImage from '../assets/avatars/blaze.png'
@@ -257,8 +255,39 @@ export default function AthleteTerritoryProfilePanel({
             : undefined
         }
       >
+        <div className="pblock">
+          <ProfileHeader
+            avatar={
+              <ProfileAvatar
+                player={profile || { userId }}
+                src={resolveFileUrl(
+                  profilePictureUrl || profile?.profilePictureUrl
+                )}
+                name={playerName(nickname, fullName === 'You' ? '' : fullName)}
+                badge={<RunnerLabelBadge player={labelSource} />}
+                // Known photo (from the tapped row) shows at once.
+                loading={
+                  !profile && !(profilePictureUrl || profile?.profilePictureUrl)
+                }
+              />
+            }
+            name={fullName === 'You' ? 'You' : playerName(nickname, fullName)}
+            aside={<StreakBadge count={profile?.streakCount} />}
+            clubName={profile?.clubName}
+            onViewClub={onViewClub}
+            loadingName
+            loadingClub={!profile}
+          />
+
+          <ProfileStatsRow
+            loading={!profile}
+            areaSqMeters={profile?.totalAreaSqMeters}
+            totalKm={profile?.totalKm}
+          />
+        </div>
+
         {profile && (
-          <div className="game-menu-hero">
+          <div className="game-menu-hero is-aura">
             {showsTurntable ? (
               // Plays their equipped emote in place of the idle turntable,
               // same as the Me tab's own hero display (GamePage.jsx) -
@@ -302,35 +331,34 @@ export default function AthleteTerritoryProfilePanel({
           </div>
         )}
 
-        {/* XP bar, then the profile picture, then name and stats. */}
+        {/* Skeleton hero + XP bar: same sizes as the loaded ones. */}
+        {!profile && (
+          <>
+            <div className="game-menu-hero is-aura" aria-hidden="true">
+              <span
+                className="g-skeleton game-menu-hero-stage"
+                style={{ height: 260 }}
+              />
+            </div>
+            <div className="game-level-hud" aria-hidden="true">
+              <div className="game-hud-level-track">
+                <span
+                  className="g-skeleton"
+                  style={{ display: 'block', height: 28 }}
+                />
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* Header, stats, hero, then the XP bar. */}
         {profile?.level != null && (
           <div className="game-level-hud">
             <LevelBar level={profile.level} xp={profile.xp} showXp />
           </div>
         )}
 
-        <ProfileAvatar
-          player={profile || { userId }}
-          src={resolveFileUrl(profilePictureUrl || profile?.profilePictureUrl)}
-          name={playerName(nickname, fullName === 'You' ? '' : fullName)}
-          level={profile?.level}
-          loading={!profile}
-        />
-
-        <PlayerNameRow
-          name={fullName === 'You' ? 'You' : playerName(nickname, fullName)}
-        >
-          <RunnerLabelPill
-            player={labelSource}
-            isSelf={isSelf}
-            loaded={!!labelSource}
-          />
-          <StreakBadge count={profile?.streakCount} />
-        </PlayerNameRow>
-
-        {!profile ? (
-          <p className="game-menu-empty">Loading…</p>
-        ) : (
+        {profile && (
           <>
             {error && (
               <LoadFailed
@@ -346,19 +374,8 @@ export default function AthleteTerritoryProfilePanel({
               <p className="game-menu-phrase">“{phrase.storeItem.name}”</p>
             )}
 
-            <div
-              className="game-menu-summary"
-              // TEMP: nothing below to divide from while Medals is hidden.
-              style={
-                SHOW_FLAGS_AND_MEDALS ? undefined : { borderBottom: 'none' }
-              }
-            >
-              <span className="game-menu-summary-value game-menu-km">
-                <IconFlag width="0.8em" height="0.8em" />
-                <AreaText value={profile.totalAreaSqMeters} />
-              </span>
-              <TotalKmText value={profile.totalKm} />
-              {SHOW_FLAGS_AND_MEDALS && (
+            {SHOW_FLAGS_AND_MEDALS && (
+              <div className="game-menu-summary">
                 <span
                   className="game-menu-parcel-flags"
                   aria-label={`${parcelCount} territor${parcelCount === 1 ? 'y' : 'ies'} held (each flag = ${PARCELS_PER_FLAG})`}
@@ -373,34 +390,10 @@ export default function AthleteTerritoryProfilePanel({
                     </span>
                   )}
                 </span>
-              )}
-            </div>
-
-            {!error && <MedalShelf medals={profile.showcasedMedals} />}
-
-            {profile.clubName && (
-              <div
-                className="athlete-profile-club athlete-profile-club-clickable"
-                role="button"
-                tabIndex={0}
-                aria-label={`View ${profile.clubName}`}
-                onClick={() => onViewClub?.(profile.clubName)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    onViewClub?.(profile.clubName)
-                  }
-                }}
-              >
-                <ClubBadge name={profile.clubName} size={40} />
-                <span className="athlete-profile-club-text">
-                  <span className="athlete-profile-club-label">Club</span>
-                  <span className="athlete-profile-club-name">
-                    {profile.clubName}
-                  </span>
-                </span>
               </div>
             )}
+
+            {!error && <MedalShelf medals={profile.showcasedMedals} />}
 
             {/* Leaders/co-leaders only, and only for players not already in
                 a club - the backend enforces both, this just hides a button
@@ -437,6 +430,7 @@ export default function AthleteTerritoryProfilePanel({
                 isOwn={isSelf}
                 onOpenRun={isSelf ? onOpenRun : undefined}
                 previewCount={2}
+                flat
                 onShowOnMap={onShowOnMap}
                 mapBlocked={mapBlocked}
               />

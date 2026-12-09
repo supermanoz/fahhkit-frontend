@@ -5148,3 +5148,40 @@
   --game-text-stroke-width: 0px;
   --game-text-shadow: none;
 }
+
+/* Hero in a glowing aura on a platform (profile screens). */
+.game-menu-hero.is-aura {
+  position: relative;
+  isolation: isolate;
+}
+.game-menu-hero.is-aura::before {
+  content: '';
+  position: absolute;
+  inset: -8% -12% 0;
+  z-index: -1;
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    rgba(150, 100, 255, 0.45) 0%,
+    rgba(150, 100, 255, 0.18) 45%,
+    transparent 70%
+  );
+  pointer-events: none;
+}
+.game-menu-hero.is-aura::after {
+  content: '';
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: 2%;
+  height: 14%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(120, 70, 220, 0.75) 0%,
+    rgba(60, 30, 120, 0.85) 55%,
+    transparent 72%
+  );
+  box-shadow: 0 0 28px 6px rgba(150, 100, 255, 0.5);
+  pointer-events: none;
+}

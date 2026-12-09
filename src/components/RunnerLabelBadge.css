@@ -1,0 +1,31 @@
+/* Colours come from the runner-pill-* tone variables (RunnerLabelPill.css,
+   imported by RunnerLabelBadge.jsx). */
+.runner-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 120px;
+  overflow: visible;
+  padding: 2px 7px;
+  border: 2px solid var(--rp-edge);
+  border-radius: 999px;
+  background: var(--rp-bg);
+  color: var(--rp-fg);
+  box-shadow: 0 2px 0 var(--game-ink);
+  font-family: 'Nunito', 'Trebuchet MS', sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+}
+.runner-badge-icon {
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+.runner-badge-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

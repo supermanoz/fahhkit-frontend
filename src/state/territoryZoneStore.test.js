@@ -44,7 +44,8 @@ describe('refreshZones', () => {
     // First ever request: nothing to revalidate.
     expect(api.getJsonConditional).toHaveBeenCalledWith(
       expect.any(String),
-      null
+      null,
+      { noCache: true }
     )
   })
 
@@ -56,7 +57,8 @@ describe('refreshZones', () => {
     expect(await refreshZones({ now: ZONES_REFRESH_MS })).toBe('unchanged')
     expect(api.getJsonConditional).toHaveBeenLastCalledWith(
       expect.any(String),
-      '"a"'
+      '"a"',
+      { noCache: true }
     )
     expect(getZones()).toBe(before) // same object: the overlay is not rebuilt
   })

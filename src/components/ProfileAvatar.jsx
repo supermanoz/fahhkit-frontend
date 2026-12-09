@@ -7,7 +7,7 @@ import './ProfileAvatar.css'
 
 // The big round profile picture on a player's profile (other-player popup and
 // the Me tab): thick dark outline, off-white ring, soft shadow and the
-// player's level badge overlapping the bottom - a game "profile card" avatar.
+// player's badge overlapping the bottom - a game "profile card" avatar.
 //
 // - loading: a round skeleton while the profile is still loading.
 // - no picture / a picture that fails to load: the same-size letter avatar,
@@ -18,7 +18,7 @@ import './ProfileAvatar.css'
 export default function ProfileAvatar({
   src,
   name,
-  level,
+  badge, // node for the avatar's bottom-right corner (runner label)
   player, // the profile / user object: the border comes from it
   mine = false,
   loading = false,
@@ -55,7 +55,7 @@ export default function ProfileAvatar({
       src={src}
       name={name}
       size={92}
-      level={level}
+      badge={badge}
       fallbackColor={fallbackColor}
       className="profile-avatar"
       holdUntilLoaded

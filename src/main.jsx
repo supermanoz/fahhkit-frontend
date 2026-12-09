@@ -16,8 +16,21 @@ import { installBorderStyles } from './avatarBorders/animation.js'
 import { installPageZoomGuard } from './utils/pageZoomGuard.js'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { installGlobalErrorHandlers } from './utils/globalErrors.js'
+import { logEvent, mergeNativeLog } from './utils/crashLog.js'
+import {
+  installMemoryPressure,
+  markMemoryPressure,
+} from './utils/memoryPressure.js'
+import {
+  installMapBreadcrumbFlush,
+  reportPreviousMapBreadcrumb,
+} from './utils/mapBreadcrumb.js'
 
 installGlobalErrorHandlers()
+installMemoryPressure()
+logEvent('boot', 'app start')
+reportPreviousMapBreadcrumb()
+installMapBreadcrumbFlush()
 installBorderStyles()
 initNativeShell()
 installPageZoomGuard()
@@ -26,6 +39,19 @@ removeLegacyReminders()
 // Load the stored session BEFORE the first render, so no route guard / auth
 // gate ever decides "signed out" just because the session hasn't loaded yet.
 hydrateAuthStorage()
+  // Lines native code wrote while JS was dead. A killed WebView means the
+  // device is short on memory: come back up with the heavy layers off.
+  .then(() => mergeNativeLog())
+  .then((native) => {
+    if (
+      native.some((l) =>
+        /render-process-gone|content-process-terminated/.test(l)
+      )
+    ) {
+      markMemoryPressure('webview-restart')
+    }
+  })
+  .catch(() => {})
   .then(() => recoverActiveRun())
   .finally(() => {
     startSessionKeeper()

@@ -22,10 +22,12 @@ export function pickerBadgeCount({
   menuTab,
   pvpCount,
   mailCount,
+  clubCount = 0,
   showPvpInDropdown,
 }) {
   return (
     (showPvpInDropdown && menuTab !== 'race' ? pvpCount : 0) +
-    (menuTab === 'mail' ? 0 : mailCount)
+    (menuTab === 'mail' ? 0 : mailCount) +
+    (menuTab === 'club' ? 0 : clubCount)
   )
 }

@@ -1,12 +1,26 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import StreakBadge from './StreakBadge'
-import { cloneElement, isValidElement } from 'react'
+import { useProfileStreak } from '../hooks/useProfileStreak'
+import {
+  cloneElement,
+  isValidElement,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { AvatarWithBorder } from '../avatarBorders'
 import MedalMini from '../medals/MedalMini'
 import PodiumHero from './PodiumHero'
 import GameButton from './ui/GameButton'
 import { formatRank } from '../utils/leaderboardPaging'
+import podiumArt from '../assets/podium-top3.png'
 import './LeaderboardPodium.css'
+
+// Streak flame after a name; falls back to the public profile when the
+// leaderboard row doesn't carry one (see hooks/useProfileStreak.js).
+function EntryStreak({ player }) {
+  return <StreakBadge count={useProfileStreak(player)} size="sm" />
+}
 
 // Top-3 podium (2 · 1 · 3, winner raised) above a ranked list for everyone
 // else. Shared by the Solo and Club leaderboards, so it takes pre-shaped
@@ -33,90 +47,49 @@ function colorFor(name) {
 const PLACE_LABEL = { 1: '1st', 2: '2nd', 3: '3rd' }
 // Avatar px: bigger than the 40px list avatars, 1st bigger still.
 const PODIUM_AVATAR = { 1: 76, 2: 60, 3: 60 }
-// Hero podium (Top Players): the hero is the star, the avatar drops below the
-// platform at list-ish size.
-const PODIUM_AVATAR_WITH_HERO = { 1: 52, 2: 44, 3: 44 }
-const PODIUM_HERO_HEIGHT = { 1: 124, 2: 104, 3: 104 }
 // The 1st hero starts first, the others a beat later and a beat apart, so
 // they decode one after another and never dance in lockstep.
 const PODIUM_HERO_DELAY_MS = { 1: 0, 2: 450, 3: 900 }
 
-// Solid gold cartoon crown (ink outline, gloss, jewels) for the #1 hero.
-function PodiumCrown() {
-  return (
-    <svg
-      className="lb-podium-crown"
-      viewBox="0 0 48 36"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path
-        d="M5 31 L3 10 L15 19 L24 4 L33 19 L45 10 L43 31 Z"
-        fill="#ffc933"
-        stroke="#2b2a24"
-        strokeWidth="3"
-        strokeLinejoin="round"
-      />
-      <path d="M8 24 H40" stroke="#d9820f" strokeWidth="4" />
-      <path
-        d="M10 15 L16 21 M24 9 L21 16"
-        stroke="#fff6cf"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-      />
-      <circle
-        cx="24"
-        cy="26"
-        r="3"
-        fill="#ff5a8a"
-        stroke="#2b2a24"
-        strokeWidth="1.6"
-      />
-      <circle
-        cx="24"
-        cy="4"
-        r="2.6"
-        fill="#fff6cf"
-        stroke="#2b2a24"
-        strokeWidth="1.6"
-      />
-    </svg>
-  )
+// Hero stage (Top Players): the artwork is 1536x1024 and carries the banners
+// and platforms. Each hero is anchored by its feet at a point on the platform
+// ring, as % of the stage; hero height is % of the stage height.
+const STAGE_RATIO = 1024 / 1536
+const STAGE_SPOT = {
+  // left/top: hero feet. infoTop: avatar centre of the stack on the rock
+  // face below the platform. avatarPct: avatar width, % of stage width.
+  1: { left: 50, top: 58.5, heightPct: 46, infoTop: 70, avatarPct: 12 },
+  2: { left: 20.5, top: 67, heightPct: 34, infoTop: 74, avatarPct: 11 },
+  3: { left: 79, top: 68, heightPct: 34, infoTop: 74, avatarPct: 11 },
+}
+// Used before the stage has been measured (and in jsdom).
+const STAGE_FALLBACK_WIDTH = 360
+
+function useElementWidth(ref) {
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node) return undefined
+    setWidth(node.clientWidth)
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
+    ro.observe(node)
+    return () => ro.disconnect()
+  }, [ref])
+  return width
 }
 
-function PodiumSpot({ entry, place, heroes }) {
+// One club podium spot (no heroes): avatar/badge + 1st/2nd/3rd pill, name, stat.
+function PodiumSpot({ entry, place }) {
   if (!entry) return <div className={`lb-podium-spot place-${place}`} />
-  const withHero = heroes && !entry.badge
-  const size = withHero ? PODIUM_AVATAR_WITH_HERO[place] : PODIUM_AVATAR[place]
-  // undefined = profile still loading, null = failed: the slot keeps its size
-  // (no layout jump) and the platform stands empty.
-  const hero = withHero ? heroes[entry.key] : undefined
+  const size = PODIUM_AVATAR[place]
   return (
     <button
       type="button"
-      className={`lb-podium-spot place-${place} ${withHero ? 'has-hero' : ''} ${entry.isPlayer ? 'is-player' : ''}`}
+      className={`lb-podium-spot place-${place} ${entry.isPlayer ? 'is-player' : ''}`}
       onClick={entry.onClick}
       disabled={!entry.onClick}
     >
-      {withHero && (
-        <>
-          {place === 1 && <PodiumCrown />}
-          {hero ? (
-            <PodiumHero
-              heroName={hero.heroName}
-              emoteName={hero.emoteName}
-              height={PODIUM_HERO_HEIGHT[place]}
-              startDelay={PODIUM_HERO_DELAY_MS[place]}
-            />
-          ) : (
-            <span
-              className="lb-podium-hero"
-              style={{ height: PODIUM_HERO_HEIGHT[place] }}
-            />
-          )}
-          <span className="lb-podium-place">{PLACE_LABEL[place]}</span>
-        </>
-      )}
       {entry.badge ? (
         <span className="lb-podium-badge">
           {isValidElement(entry.badge)
@@ -136,16 +109,120 @@ function PodiumSpot({ entry, place, heroes }) {
           wrapClassName="lb-podium-avatar-wrap"
         />
       )}
-      {!withHero && (
-        <span className="lb-podium-place">{PLACE_LABEL[place]}</span>
-      )}
+      <span className="lb-podium-place">{PLACE_LABEL[place]}</span>
       <span className="lb-podium-name">
-        {entry.name}
-        <StreakBadge count={entry.player?.streakCount} size="sm" />
+        <span className="lb-name-text">{entry.name}</span>
+        <EntryStreak player={entry.player} />
         {entry.isPlayer && <span className="lb-you-tag">You</span>}
       </span>
       <span className="lb-podium-area">{entry.area}</span>
     </button>
+  )
+}
+
+// A hero on the stage. Hero loading is unchanged: undefined = profile still
+// loading, null = failed; both leave the platform empty at the same size.
+function StageHero({ entry, place, hero, stageWidth }) {
+  if (!entry) return null
+  const spot = STAGE_SPOT[place]
+  const height = Math.round(
+    (stageWidth || STAGE_FALLBACK_WIDTH) * STAGE_RATIO * (spot.heightPct / 100)
+  )
+  return (
+    <button
+      type="button"
+      className={`lb-stage-hero place-${place}`}
+      style={{ left: `${spot.left}%`, top: `${spot.top}%` }}
+      onClick={entry.onClick}
+      disabled={!entry.onClick}
+      aria-label={`${PLACE_LABEL[place]}: ${entry.name}`}
+    >
+      {hero ? (
+        <PodiumHero
+          heroName={hero.heroName}
+          emoteName={hero.emoteName}
+          height={height}
+          startDelay={PODIUM_HERO_DELAY_MS[place]}
+        />
+      ) : (
+        <span className="lb-podium-hero" style={{ height }} />
+      )}
+    </button>
+  )
+}
+
+// Avatar, name and territory, stacked on the rock face under a hero. The
+// avatar centre sits at (left, infoTop) of the stage; sizes scale with it.
+function StageInfo({ entry, place, stageWidth }) {
+  if (!entry) return null
+  const spot = STAGE_SPOT[place]
+  const avatarPx = Math.round(
+    (stageWidth || STAGE_FALLBACK_WIDTH) * (spot.avatarPct / 100)
+  )
+  return (
+    <button
+      type="button"
+      className={`lb-stage-info place-${place} ${entry.isPlayer ? 'is-player' : ''}`}
+      style={{
+        left: `${spot.left}%`,
+        top: `calc(${spot.infoTop}% - ${spot.avatarPct / 2}cqw)`,
+      }}
+      onClick={entry.onClick}
+      disabled={!entry.onClick}
+    >
+      <AvatarWithBorder
+        player={entry.player}
+        name={entry.name}
+        src={entry.avatarSrc}
+        size={avatarPx}
+        fallbackColor={colorFor(entry.name)}
+        initials={2}
+        animated
+        className="lb-avatar lb-podium-avatar"
+        wrapClassName="lb-podium-avatar-wrap"
+      />
+      <span className="lb-stage-name">
+        <span className="lb-name-text">{entry.name}</span>
+        <EntryStreak player={entry.player} />
+        {entry.isPlayer && <span className="lb-you-tag">You</span>}
+      </span>
+      <span className="lb-stage-area">{entry.area}</span>
+    </button>
+  )
+}
+
+function HeroPodium({ first, second, third, heroes }) {
+  const stageRef = useRef(null)
+  const stageWidth = useElementWidth(stageRef)
+  const slots = [
+    [second, 2],
+    [first, 1],
+    [third, 3],
+  ]
+  return (
+    <div
+      className="lb-podium-stage"
+      ref={stageRef}
+      style={{ backgroundImage: `url(${podiumArt})` }}
+    >
+      {slots.map(([entry, place]) => (
+        <StageHero
+          key={`h${place}`}
+          entry={entry}
+          place={place}
+          hero={entry ? heroes[entry.key] : undefined}
+          stageWidth={stageWidth}
+        />
+      ))}
+      {slots.map(([entry, place]) => (
+        <StageInfo
+          key={`i${place}`}
+          entry={entry}
+          place={place}
+          stageWidth={stageWidth}
+        />
+      ))}
+    </div>
   )
 }
 
@@ -199,9 +276,9 @@ function RowContent({ entry }) {
         />
       )}
       <span className="lb-col-name">
-        {entry.name}
+        <span className="lb-name-text">{entry.name}</span>
         <MedalMini player={entry.player} />
-        <StreakBadge count={entry.player?.streakCount} size="sm" />
+        <EntryStreak player={entry.player} />
         {entry.isPlayer && <span className="lb-you-tag">You</span>}
       </span>
       <span className="lb-col-area">{entry.area}</span>
@@ -307,13 +384,21 @@ export default function LeaderboardPodium({
 
   return (
     <div className="lb">
-      {showPodium && (
-        <div className="lb-podium">
-          <PodiumSpot entry={second} place={2} heroes={heroes} />
-          <PodiumSpot entry={first} place={1} heroes={heroes} />
-          <PodiumSpot entry={third} place={3} heroes={heroes} />
-        </div>
-      )}
+      {showPodium &&
+        (heroes ? (
+          <HeroPodium
+            first={first}
+            second={second}
+            third={third}
+            heroes={heroes}
+          />
+        ) : (
+          <div className="lb-podium">
+            <PodiumSpot entry={second} place={2} />
+            <PodiumSpot entry={first} place={1} />
+            <PodiumSpot entry={third} place={3} />
+          </div>
+        ))}
 
       {rest.length > 0 && (
         <div className={pager?.loading ? 'lb-page is-loading' : 'lb-page'}>

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import polygonClipping from 'polygon-clipping'
 import {
+  MIST_BANDS,
   CIRCLE_STEPS,
-  FOG_CUMULATIVE_ALPHA,
-  FOG_OFFSETS_M,
   buildZoneOverlay,
   circleRing,
-  fogLayerOpacities,
+  getZoneOverlay,
+  zoneOverlayStats,
 } from './territoryZoneOverlay'
 import { destinationPoint, isInZone } from './territoryZone'
 import { haversineDistance } from './run'
@@ -41,8 +41,15 @@ function covered(multi, lng, lat) {
 }
 
 describe('buildZoneOverlay', () => {
-  it('empty / missing list: nothing is drawn (never a world-wide gray)', () => {
-    expect(buildZoneOverlay(zones([]))).toBeNull()
+  it('loaded empty list (nothing enabled): the whole world is fogged', () => {
+    const o = buildZoneOverlay(zones([]))
+    expect(o.mask.geometry.coordinates).toHaveLength(1)
+    expect(o.mask.geometry.coordinates[0]).toHaveLength(1) // world, no hole
+    expect(o.edge.geometry.coordinates).toEqual([])
+    expect(o.clouds.features).toEqual([])
+  })
+
+  it('missing / unusable list: nothing is drawn (never a guessed gray)', () => {
     expect(buildZoneOverlay(null)).toBeNull()
     expect(buildZoneOverlay(zones([city(null, 5)]))).toBeNull()
   })
@@ -157,7 +164,7 @@ describe('buildZoneOverlay', () => {
     expect(polygonClipping.union(sq(0), sq(1))).toHaveLength(1)
   })
 
-  describe('fog of war', () => {
+  describe('tint mask', () => {
     const z = zones([city(27.7172, 85.324)])
     const ringArea = (ring) => {
       let a = 0
@@ -167,52 +174,32 @@ describe('buildZoneOverlay', () => {
       return a / 2
     }
 
-    it('builds one mask per fog step, innermost first', () => {
+    it('one flat mask: the world minus the TRUE zone', () => {
       const o = buildZoneOverlay(z)
-      expect(o.fog.features.map((f) => f.properties.step)).toEqual([
-        0, 1, 2, 3, 4,
-      ])
-      expect(o.fog.features.map((f) => f.properties.offset)).toEqual(
-        FOG_OFFSETS_M
-      )
+      expect(o.fog.features).toHaveLength(1)
       expect(o.mask).toBe(o.fog.features[0])
     })
 
-    it('INVERSION guard: the zone is never shaded at any step, outside always is', () => {
-      const o = buildZoneOverlay(z)
+    it('INVERSION guard: the zone is never tinted, outside always is', () => {
+      const g = buildZoneOverlay(z).mask.geometry.coordinates
       const inside = destinationPoint(27.7172, 85.324, 80, 14900)
-      const justOut = destinationPoint(27.7172, 85.324, 80, 15100) // 100 m out
       const farOut = destinationPoint(27.7172, 85.324, 80, 17000)
-      o.fog.features.forEach((f, i) => {
-        const g = f.geometry.coordinates
-        expect(covered(g, 85.324, 27.7172)).toBe(false)
-        expect(covered(g, inside.lng, inside.lat)).toBe(false)
-        expect(covered(g, 0, 0)).toBe(true) // the world outside is shaded
-        expect(covered(g, farOut.lng, farOut.lat)).toBe(true)
-        // The fade only reaches OUTWARD: 100 m past the edge is inside the
-        // grown hole of every step whose offset is >= 100 m, never the reverse.
-        expect(covered(g, justOut.lng, justOut.lat)).toBe(
-          FOG_OFFSETS_M[i] < 100
-        )
-      })
+      expect(covered(g, 85.324, 27.7172)).toBe(false)
+      expect(covered(g, inside.lng, inside.lat)).toBe(false)
+      expect(covered(g, 0, 0)).toBe(true)
+      expect(covered(g, farOut.lng, farOut.lat)).toBe(true)
     })
 
-    it('holes get wider outward and never cut into the true zone', () => {
+    it('outer ring counter-clockwise, hole clockwise; the edge ring is counter-clockwise (zone on its left, for the inner glow)', () => {
       const o = buildZoneOverlay(z)
-      const holeAreas = o.fog.features.map((f) => {
-        const [outer, hole] = f.geometry.coordinates[0]
-        expect(ringArea(outer)).toBeGreaterThan(0) // world: counter-clockwise
-        expect(ringArea(hole)).toBeLessThan(0) // hole: clockwise
-        return Math.abs(ringArea(hole))
-      })
-      for (let i = 1; i < holeAreas.length; i++) {
-        expect(holeAreas[i]).toBeGreaterThan(holeAreas[i - 1])
-      }
+      const [outer, hole] = o.mask.geometry.coordinates[0]
+      expect(ringArea(outer)).toBeGreaterThan(0)
+      expect(ringArea(hole)).toBeLessThan(0)
+      expect(ringArea(o.edge.geometry.coordinates[0])).toBeGreaterThan(0)
     })
 
-    it('the crisp edge is the TRUE radius (step 0), not a grown one', () => {
-      const o = buildZoneOverlay(z)
-      const [ring] = o.edge.geometry.coordinates
+    it('the edge is the TRUE radius', () => {
+      const [ring] = buildZoneOverlay(z).edge.geometry.coordinates
       for (const [x, y] of ring) {
         const d = haversineDistance(
           { lat: y, lng: x },
@@ -223,30 +210,104 @@ describe('buildZoneOverlay', () => {
       }
     })
 
-    it('overlapping circles stay merged at every fog step (no seam)', () => {
-      const a = city(27.7, 85.3)
-      const b = destinationPoint(27.7, 85.3, 90, 10000)
-      const o = buildZoneOverlay(zones([a, city(b.lat, b.lng, 2)]))
-      for (const f of o.fog.features) {
-        expect(f.geometry.coordinates).toHaveLength(1)
-        expect(f.geometry.coordinates[0]).toHaveLength(2) // outer + ONE hole
+    it('is built from the data only: same zones, same shape, no camera input', () => {
+      expect(buildZoneOverlay(z)).toEqual(buildZoneOverlay(z))
+    })
+  })
+
+  describe('memoised build', () => {
+    it('builds once per zones object; repeat calls (zoom, re-render) rebuild nothing', () => {
+      const z = zones([city(27.7172, 85.324)])
+      const before = zoneOverlayStats.builds
+      const a = getZoneOverlay(z)
+      for (let i = 0; i < 20; i++) expect(getZoneOverlay(z)).toBe(a)
+      expect(zoneOverlayStats.builds).toBe(before + 1)
+      // a genuinely new zones update does rebuild
+      getZoneOverlay({ ...z })
+      expect(zoneOverlayStats.builds).toBe(before + 2)
+      expect(getZoneOverlay(null)).toBeNull()
+    })
+
+    it('zone membership (isInZone) is untouched by the fog shape', () => {
+      const z = zones([city(27.7172, 85.324)])
+      buildZoneOverlay(z)
+      const p = destinationPoint(27.7172, 85.324, 10, 15100)
+      expect(isInZone(p.lat, p.lng, z)).toBe(false)
+      const q = destinationPoint(27.7172, 85.324, 10, 14900)
+      expect(isInZone(q.lat, q.lng, z)).toBe(true)
+    })
+  })
+
+  describe('union + mist (no overlapping holes, no wedges)', () => {
+    const a = city(27.7172, 85.324)
+    const b = destinationPoint(27.7172, 85.324, 90, 10000)
+    const three = zones([
+      a,
+      city(b.lat, b.lng, 2),
+      { ...destinationPoint(27.7172, 85.324, 200, 9000), cityId: 3 },
+    ])
+    const ringsOf = (f) => f.geometry.coordinates.flatMap((p) => p)
+
+    it('three overlapping circles are ONE hole in the tint and ONE outline', () => {
+      const o = buildZoneOverlay(three)
+      expect(o.mask.geometry.coordinates).toHaveLength(1)
+      expect(o.mask.geometry.coordinates[0]).toHaveLength(2) // outer + ONE hole
+      expect(o.edge.geometry.coordinates).toHaveLength(1)
+    })
+
+    it('every mist band is a ring around the merged zone: outside only, one outline each, none inside the zone', () => {
+      const o = buildZoneOverlay(three)
+      expect(o.mist.features.map((f) => f.properties.step)).toEqual(
+        Array.from({ length: MIST_BANDS }, (_, i) => i)
+      )
+      expect(MIST_BANDS).toBeGreaterThanOrEqual(12) // smooth, not stepped
+      for (const f of o.mist.features) {
+        const g = f.geometry.coordinates
+        expect(g).toHaveLength(1) // one merged band, never a wedge per circle
+        expect(g[0]).toHaveLength(2) // its outer boundary + the zone as the hole
+        for (const [lat, lng] of [
+          [a.latitude, a.longitude],
+          [b.lat, b.lng],
+          [27.69, 85.37],
+        ]) {
+          expect(covered(g, lng, lat)).toBe(false)
+        }
+        // a point 100 m outside the edge is in every band (touches the edge)
+        const p = destinationPoint(a.latitude, a.longitude, 330, 15100)
+        expect(isInZone(p.lat, p.lng, three)).toBe(false)
+        expect(covered(g, p.lng, p.lat)).toBe(true)
       }
     })
 
-    it('opacity steps from ~0.15 up to the full outside value', () => {
-      expect(FOG_CUMULATIVE_ALPHA[0]).toBeCloseTo(0.15, 2)
-      const per = fogLayerOpacities()
-      // Stacked, the layers reproduce the cumulative targets.
-      let seen = 0
-      per.forEach((o, i) => {
-        seen = 1 - (1 - seen) * (1 - o)
-        expect(seen).toBeCloseTo(FOG_CUMULATIVE_ALPHA[i], 2)
-      })
-      expect(seen).toBeCloseTo(0.62, 2)
+    it('bands grow outward and nest: each outer band contains the inner one', () => {
+      const o = buildZoneOverlay(three)
+      const bbox = (f) => {
+        const pts = ringsOf(f)[0]
+        return [
+          Math.min(...pts.map((q) => q[0])),
+          Math.max(...pts.map((q) => q[0])),
+        ]
+      }
+      for (let i = 1; i < o.mist.features.length; i++) {
+        const [lo0, hi0] = bbox(o.mist.features[i - 1])
+        const [lo1, hi1] = bbox(o.mist.features[i])
+        expect(lo1).toBeLessThanOrEqual(lo0)
+        expect(hi1).toBeGreaterThanOrEqual(hi0)
+      }
     })
 
-    it('is built from the data only: same zones, same shape, no camera input', () => {
-      expect(buildZoneOverlay(z)).toEqual(buildZoneOverlay(z))
+    it('the combined source holds tint + mist + edge + clouds and is memoised with the overlay', () => {
+      const o = buildZoneOverlay(three)
+      const kinds = new Set(o.source.features.map((f) => f.properties.k))
+      expect([...kinds].sort()).toEqual(['c', 'edge', 'mist', 'sp', 'tint'])
+      expect(getZoneOverlay(three)).toBe(getZoneOverlay(three))
+    })
+
+    it('an empty enabled-city list still tints the whole world and nothing else', () => {
+      const o = buildZoneOverlay(zones([]))
+      expect(o.source.features).toHaveLength(1)
+      expect(o.source.features[0].properties.k).toBe('tint')
+      expect(o.mist.features).toHaveLength(0)
     })
   })
 })

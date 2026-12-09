@@ -7,7 +7,7 @@ function Boom() {
 }
 
 describe('ErrorBoundary', () => {
-  it('shows a reload fallback instead of crashing', () => {
+  it('shows a retry fallback instead of crashing', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     render(
       <ErrorBoundary name="t">
@@ -15,7 +15,7 @@ describe('ErrorBoundary', () => {
       </ErrorBoundary>
     )
     expect(screen.getByRole('alert')).toBeTruthy()
-    expect(screen.getByText('Reload')).toBeTruthy()
+    expect(screen.getByText('Try again')).toBeTruthy()
   })
   it('renders children when fine', () => {
     render(<ErrorBoundary>ok</ErrorBoundary>)

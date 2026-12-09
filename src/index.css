@@ -539,6 +539,21 @@ button {
    tab/app is hidden or backgrounded. Nothing visible is running then, so
    freeze every CSS animation and transition (weather overlays, sprite steps,
    pulses, shimmers...) instead of letting them tick in the background. */
+/* Low-memory mode (utils/memoryPressure.js): after a memory warning, or on a
+   WebView that was just killed, the decorative GPU work goes: the map's CSS
+   colour filter (a full-screen filter pass on every frame of a zoom), its
+   transition, and CSS animations. */
+html[data-low-memory] .territory-map-tiles {
+  filter: none !important;
+  transition: none !important;
+  will-change: auto !important;
+}
+html[data-low-memory] .territory-map *,
+html[data-low-memory] .territory-map *::before,
+html[data-low-memory] .territory-map *::after {
+  animation: none !important;
+}
+
 html[data-app-hidden] *,
 html[data-app-hidden] *::before,
 html[data-app-hidden] *::after {

@@ -20,10 +20,12 @@ import {
   IconCheck,
   IconChevronDown,
   IconClose,
+  IconTicket,
   IconCrosshairs,
   IconNavArrow,
   IconEnvelope,
   IconFlag,
+  IconShade,
   IconChevronLeft,
   IconFlagCheckered,
   IconFlagScope,
@@ -216,7 +218,7 @@ import {
   markRunClosed,
 } from '../utils/run'
 import { playSfx } from '../utils/gameSound'
-import { resumeAudio, routeElement, suspendAudio } from '../utils/audioGraph'
+import { resumeAudio, routeElement } from '../utils/audioGraph'
 import { useAudioVolumes } from '../hooks/useAudioVolumes'
 import GameSettings from '../components/GameSettings'
 import { installUiSounds } from '../utils/uiSounds'
@@ -240,6 +242,7 @@ import LevelBar from '../components/LevelBar'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import ClubPanel from '../components/ClubPanel'
 import { useClubChat } from '../hooks/useClubChat'
+import { formatUnreadBadge } from '../utils/clubChatUnread'
 import MailPanel from '../components/MailPanel'
 import PvpPanel from '../components/PvpPanel'
 import PortalClouds from '../components/portal/PortalClouds'
@@ -298,7 +301,11 @@ import { useLeaderboardPages } from '../hooks/useLeaderboardPages'
 import { useIndividualLeaderboard } from '../hooks/useIndividualLeaderboard'
 import { rangeLabel } from '../utils/leaderboardPaging'
 import WelcomeBonusModal from '../components/WelcomeBonusModal'
-import { popupBlockedBy } from '../utils/popupQueue'
+import {
+  popupBlockedBy,
+  ambientAllowed,
+  AMBIENT_MAX_WAIT_MS,
+} from '../utils/popupQueue'
 import {
   MAP_ROTATION_ENABLED,
   SHOW_PVP_ENTRY,
@@ -333,12 +340,14 @@ import StreakBadge from '../components/StreakBadge'
 import { streakOf } from '../utils/streak'
 import ClubBadge from '../components/ClubBadge'
 import ClubTrophyIcon from '../components/ClubTrophyIcon'
-import PlayerNameRow from '../components/PlayerNameRow'
-import RunnerLabelPill from '../components/RunnerLabelPill'
+import RunnerLabelBadge from '../components/RunnerLabelBadge'
+import ProfileHeader from '../components/ProfileHeader'
+import ProfileStatsRow from '../components/ProfileStatsRow'
 import { getDisplayName, playerNameOf } from '../utils/playerName'
 import { findPlayerByNickname } from '../api/user'
 import { formatCoins, formatNumber } from '../utils/format'
 import CoinAmount from '../components/CoinAmount'
+import RedeemCodeModal from '../components/RedeemCodeModal'
 import { formatPrice, getHeroUnlockItem } from '../utils/price'
 import Price from '../components/Price'
 import {
@@ -393,7 +402,6 @@ import '../game/ui/gameSkin.css'
 import { GameModal, GameActions } from '../game/ui/GameModal'
 import GameButton from '../components/ui/GameButton'
 import AreaText from '../components/AreaText'
-import TotalKmText from '../components/TotalKmText'
 import ScoreText from '../components/ScoreText'
 import { formatArea } from '../utils/formatArea'
 import { blurActiveField } from '../utils/blurActiveField'
@@ -419,6 +427,7 @@ import IndoorRunScreen from '../components/IndoorRunScreen'
 import TrainingStartSheet from '../components/TrainingStartSheet'
 import StepsPermissionPrompt from '../components/StepsPermissionPrompt'
 import MotionAccessPrompt from '../components/MotionAccessPrompt'
+import RunModeIcon from '../components/RunModeIcon'
 import { ensureMotionAccess } from '../utils/motionAccess'
 import { useIndoorRun } from '../hooks/useIndoorRun'
 import { TRAINING_KIND } from '../utils/trainingKind'
@@ -566,7 +575,7 @@ function writeCachedHeroes(list) {
 
 const SHOP_SECTIONS = [
   { id: 'heroes', label: 'Heroes', Icon: IconHelmet },
-  { id: 'territory', label: 'Territory', Icon: IconFlag },
+  { id: 'territory', label: 'Shade', Icon: IconShade },
   { id: 'trail', label: 'Trail', Icon: IconRunning },
   { id: 'border', label: 'Avatar Borders', Icon: IconUser },
   { id: 'shield', label: 'Shield', Icon: IconShield },
@@ -1005,6 +1014,7 @@ function GamePageInner() {
   const [storeError, setStoreError] = useState(null)
   const [storeActionError, setStoreActionError] = useState(null)
   const [coinShopOpen, setCoinShopOpen] = useState(false)
+  const [redeemOpen, setRedeemOpen] = useState(false)
   const [coinBundles, setCoinBundles] = useState([])
   const [coinBundlesError, setCoinBundlesError] = useState(null)
   // The bundle a Buy tap picked, driving the "Open the Shop" redirect
@@ -1938,7 +1948,11 @@ function GamePageInner() {
     return true
   }
 
-  const clubChat = useClubChat(user?.id, isAuthed && Boolean(profile?.clubName))
+  const clubChat = useClubChat(
+    user?.id,
+    isAuthed && Boolean(profile?.clubName),
+    profile?.clubId ?? profile?.clubName ?? null
+  )
 
   useGameSocket(isAuthed ? user?.id : null, {
     onClubChat: clubChat.handleSocketEvent,
@@ -2420,21 +2434,17 @@ function GamePageInner() {
       weatherHypeShownRef.current = true
       // Its lines talk about territory/claiming: never during a Training run.
       if (trainingLiveRef.current) return
-      setWeatherHype(pickWeatherHype(mapAmbience))
+      // `until`: past this a deferred banner is skipped, not shown late.
+      setWeatherHype({
+        ...pickWeatherHype(mapAmbience),
+        until: Date.now() + AMBIENT_MAX_WAIT_MS,
+      })
     }, 600)
     return () => clearTimeout(show)
     // Only the moment the intro reveal finishes matters, not later sky
     // refreshes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameReady, introPlaying])
-  useEffect(() => {
-    if (!weatherHype) return
-    // Matches .game-weather-toast-progress's own 5s CSS animation exactly -
-    // change one, change the other.
-    const hide = setTimeout(() => setWeatherHype(null), 5000)
-    return () => clearTimeout(hide)
-  }, [weatherHype])
-
   // "Entering [rival]'s territory!" banner - fires the moment the player's
   // dot physically crosses into a claimed parcel that isn't theirs, not just
   // when they tap one on the map. insideParcelId tracks which parcel (if
@@ -2685,6 +2695,8 @@ function GamePageInner() {
   // waiting to submit, no menu/sheet/toast in the way.
   const canNudge =
     gameReady &&
+    !territoryLocked && // territory not rolled out here: no nudge at all
+    !rolloutStatus.showModal &&
     !tourBusyRef.current &&
     !introPlaying &&
     tracker.status !== 'tracking' &&
@@ -3042,12 +3054,8 @@ function GamePageInner() {
     }
 
     let retrying = false
-    let backgrounded = false
 
-    // Only ever resumes while foregrounded, and never when music is 0
-    // (this effect isn't even mounted then - musicMuted is a dependency).
     function tryPlay() {
-      if (document.hidden || backgrounded) return
       resumeAudio()
       audio
         .play()
@@ -3083,65 +3091,30 @@ function GamePageInner() {
     // just works without a fresh gesture once the very first play() this
     // session has already succeeded (same browser-side "unlocked" state
     // a click would grant, it doesn't reset on backgrounding).
-    // Audio only: the run tracker / GPS watch / wake lock have their own
-    // listeners and are untouched. Pausing + suspending the context + clearing
-    // mediaSession removes the iOS lock-screen "Now Playing" player.
-    function goBackground() {
-      backgrounded = true
-      removeRetryListeners()
-      audio.pause()
-      suspendAudio()
-      clearMediaSession()
-    }
-    function goForeground() {
-      backgrounded = false
-      tryPlay() // resumeAudio() + play(); also recovers after a call / Siri
-    }
-    function clearMediaSession() {
-      try {
-        if ('mediaSession' in navigator) {
-          navigator.mediaSession.metadata = null
-          navigator.mediaSession.playbackState = 'none'
-        }
-      } catch {
-        // ignore
-      }
-    }
     function handleVisibility() {
-      if (document.hidden) goBackground()
-      else goForeground()
-    }
-    // iOS pauses the element itself on a phone call / Siri; when that ends the
-    // app is still foregrounded and no visibility event fires, so restart it.
-    function handleAudioPaused() {
-      if (!document.hidden && !backgrounded && audio.paused) {
-        setTimeout(() => {
-          if (!document.hidden && !backgrounded && audio.paused) tryPlay()
-        }, 500)
+      if (document.hidden) {
+        audio.pause()
+      } else {
+        tryPlay()
       }
     }
-    // Keep the lock-screen controls from ever being offered.
-    clearMediaSession()
-    audio.addEventListener('pause', handleAudioPaused)
 
+    // Native shells: the WebView doesn't always fire visibilitychange when
+    // the OS backgrounds the app, and audio can keep playing under the home
+    // screen - so pause/resume on Capacitor's own app state too.
     let appStateHandle
     if (isNative) {
       appStateHandle = CapacitorApp.addListener('appStateChange', (state) => {
-        if (state.isActive) goForeground()
-        else goBackground()
+        if (state.isActive) tryPlay()
+        else audio.pause()
       })
     }
 
     tryPlay()
     document.addEventListener('visibilitychange', handleVisibility)
-    window.addEventListener('pagehide', goBackground)
-    window.addEventListener('pageshow', handleVisibility)
 
     return () => {
       removeRetryListeners()
-      audio.removeEventListener('pause', handleAudioPaused)
-      window.removeEventListener('pagehide', goBackground)
-      window.removeEventListener('pageshow', handleVisibility)
       document.removeEventListener('visibilitychange', handleVisibility)
       appStateHandle?.then((h) => h.remove())
     }
@@ -3232,7 +3205,7 @@ function GamePageInner() {
   }
   // The player's own docked row. Rank comes from the top 100 when I'm in it,
   // else (World only) from the cached top-1000 lookup; not found there ->
-  // "Unranked". City has no lookup: not in its top 100 -> a dash.
+  // a dash. City has no lookup: not in its top 100 -> a dash too.
   const myPlayerRow = indiv.myTopEntry || indiv.lookup.entry
   const myClubRow = profile?.clubName
     ? lb.loadedRows.find((e) => e.clubName === profile.clubName)
@@ -3240,19 +3213,12 @@ function GamePageInner() {
   const leaderboardScopeLabel =
     leaderboardMode === 'individual' ? indiv.rows[0] : lb.loadedRows[0]
   const myRankLoading = indiv.lookup.status === 'loading'
-  const myRankUnranked =
-    individualScope === 'global' &&
-    !myPlayerRow &&
-    !myRankLoading &&
-    !indiv.loading &&
-    !indiv.error
   const leaderboardMe =
     leaderboardMode === 'individual'
       ? user
         ? {
             rank: myPlayerRow?.rank ?? null,
             rankLoading: myRankLoading || (indiv.loading && !myPlayerRow),
-            rankText: myRankUnranked ? 'Unranked' : undefined,
             name: playerNameOf(user),
             player: user,
             avatarSrc: resolveFileUrl(user.profilePictureUrl),
@@ -5328,7 +5294,13 @@ function GamePageInner() {
 
   const allMenuTabs = [
     { id: 'leaderboard', label: 'Leaderboard', Icon: IconTrophy, tone: 'gold' },
-    { id: 'club', label: 'Club', Icon: IconUsers, tone: 'green' },
+    {
+      id: 'club',
+      label: 'Club',
+      Icon: IconUsers,
+      tone: 'green',
+      badge: formatUnreadBadge(clubChat.unread),
+    },
     {
       id: 'race',
       label: 'PvP',
@@ -5365,6 +5337,7 @@ function GamePageInner() {
     menuTab,
     pvpCount: SHOW_PVP_ENTRY ? pvp.actionCount : 0,
     mailCount: mailbox.unreadCount,
+    clubCount: clubChat.unread,
     showPvpInDropdown: SHOW_PVP_IN_DROPDOWN,
   })
   // The drop-down list (phones). PvP is not a row in it while
@@ -5684,6 +5657,45 @@ function GamePageInner() {
       dailyReward.state.open,
   })
   newsCheckRef.current = newsPopup.check
+  // Weather is an ambient (lowest-priority) banner: it shows only while no
+  // broadcast and no other important popup holds the HUD. A broadcast arriving
+  // mid-banner hides it at once; it comes back afterwards for a fresh 5s, or is
+  // dropped if its window (weatherHype.until) has passed.
+  const weatherAllowed =
+    announcementNotices.settled &&
+    ambientAllowed({
+      broadcast:
+        announcementNotices.queue.length > 0 || Boolean(newsPopup.current),
+      important:
+        needsNickname ||
+        Boolean(runResult) ||
+        runRewardsOpen ||
+        Boolean(xpReward) ||
+        Boolean(incomingChallenge) ||
+        Boolean(pvpSession && !pvpSession.dismissed) ||
+        rolloutStatus.showModal ||
+        welcomeBonus.holdsQueue ||
+        dailyReward.state.open ||
+        tour.active,
+    })
+  const weatherVisible = Boolean(weatherHype) && weatherAllowed
+  useEffect(() => {
+    if (!weatherHype) return
+    if (!weatherAllowed) {
+      // Held back by a higher tier: wait for it, but not past the window.
+      const left = weatherHype.until - Date.now()
+      if (left <= 0) {
+        setWeatherHype(null)
+        return
+      }
+      const expire = setTimeout(() => setWeatherHype(null), left)
+      return () => clearTimeout(expire)
+    }
+    // Matches .game-weather-toast-progress's own 5s CSS animation exactly -
+    // change one, change the other.
+    const hide = setTimeout(() => setWeatherHype(null), 5000)
+    return () => clearTimeout(hide)
+  }, [weatherHype, weatherAllowed])
   // Opening the Mailbox News tab marks everything in it as seen.
   const markNewsSeen = newsPopup.markSeen
   useEffect(() => {
@@ -6018,6 +6030,7 @@ function GamePageInner() {
         <ZoneOutsideSheet
           alreadyRequested={rolloutStatus.state.phase === 'alreadyRequested'}
           justRequested={rolloutStatus.state.justRequested}
+          cityLive={rolloutStatus.state.phase === 'rolledOut'}
           requestCount={rolloutStatus.state.requestCount}
           submitting={rolloutStatus.state.submitting}
           submitError={rolloutStatus.state.submitError}
@@ -6142,7 +6155,7 @@ function GamePageInner() {
           emoji badge, temp pill, close button, auto-dismiss progress bar -
           can't change anything about how those two look or behave. */}
       <AnimatePresence>
-        {weatherHype && (
+        {weatherVisible && (
           <motion.div
             key="weather-hype"
             className={`game-weather-toast key-${weatherHype.key}`}
@@ -6431,7 +6444,7 @@ function GamePageInner() {
       </AnimatePresence>
 
       <AnimatePresence>
-        {idleNudgeOpen && (
+        {idleNudgeOpen && !territoryLocked && (
           <IdleNudge
             key="idle-nudge"
             onRun={runFromIdleNudge}
@@ -8025,7 +8038,38 @@ function GamePageInner() {
                     </div>
                     {meSection === 'profile' && (
                       <>
-                        <div className="game-menu-hero">
+                        <div className="pblock">
+                          <ProfileHeader
+                            avatar={
+                              <ProfileAvatar
+                                mine
+                                src={resolveFileUrl(user?.profilePictureUrl)}
+                                name={playerNameOf(user)}
+                                badge={<RunnerLabelBadge player={user} />}
+                                loading={!user}
+                              />
+                            }
+                            name={playerNameOf(user)}
+                            aside={
+                              playerNameOf(user) ? (
+                                <StreakBadge
+                                  count={
+                                    profile?.streakCount ?? user?.streakCount
+                                  }
+                                />
+                              ) : null
+                            }
+                            clubName={profile?.clubName}
+                            loadingName
+                            loadingClub={!profile}
+                          />
+                          <ProfileStatsRow
+                            loading={!profile}
+                            areaSqMeters={profile?.totalAreaSqMeters}
+                            totalKm={profile?.totalKm}
+                          />
+                        </div>
+                        <div className="game-menu-hero is-aura">
                           {showHeroTurntable ? (
                             // Plays the equipped emote in place of the idle
                             // turntable when one's equipped and its art actually
@@ -8077,8 +8121,8 @@ function GamePageInner() {
                             />
                           )}
                         </div>
-                        {/* XP bar, then the profile picture, then name and stats -
-                    same order as another player's profile. */}
+                        {/* Header, stats, hero, then the XP bar - same order as another
+                    player's profile. */}
                         <div className="game-level-hud">
                           <LevelBar
                             level={hudProgress.level}
@@ -8086,25 +8130,6 @@ function GamePageInner() {
                             showXp
                           />
                         </div>
-                        <ProfileAvatar
-                          mine
-                          src={resolveFileUrl(user?.profilePictureUrl)}
-                          name={playerNameOf(user)}
-                          level={profile?.level}
-                          loading={userLoading || !profile}
-                        />
-                        {playerNameOf(user) && (
-                          <PlayerNameRow name={playerNameOf(user)}>
-                            <RunnerLabelPill
-                              player={user}
-                              isSelf
-                              loaded={!!user}
-                            />
-                            <StreakBadge
-                              count={profile?.streakCount ?? user?.streakCount}
-                            />
-                          </PlayerNameRow>
-                        )}
                         {user && !user.nickname?.trim() && (
                           <NicknameCard onSaved={replaceUser} />
                         )}
@@ -8113,19 +8138,6 @@ function GamePageInner() {
                             “{equippedPhrase.storeItem.name}”
                           </p>
                         )}
-                        <div className="game-menu-summary">
-                          <span className="game-menu-summary-value game-menu-km">
-                            <IconFlag width="0.8em" height="0.8em" />
-                            <AreaText value={profile?.totalAreaSqMeters} />
-                          </span>
-                          <TotalKmText value={profile?.totalKm} />
-                          {profile?.clubName && (
-                            <span className="game-menu-summary-label game-menu-summary-club">
-                              <ClubBadge name={profile.clubName} size={24} />
-                              {profile.clubName}
-                            </span>
-                          )}
-                        </div>
                         <MyMedalShelf />
                       </>
                     )}
@@ -8336,6 +8348,10 @@ function GamePageInner() {
                                         onClick={() => handleViewRun(r.id)}
                                         disabled={loadingRunId === r.id}
                                       >
+                                        <RunModeIcon
+                                          mode={r.mode}
+                                          style={{ marginRight: 0 }}
+                                        />
                                         <span className="game-me-history-area">
                                           {formatDistance(r.distance)} ·{' '}
                                           {formatDuration(r.duration)}
@@ -9002,6 +9018,16 @@ function GamePageInner() {
                 <IconClose />
               </button>
               <p className="game-menu-avatars-title">Buy Fahhcoin</p>
+              <GameButton
+                variant="gold"
+                size="md"
+                fullWidth
+                icon={<IconTicket />}
+                data-testid="redeem-open"
+                onClick={() => setRedeemOpen(true)}
+              >
+                Redeem code
+              </GameButton>
               {coinBundlesError ? (
                 <p className="game-menu-empty">{coinBundlesError}</p>
               ) : coinBundles.length === 0 ? (
@@ -9034,6 +9060,8 @@ function GamePageInner() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <RedeemCodeModal open={redeemOpen} onClose={() => setRedeemOpen(false)} />
 
       <AnimatePresence>
         {buyRedirectBundle && (

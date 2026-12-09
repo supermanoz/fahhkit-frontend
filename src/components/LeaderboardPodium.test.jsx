@@ -139,3 +139,21 @@ describe('LeaderboardPodium paging + pinned You row', () => {
     expect(screen.queryByTestId('lb-pager')).toBeNull()
   })
 })
+
+describe('streak after the name', () => {
+  it('shows streakCount or streak when >= 1, hides it for 0/missing', () => {
+    render(
+      <LeaderboardPodium
+        entries={[
+          entry(1, { player: { streakCount: 12 } }),
+          entry(2, { player: { streak: 3 } }),
+          entry(3, { player: { streakCount: 0 } }),
+          entry(4),
+          entry(5, { player: { streakCount: 7 } }),
+        ]}
+      />
+    )
+    const nums = screen.getAllByTestId('streak-badge').map((b) => b.textContent)
+    expect(nums.sort()).toEqual(['12', '3', '7'])
+  })
+})

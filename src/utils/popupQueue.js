@@ -19,3 +19,29 @@ export function popupBlockedBy(kind, holding = {}) {
 export function popupToShow(holding = {}) {
   return POPUP_ORDER.find((k) => Boolean(holding[k])) ?? null
 }
+
+// HUD priority tiers, highest first. Admin broadcasts always go first, then
+// every other important popup (rewards, war, results, walkthrough...), then
+// ambient banners (weather). An ambient banner never shows while anything in
+// a higher tier holds the screen, and never delays one.
+export const HUD_PRIORITY = Object.freeze({
+  BROADCAST: 1,
+  IMPORTANT: 2,
+  AMBIENT: 3,
+})
+
+// How long a deferred ambient banner stays worth showing. After this it is
+// skipped rather than popping up late and stale.
+export const AMBIENT_MAX_WAIT_MS = 20000
+
+// Lowest-numbered (most important) tier currently holding the HUD, or null.
+export function activeHudTier({ broadcast, important } = {}) {
+  if (broadcast) return HUD_PRIORITY.BROADCAST
+  if (important) return HUD_PRIORITY.IMPORTANT
+  return null
+}
+
+// Ambient banners only show when no higher tier holds the HUD.
+export function ambientAllowed(holding = {}) {
+  return activeHudTier(holding) === null
+}

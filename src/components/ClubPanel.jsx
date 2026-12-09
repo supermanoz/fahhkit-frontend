@@ -1,11 +1,9 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import StreakBadge from './StreakBadge'
 import Badge from '../game/ui/Badge'
-import CoinAmount from './CoinAmount'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import { canKickMember } from '../utils/clubPermissions'
 import CoinIcon from './CoinIcon'
-import { formatCoins } from '../utils/format'
 import { afterCoinChange } from '../state/coins'
 import { useEffect, useState } from 'react'
 import {
@@ -59,6 +57,7 @@ import { AvatarWithBorder } from '../avatarBorders'
 import { GameActions, GameModal } from '../game/ui/GameModal'
 import ClubWarPanel from './ClubWarPanel'
 import ClubChat from './ClubChat'
+import { formatUnreadBadge } from '../utils/clubChatUnread'
 import MedalSprite from '../medals/MedalSprite'
 import { ClubError } from './ClubStates'
 import ClubBadge from './ClubBadge'
@@ -702,16 +701,17 @@ export default function ClubPanel({
                 onClick={() => setClubSection(tab.id)}
               >
                 <tab.Icon />
-                {tab.id === 'chat' &&
-                  chat.unread > 0 &&
-                  clubSection !== 'chat' && (
-                    <span
-                      className="cchat-dot"
-                      role="img"
-                      aria-label="Unread messages"
-                      data-testid="club-chat-unread"
-                    />
-                  )}
+                {tab.id === 'chat' && chat.unread > 0 && (
+                  <span
+                    key={chat.unread}
+                    className="g-tab-badge cchat-tab-badge"
+                    role="img"
+                    aria-label={`${chat.unread} unread messages`}
+                    data-testid="club-chat-unread"
+                  >
+                    <Badge kind="count">{formatUnreadBadge(chat.unread)}</Badge>
+                  </span>
+                )}
                 {tab.badge != null && (
                   <span className="g-tab-badge">
                     <Badge kind="count">{tab.badge}</Badge>
@@ -1022,18 +1022,6 @@ export default function ClubPanel({
               )}
 
               <div className="club-treasury">
-                <div className="club-treasury-balance">
-                  <span className="club-coin">
-                    <CoinIcon size={28} />
-                  </span>
-                  <span>
-                    <CoinAmount
-                      className="club-treasury-value"
-                      text={treasury ? formatCoins(treasury.balance) : '—'}
-                    />
-                    <span className="game-row-meta">Club treasury</span>
-                  </span>
-                </div>
                 <form className="club-donate" onSubmit={handleDonate}>
                   <input
                     autoComplete="off"

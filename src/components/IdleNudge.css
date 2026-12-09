@@ -144,7 +144,7 @@
   background: none;
   color: var(--game-text);
   font-size: 13px;
-  text-decoration: underline;
+  text-decoration: none;
 }
 
 @media (max-width: 400px) {

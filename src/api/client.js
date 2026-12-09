@@ -540,13 +540,14 @@ async function parseResponse(response, conditional = false) {
 // Every API call goes through here.
 async function request(
   path,
-  { method, headers = {}, body, unreachable, conditional = false }
+  { method, headers = {}, body, unreachable, conditional = false, cache }
 ) {
   const sent = getToken()
   const send = (token) =>
     fetchWithFallback(path, {
       method,
       headers: { ...headers, ...authHeaders(token) },
+      ...(cache ? { cache } : {}),
       ...(body === undefined ? {} : { body }),
     }).catch(() => {
       throw new ApiError(unreachable, 0)
@@ -637,9 +638,10 @@ export function getJson(path, { fresh = false } = {}) {
 // throws for it) or { notModified: false, etag, data }. The ETag header must
 // be exposed by the server's CORS config (Access-Control-Expose-Headers: ETag)
 // for a web build to read it; without it etag is null and every call is a 200.
-export function getJsonConditional(path, etag) {
+export function getJsonConditional(path, etag, { noCache = false } = {}) {
   return request(path, {
     method: 'GET',
+    ...(noCache ? { cache: 'no-cache' } : {}),
     headers: etag ? { 'If-None-Match': etag } : {},
     unreachable: UNREACHABLE,
     conditional: true,
