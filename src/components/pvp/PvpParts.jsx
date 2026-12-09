@@ -9,6 +9,7 @@ import { resolveFileUrl } from '../../api/client'
 import { getAvatarByName } from '../../constants/avatars'
 import { hasHero } from '../../utils/heroManifest'
 import { STEPS } from '../../utils/pvpCopy'
+import arenaArt from '../../assets/images/pvp-vs-arena.png'
 
 // Small presentational pieces of the PvP arena (PvpPanel.jsx). No logic here.
 
@@ -256,6 +257,44 @@ export function VsStage({ you, rival, youLabel = 'You', rivalLabel, compact }) {
         {rival}
         <span className="pvp-vs-name pvp-display">{rivalLabel}</span>
       </div>
+    </div>
+  )
+}
+
+// Hub banner: the VS arena artwork (two podiums + the VS hexagon, all in the
+// image) straight on the page background. Each hero stands with its feet on a
+// podium; the rival slot shows a dim bobbing "?" until a rival is matched.
+// Layout numbers live in PvpPanel.css (.pvp-arena-*).
+export function VsArena({
+  you,
+  rival,
+  rivalUnknown,
+  youLabel = 'You',
+  rivalLabel,
+}) {
+  return (
+    <div
+      className="pvp-arena-stage"
+      style={{ backgroundImage: `url(${arenaArt})` }}
+    >
+      <div className="pvp-arena-slot is-you">{you}</div>
+      <div className="pvp-arena-slot is-rival">
+        {rivalUnknown ? (
+          <span
+            className="pvp-arena-unknown"
+            role="img"
+            aria-label="Rival not found yet"
+          >
+            <span className="pvp-display" aria-hidden="true">
+              ?
+            </span>
+          </span>
+        ) : (
+          rival
+        )}
+      </div>
+      <span className="pvp-arena-name is-you pvp-display">{youLabel}</span>
+      <span className="pvp-arena-name is-rival pvp-display">{rivalLabel}</span>
     </div>
   )
 }

@@ -28,6 +28,7 @@
   font-family: var(--font-body);
 }
 .pvp-arena.has-cta {
+  min-height: calc(100vh - var(--safe-top) - 96px);
   min-height: calc(100dvh - var(--safe-top) - 96px);
 }
 
@@ -404,28 +405,134 @@
   height: 100%;
 }
 
-/* ---------- hub: the dark blue/indigo VS banner (the one dark accent) ---------- */
+/* ---------- hub: VS arena artwork, straight on the page background ---------- */
 .pvp-banner {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 12px 14px;
-  border-radius: 20px;
-  border: 3px solid #0a0e28;
-  background: radial-gradient(
-    100% 120% at 50% -10%,
-    #3949c9 0%,
-    #1b2478 50%,
-    #0d1242 100%
-  );
-  box-shadow: 0 4px 0 #0a0e28;
   text-align: center;
 }
-.pvp-banner .pvp-vs-name {
+/* The PNG is 1536x1024 with transparent padding: show source rows 120..780
+   (660 tall). background-position y% = 120 / (1024 - 660) = 32.967%. Feet
+   anchors / name rows are fractions of THIS container. Hero height is 55% of
+   the container; HeroStage sizes the sprite at 80% of its box, so the slot is
+   55 / 0.8 = 68.75% tall, with the figure's feet on the slot's bottom edge. */
+.pvp-arena-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1536 / 660;
+  background-repeat: no-repeat;
+  background-size: 100% auto;
+  background-position: 0 32.967%;
+  overflow: visible;
+}
+.pvp-arena-slot {
+  position: absolute;
+  width: 40%;
+  height: 68.75%;
+  transform: translate(-50%, -100%);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+}
+.pvp-arena-slot.is-you {
+  left: 27.7%;
+  top: 69.4%;
+}
+.pvp-arena-slot.is-rival {
+  left: 72.3%;
+  top: 69.6%;
+}
+/* soft shadow ellipse under the feet */
+.pvp-arena-slot::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -3%;
+  width: 46%;
+  height: 7%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgba(0, 0, 0, 0.5),
+    rgba(0, 0, 0, 0)
+  );
+  z-index: 0;
+}
+.pvp-arena-slot > * {
+  position: relative;
+  z-index: 1;
+}
+/* the hero fills the slot; no stage frame / glow in the arena, feet at the
+   very bottom of the figure box */
+.pvp-arena-slot .pvp-hero-fig {
+  width: 100%;
+  height: 100%;
+}
+.pvp-arena-slot .hero-stage-bg,
+.pvp-arena-slot .hero-stage-glow {
+  display: none;
+}
+.pvp-arena-slot .hero-stage-figure {
+  bottom: 0;
+}
+/* dim "?" badge standing on the right podium */
+.pvp-arena-unknown {
+  display: grid;
+  place-items: center;
+  width: 36%;
+  aspect-ratio: 1;
+  margin-bottom: 4%;
+  border-radius: 50%;
+  border: 2px dashed rgba(220, 210, 255, 0.55);
+  background: rgba(20, 8, 50, 0.45);
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 9vw;
+  line-height: 1;
+  animation: pvp-arena-bob 2.8s ease-in-out infinite;
+}
+@media (min-width: 480px) {
+  .pvp-arena-unknown {
+    font-size: 40px;
+  }
+}
+@keyframes pvp-arena-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pvp-arena-unknown {
+    animation: none;
+  }
+}
+.pvp-arena-name {
+  position: absolute;
+  top: 84%;
+  max-width: 36%;
+  transform: translate(-50%, -50%);
+  font-size: 15px;
   color: #fff;
+  -webkit-text-stroke: 3px #0a0e28;
+  paint-order: stroke fill;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pvp-arena-name.is-you {
+  left: 27.7%;
+}
+.pvp-arena-name.is-rival {
+  left: 72.3%;
 }
 .pvp-banner .pvp-sentence {
-  color: #d4dcff;
+  color: var(--p-body);
 }
 .pvp-stats {
   display: grid;
@@ -743,6 +850,7 @@
   gap: 12px;
   min-height: 92px;
   padding: 12px 12px 12px 14px;
+  background: #fff; /* iOS 15: no color-mix */
   background: linear-gradient(
     100deg,
     color-mix(in srgb, var(--tier) 16%, #fff),

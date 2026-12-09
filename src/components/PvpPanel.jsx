@@ -50,6 +50,7 @@ import {
   StatusChip,
   StepRail,
   VsStage,
+  VsArena,
   YouFigure,
 } from './pvp/PvpParts'
 import './PvpPanel.css'
@@ -1153,8 +1154,9 @@ export default function PvpPanel({
     body = (
       <>
         <section className="pvp-banner" aria-label="You against a rival">
-          <VsStage
+          <VsArena
             you={youFigure(72)}
+            rivalUnknown={!nextRival}
             rival={
               <RivalHero
                 hero={heroFor(nextRival?.opponentId, nextRival?.opponentHero)}
@@ -1166,7 +1168,6 @@ export default function PvpPanel({
                 playerId={nextRival?.opponentId}
                 name={nextRival?.opponentName}
                 size={72}
-                unknown={!nextRival}
               />
             }
             youLabel={me}
