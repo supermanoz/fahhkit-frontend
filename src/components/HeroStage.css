@@ -1,16 +1,12 @@
-/* HeroStage.jsx - hero-coloured platform background behind a hero sprite/
-   emote. Fixed aspect ratio (matches stage.webp's own 1000x778), so every
-   call site gets the same proportions regardless of its own width - set
-   width (or max-width) on .hero-stage from the call site, height follows.
-   No background of its own (see git history for the version that had one) -
-   stage.webp's own transparent corners are meant to show whatever panel
-   colour already sits behind HeroStage in a given screen, not a white box
-   of its own; every call site that used to have a separate white wrapper
-   had that stripped too (see each one's own CSS for the specific rule). */
+/* HeroStage.jsx - the hero-coloured stage behind a hero sprite/emote. This is
+   the frame: a rounded box of a fixed aspect ratio (call sites set width, or
+   width + height, and the shape follows), overflow of the ART hidden. The
+   stage image itself is positioned in px by HeroStage.jsx from
+   utils/stageAnchors.js. */
 .hero-stage {
   position: relative;
   width: 100%;
-  aspect-ratio: 1000 / 778;
+  aspect-ratio: 1000 / 778; /* box shape only - the art inside is 1199x1312 */
   border-radius: 16px;
   /* visible, not hidden - a hero sized off this box's own measured height
      (see HeroStage.jsx) can still, briefly or on an unusual viewport, end
@@ -22,66 +18,48 @@
   isolation: isolate;
 }
 
-.hero-stage-bg {
+/* The stage art is scaled up (see HeroStage.jsx) so the hero keeps its size;
+   the extra clouds simply crop at the box edge. Only this layer clips - the
+   hero itself is a sibling, so a tall emote pose is never cut off. */
+.hero-stage-clip {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.hero-stage-bg {
+  position: absolute;
+  max-width: none;
   display: block;
 }
 
-/* Subtle idle pulse on the stage's own glow, opacity-only (no filter/blur,
-   nothing animated that would cost more than a cheap opacity tween) - the
-   hero sprite itself is the only thing that "moves" on this stage. */
-.hero-stage-glow {
+/* Soft ellipse under the feet, tinted with the stage colour. Position and
+   size are inline (feet point, 0.45 x platform width). */
+.hero-stage-shadow {
   position: absolute;
-  left: 50%;
-  top: 34%;
-  width: 72%;
-  height: 48%;
   transform: translate(-50%, -50%);
   border-radius: 50%;
   background: radial-gradient(
-    circle,
-    rgba(255, 255, 255, 0.4) 0%,
-    rgba(255, 255, 255, 0) 70%
+    ellipse at center,
+    color-mix(in srgb, var(--stage-shadow, #000) 65%, transparent) 0%,
+    color-mix(in srgb, var(--stage-shadow, #000) 30%, transparent) 50%,
+    transparent 72%
   );
-  opacity: 0.5;
-  animation: hero-stage-glow-pulse 3.4s ease-in-out infinite;
-  pointer-events: none;
-  will-change: opacity;
 }
 
-@keyframes hero-stage-glow-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 0.7;
-  }
+/* The stage draws the feet shadow; the sprite's own black one would double up. */
+.hero-stage .animated-sprite::before {
+  display: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hero-stage-glow {
-    animation: none;
-    opacity: 0.55;
-  }
-}
-
-/* Bottom-anchored and horizontally centred, not flex-filled - the hero now
-   brings its own correct height (HeroStage.jsx sizes it off the stage's
-   own measured box, see there), so this just needs to plant its bottom
-   edge near the platform's surface. 12% up from the stage's own bottom
-   edge (not flush - every hero's idle frame already has a few percent of
-   empty margin below the feet) - checked by compositing a hero frame onto
-   stage.webp and eyeballing it against the Nova reference the brief was
-   built from. */
+/* Horizontally centred; `bottom` is set inline so the hero's bottom-centre
+   lands on the stage's feet point (0.88 down the frame). */
 .hero-stage-figure {
   position: absolute;
   left: 50%;
-  bottom: 12%;
+  bottom: 12%; /* fallback until measured */
   transform: translateX(-50%);
   display: flex;
   justify-content: center;

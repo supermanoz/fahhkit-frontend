@@ -77,7 +77,7 @@ test.describe('Profile popup - cross-user correctness', () => {
     )
     await expect(page.locator('.hero-stage-bg')).toHaveAttribute(
       'src',
-      /heroes\/nova\//,
+      /stage-default/,
       {
         timeout: 10_000,
       }
@@ -103,14 +103,14 @@ test.describe('Profile popup - cross-user correctness', () => {
     )
     await expect(page.locator('.hero-stage-bg')).toHaveAttribute(
       'src',
-      /heroes\/blaze\//,
+      /stage-blaze/,
       {
         timeout: 10_000,
       }
     )
     await expect(page.locator('.hero-stage-bg')).not.toHaveAttribute(
       'src',
-      /heroes\/nova\//
+      /stage-default/
     )
     await expect(
       page.locator('.game-menu-hero .emote-glyph-sprite')
@@ -208,7 +208,7 @@ test.describe('Profile popup - cross-user correctness', () => {
     )
     await expect(page.locator('.hero-stage-bg')).toHaveAttribute(
       'src',
-      /heroes\/nova\//,
+      /stage-default/,
       { timeout: 10_000 }
     )
     await expect(

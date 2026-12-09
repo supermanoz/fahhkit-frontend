@@ -138,11 +138,11 @@
 
 /* Locked hero (any reason): the same shade as the Shop card (heroLocked.css) on
    the stage background AND the static sprite, eased off on unlock. */
-.hero-modal-stage .hero-stage-bg,
+.hero-modal-stage .hero-stage-clip,
 .hero-modal-stage .hero-emote-slide-figure {
   transition: filter 0.6s ease;
 }
-.hero-modal-stage.is-hero-locked .hero-stage-bg,
+.hero-modal-stage.is-hero-locked .hero-stage-clip,
 .hero-modal-stage.is-hero-locked .hero-emote-slide-figure {
   filter: var(--hero-locked-filter);
   transform: var(--hero-locked-layer);
