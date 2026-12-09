@@ -1,3 +1,4 @@
+import './utils/polyfills.js'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
@@ -10,6 +11,7 @@ import { removeLegacyReminders } from './utils/legacyReminderCleanup.js'
 import { hydrateAuthStorage } from './utils/authStorage.js'
 import { start as startConnectivity } from './utils/connectivity.js'
 import { recoverActiveRun } from './utils/run.js'
+import { getToken } from './api/client.js'
 import { startSessionKeeper } from './utils/sessionKeeper.js'
 import './utils/appActivity.js'
 import { installBorderStyles } from './avatarBorders/animation.js'
@@ -17,6 +19,7 @@ import { installPageZoomGuard } from './utils/pageZoomGuard.js'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { installGlobalErrorHandlers } from './utils/globalErrors.js'
 import { logEvent, mergeNativeLog } from './utils/crashLog.js'
+import { resetStaleStorage } from './utils/storageVersion.js'
 import {
   installMemoryPressure,
   markMemoryPressure,
@@ -27,6 +30,7 @@ import {
 } from './utils/mapBreadcrumb.js'
 
 installGlobalErrorHandlers()
+resetStaleStorage()
 installMemoryPressure()
 logEvent('boot', 'app start')
 reportPreviousMapBreadcrumb()
@@ -41,7 +45,13 @@ removeLegacyReminders()
 hydrateAuthStorage()
   // Lines native code wrote while JS was dead. A killed WebView means the
   // device is short on memory: come back up with the heavy layers off.
-  .then(() => mergeNativeLog())
+  .then((source) => {
+    logEvent(
+      'boot',
+      `token present: ${getToken() ? 'yes' : 'no'} (session from ${source})`
+    )
+    return mergeNativeLog()
+  })
   .then((native) => {
     if (
       native.some((l) =>

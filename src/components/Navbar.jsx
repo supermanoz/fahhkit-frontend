@@ -132,7 +132,7 @@ export default function Navbar() {
   }
 
   function handleSignOut() {
-    clearSession()
+    clearSession('manual logout (website menu)')
     googleSignOut()
     close()
     navigate('/')

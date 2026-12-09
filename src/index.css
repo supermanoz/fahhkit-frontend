@@ -25,8 +25,18 @@
   /* Height-adaptive spacing (Shop + hero detail). Both are exactly the old
      fixed values up to a 700px-tall viewport, then grow ~5-6% of the extra
      height, so 360x640 / 375x667 are unchanged and tall phones fill out. */
-  --space-fluid: clamp(8px, calc(8px + (100dvh - 700px) * 0.05), 20px);
-  --space-fluid-lg: clamp(16px, calc(16px + (100dvh - 700px) * 0.06), 32px);
+  /* --dvh: 1dvh where supported (Safari 15.4+), else 1vh (iOS 15.0-15.3). */
+  --dvh: 1vh;
+  --space-fluid: clamp(
+    8px,
+    calc(8px + (100 * var(--dvh) - 700px) * 0.05),
+    20px
+  );
+  --space-fluid-lg: clamp(
+    16px,
+    calc(16px + (100 * var(--dvh) - 700px) * 0.06),
+    32px
+  );
   /* Bottom safe area: the iOS home indicator (env()). Android's navigation
      bar is not overlaid by this app (SafeAreaPlugin.java reports only the
      top), so it is 0 there, and 0 on the web. --native-safe-bottom is just a
@@ -529,6 +539,7 @@ button {
 
 @supports (height: 100dvh) {
   :root {
+    --dvh: 1dvh;
     --modal-max-h: calc(
       100dvh - max(20px, var(--overlay-top)) - max(20px, var(--overlay-bottom))
     );

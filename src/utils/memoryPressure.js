@@ -1,5 +1,5 @@
 // One switch for "this device is short on memory": heavy, decorative layers
-// (drifting clouds, mist, the hidden globe, hero sprite animation, the CSS
+// (the hidden globe, hero sprite animation, the CSS
 // ambience filter) check it and degrade or turn off.
 //
 // It turns ON when

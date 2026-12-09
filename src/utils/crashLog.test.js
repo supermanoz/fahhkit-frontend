@@ -11,11 +11,11 @@ import {
 describe('crashLog', () => {
   beforeEach(() => localStorage.clear())
 
-  it('keeps only the last 50 lines and persists them', () => {
-    for (let i = 0; i < 80; i++) logEvent('t', `line ${i}`)
+  it('keeps only the last 100 lines and persists them', () => {
+    for (let i = 0; i < 150; i++) logEvent('t', `line ${i}`)
     const lines = readCrashLog()
     expect(lines).toHaveLength(CRASH_LOG_MAX)
-    expect(lines.at(-1)).toContain('line 79')
+    expect(lines.at(-1)).toContain('line 149')
     expect(JSON.parse(localStorage.getItem(CRASH_LOG_KEY))).toHaveLength(
       CRASH_LOG_MAX
     )

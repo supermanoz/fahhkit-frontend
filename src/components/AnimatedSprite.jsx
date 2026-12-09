@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SPRITE_FRAME_MS } from '../utils/spriteTiming'
 import { acquireSheet } from '../utils/spriteSheetCache'
 import { useLowMemory } from '../utils/memoryPressure'
+import { isAppActive, onAppActivityChange } from '../utils/appActivity'
 import './AnimatedSprite.css'
 
 // The one shared player for every hero sprite-sheet animation in the app -
@@ -38,6 +39,9 @@ import './AnimatedSprite.css'
 // pause/resume, not a skip. prefers-reduced-motion skips the animation
 // loop entirely and leaves the static frame-0 layer showing, matching
 // every other motion-respecting surface in this app.
+// A tick later than this after the previous one means the WebView was frozen.
+const MAX_FRAME_GAP_MS = 250
+
 export default function AnimatedSprite({
   frameCount,
   frameWidth,
@@ -143,6 +147,12 @@ export default function AnimatedSprite({
     let hiddenSince = null
     let pausedAt = null
     let lastDrawnIndex = -1
+    // rAF timestamp of the previous tick: a gap far longer than a frame means
+    // the WebView froze us (background, lock) without telling us.
+    let lastTickAt = null
+    // Set once the sheets are decoded: (re)starts exactly one rAF loop.
+    let startLoop = null
+    let loadedBitmaps = null
     // One handle per sheet; release() is idempotent, so the cleanup below
     // and the early-exit paths can never double-release (which used to close
     // a bitmap another sprite was still drawing from).
@@ -150,25 +160,42 @@ export default function AnimatedSprite({
     const releaseAll = () => handles.splice(0).forEach((h) => h.release())
     const canvasEl = canvasRef.current
 
-    function onVisibility() {
-      if (document.hidden) {
-        hiddenSince = performance.now()
-      } else {
-        if (hiddenSince != null && startTime != null) {
-          startTime += performance.now() - hiddenSince
-          hiddenSince = null
-        }
-        // The backing store may have been discarded while hidden: repaint
-        // the current frame on the next tick even if the index is unchanged.
-        lastDrawnIndex = -1
+    // Fed by utils/appActivity.js, which merges visibilitychange AND the
+    // Capacitor appStateChange (a WKWebView/Android WebView does not always
+    // fire the former). Hidden: stop the loop for real (no idle rAF chain).
+    // Visible: exclude the hidden time from the clock, drop a frame cache the
+    // OS may have wiped, and start ONE fresh loop.
+    function onActivity(active) {
+      if (cancelled) return
+      if (!active) {
+        if (hiddenSince == null) hiddenSince = performance.now()
+        if (rafId) cancelAnimationFrame(rafId)
+        rafId = null
+        return
       }
+      if (hiddenSince != null && startTime != null) {
+        startTime += performance.now() - hiddenSince
+      }
+      hiddenSince = null
+      lastTickAt = null
+      // The backing store may have been discarded while hidden: repaint
+      // the current frame on the next tick even if the index is unchanged.
+      lastDrawnIndex = -1
+      // iOS can reclaim decoded bitmaps in the background: a closed/emptied
+      // one has width 0. Rebuild the player (re-fetch + re-decode) instead
+      // of drawing nothing forever.
+      if (loadedBitmaps?.some((b) => !b || !b.width || !b.height)) {
+        fail(new Error('sheet bitmap lost while backgrounded'))
+        return
+      }
+      if (startLoop && !pausedRef.current) startLoop()
     }
     // Canvas 2D context loss/restore (GPU reset, WebView memory pressure):
     // the restored canvas is blank, so force a repaint.
     function onContextRestored() {
       lastDrawnIndex = -1
     }
-    document.addEventListener('visibilitychange', onVisibility)
+    const offActivity = onAppActivityChange(onActivity)
     canvasEl?.addEventListener('contextrestored', onContextRestored)
 
     function fail(err) {
@@ -203,6 +230,7 @@ export default function AnimatedSprite({
       }
       // Unmounted while decoding: the effect cleanup already released.
       if (cancelled) return
+      loadedBitmaps = bitmaps
 
       const canvas = canvasRef.current
       const ctx = canvas?.getContext('2d')
@@ -244,37 +272,53 @@ export default function AnimatedSprite({
       const readyAt = performance.now()
       function tick(now) {
         if (cancelled) return
+        if (document.hidden || !isAppActive()) {
+          // Hidden: no loop at all. onActivity(true) starts a fresh one.
+          if (hiddenSince == null) hiddenSince = performance.now()
+          rafId = null
+          return
+        }
         if (startTime == null) startTime = now
-        if (!document.hidden) {
-          // Clamped: a huge or negative elapsed (clock reset, long
-          // throttle) must still land on a real frame.
-          const elapsed = Math.max(0, now - startTime)
-          const frameIndex = frameAtRef.current
-            ? Math.min(
-                Math.max(0, Math.floor(frameAtRef.current(elapsed, now))),
-                frameCount - 1
-              )
-            : Math.floor(elapsed / SPRITE_FRAME_MS) % frameCount
-          if (frameIndex !== lastDrawnIndex) {
-            try {
-              draw(frameIndex)
-              lastDrawnIndex = frameIndex
-              // A sheet that has played fine for 30s is healthy again:
-              // forgive earlier reloads so a long session never runs out.
-              if (reloadsRef.current && now - readyAt > 30000) {
-                reloadsRef.current = 0
-              }
-            } catch (err) {
-              // drawImage threw (detached bitmap...). Never let that kill
-              // the loop after clearRect() blanked the canvas.
-              fail(err)
-              return
+        // Never use a huge delta: if the WebView froze us without an event,
+        // treat the gap as one frame instead of fast-forwarding the clock.
+        if (lastTickAt != null && now - lastTickAt > MAX_FRAME_GAP_MS) {
+          startTime += now - lastTickAt - SPRITE_FRAME_MS
+        }
+        lastTickAt = now
+        // Clamped: a huge, negative or NaN elapsed (clock reset, long
+        // throttle) must still land on a real frame.
+        const elapsed = Math.max(0, now - startTime) || 0
+        let frameIndex = frameAtRef.current
+          ? Math.floor(frameAtRef.current(elapsed, now))
+          : Math.floor(elapsed / SPRITE_FRAME_MS) % frameCount
+        if (!Number.isFinite(frameIndex)) frameIndex = 0
+        frameIndex = Math.min(Math.max(0, frameIndex), frameCount - 1)
+        if (frameIndex !== lastDrawnIndex) {
+          try {
+            draw(frameIndex)
+            lastDrawnIndex = frameIndex
+            // A sheet that has played fine for 30s is healthy again:
+            // forgive earlier reloads so a long session never runs out.
+            if (reloadsRef.current && now - readyAt > 30000) {
+              reloadsRef.current = 0
             }
+          } catch (err) {
+            // drawImage threw (detached bitmap...). Never let that kill
+            // the loop after clearRect() blanked the canvas.
+            fail(err)
+            return
           }
         }
         rafId = requestAnimationFrame(tick)
       }
 
+      startLoop = () => {
+        if (cancelled) return
+        // Always cancel first: repeated background/resume must never leave
+        // two loops drawing.
+        if (rafId) cancelAnimationFrame(rafId)
+        rafId = requestAnimationFrame(tick)
+      }
       controlRef.current = {
         pause() {
           if (rafId) cancelAnimationFrame(rafId)
@@ -287,7 +331,9 @@ export default function AnimatedSprite({
             startTime += performance.now() - pausedAt
           }
           pausedAt = null
-          rafId = requestAnimationFrame(tick)
+          lastTickAt = null
+          if (document.hidden || !isAppActive()) return
+          startLoop()
         },
       }
 
@@ -301,8 +347,10 @@ export default function AnimatedSprite({
       onReadyRef.current?.(true)
       if (pausedRef.current) {
         pausedAt = performance.now()
+      } else if (document.hidden || !isAppActive()) {
+        hiddenSince = performance.now() // resumes via onActivity(true)
       } else {
-        rafId = requestAnimationFrame(tick)
+        startLoop()
       }
     })()
 
@@ -311,7 +359,7 @@ export default function AnimatedSprite({
       controlRef.current = null
       onReadyRef.current?.(false)
       if (rafId) cancelAnimationFrame(rafId)
-      document.removeEventListener('visibilitychange', onVisibility)
+      offActivity()
       canvasEl?.removeEventListener('contextrestored', onContextRestored)
       releaseAll()
     }

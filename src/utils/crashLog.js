@@ -1,4 +1,4 @@
-// A small persistent diagnostic log (last 50 lines) that survives a WebView
+// A small persistent diagnostic log (last 100 lines) that survives a WebView
 // restart, a crash and an app kill. Lines go to localStorage synchronously (so
 // the line written right before a crash is not lost) and are mirrored to
 // Capacitor Preferences on the native app (localStorage can be purged by the
@@ -16,7 +16,7 @@ import { isNative } from './geo'
 
 export const CRASH_LOG_KEY = 'fahhkit_crash_log'
 export const NATIVE_LOG_KEY = 'fahhkit_native_log'
-export const CRASH_LOG_MAX = 50
+export const CRASH_LOG_MAX = 100
 const LINE_MAX = 240
 const MIRROR_DELAY_MS = 1500
 

@@ -81,7 +81,8 @@ export function subscribeTerritoryRules(fn) {
 export async function initTerritoryRules(fetcher) {
   try {
     const cached = JSON.parse(globalThis.localStorage?.getItem(STORAGE_KEY))
-    if (cached) setTerritoryRules(cached)
+    if (cached && typeof cached === 'object' && !Array.isArray(cached))
+      setTerritoryRules(cached)
   } catch {
     /* no cache */
   }

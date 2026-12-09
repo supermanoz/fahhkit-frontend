@@ -64,7 +64,7 @@ describe('session recovery', () => {
   it('403 and the server confirms the session is dead: signed out once, with a logged reason', async () => {
     routes['/v1/anything'] = res(403)
     routes['/v1/user/find/logged-in'] = res(403)
-    await expect(client.getJson('/v1/anything')).rejects.toMatchObject({
+    await expect(client.postJson('/v1/anything', {})).rejects.toMatchObject({
       status: 403,
     })
     expect(client.getToken()).toBeNull()
@@ -79,7 +79,7 @@ describe('session recovery', () => {
     let calls = 0
     routes['/v1/user/find/logged-in'] = () =>
       ++calls === 1 ? res(403) : res(200, { id: 1 })
-    await expect(client.getJson('/v1/anything')).rejects.toMatchObject({
+    await expect(client.postJson('/v1/anything', {})).rejects.toMatchObject({
       status: 403,
     })
     expect(calls).toBe(2)
@@ -89,7 +89,7 @@ describe('session recovery', () => {
   it('a rejected /find/logged-in is only trusted after repeated rejections', async () => {
     routes['/v1/user/find/logged-in'] = res(401)
     await expect(
-      client.getJson('/v1/user/find/logged-in')
+      client.postJson('/v1/user/find/logged-in', {})
     ).rejects.toMatchObject({ status: 401 })
     expect(client.getToken()).toBeNull()
   })
@@ -109,8 +109,40 @@ describe('session recovery', () => {
   it('a token past expiry AND the 7-day refresh grace, with no refresh endpoint, is signed out on its first 401', async () => {
     client.setToken(jwt(-8 * 24 * 60 * 60 * 1000))
     routes['/v1/a'] = res(401)
-    await expect(client.getJson('/v1/a')).rejects.toMatchObject({ status: 401 })
+    await expect(client.postJson('/v1/a', {})).rejects.toMatchObject({
+      status: 401,
+    })
     expect(client.getToken()).toBeNull()
+  })
+
+  it('a map/background GET rejected 403 and probe-dead never signs out (only the refresh 401 does)', async () => {
+    routes['/v1/territory/parcel/near'] = res(403)
+    routes['/v1/user/find/logged-in'] = res(403)
+    await expect(
+      client.getJson('/v1/territory/parcel/near')
+    ).rejects.toMatchObject({ status: 403 })
+    expect(client.getToken()).toBeTruthy()
+  })
+
+  it('a POST parcel lookup (map) is background too, even past expiry + grace', async () => {
+    client.setToken(jwt(-8 * 24 * 60 * 60 * 1000))
+    routes['/v1/territory/parcel/find'] = res(401)
+    await expect(
+      client.postJson('/v1/territory/parcel/find', {})
+    ).rejects.toMatchObject({ status: 401 })
+    expect(client.getToken()).toBeTruthy()
+  })
+
+  it('an aborted request rejects as AbortError without touching the session', async () => {
+    const controller = new AbortController()
+    routes['/v1/slow'] = () => {
+      controller.abort()
+      throw new DOMException('Aborted', 'AbortError')
+    }
+    await expect(
+      client.getJson('/v1/slow', { signal: controller.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(client.getToken()).toBeTruthy()
   })
 
   it('parallel 401s share ONE refresh, then retry with the new token', async () => {

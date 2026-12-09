@@ -20,6 +20,7 @@ import { DELETE_ACCOUNT_COPY } from '../utils/deleteAccount'
 import { googleSignOut } from '../utils/googleSession'
 import { isNative } from '../utils/geo'
 import { getStoredPushToken } from '../utils/push'
+import { readCrashLog } from '../utils/crashLog'
 import { DEBUG_INFO } from '../config/debugInfo'
 import { toggleMapDebug } from '../utils/mapDebug'
 import {
@@ -198,6 +199,8 @@ export default function GameSettings({
     }
   }
   const pushDebugToken = pushDebugOpen ? getStoredPushToken() : null
+  // Hidden diagnostics: the persistent auth/app log (last 100 lines).
+  const diagLog = pushDebugOpen ? readCrashLog().join('\n') : ''
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -245,7 +248,7 @@ export default function GameSettings({
     // Forget the Google account the plugin remembers too, so the next sign-in
     // (a clean new account) starts from the account chooser.
     await googleSignOut()
-    clearSession()
+    clearSession('account deleted')
     onAccountDeleted?.()
   }
 
@@ -511,7 +514,7 @@ export default function GameSettings({
                   toast.push(on ? 'Map debug panel ON' : 'Map debug panel off')
                 })
               : {})}
-            {...(push?.supported ? { onClick: handleVersionTap } : {})}
+            onClick={handleVersionTap}
           >
             {withBackendLabel(version || webVersion())}
           </span>
@@ -571,20 +574,48 @@ export default function GameSettings({
       <GameModal
         open={pushDebugOpen}
         onClose={() => setPushDebugOpen(false)}
-        title="Push debug"
+        title="Diagnostics"
       >
-        <p className="set-confirm-text">
-          Permission: {push?.permission || 'unknown'}
-        </p>
-        <p
+        {push?.supported && (
+          <>
+            <p className="set-confirm-text">
+              Permission: {push?.permission || 'unknown'}
+            </p>
+            <p
+              className="set-confirm-text"
+              data-testid="push-debug-token"
+              style={{ wordBreak: 'break-all', userSelect: 'text' }}
+            >
+              {pushDebugToken ||
+                'No FCM token yet (allow notifications first).'}
+            </p>
+          </>
+        )}
+        <pre
           className="set-confirm-text"
-          data-testid="push-debug-token"
-          style={{ wordBreak: 'break-all', userSelect: 'text' }}
+          data-testid="diag-log"
+          style={{
+            maxHeight: '40vh',
+            overflow: 'auto',
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-all',
+            userSelect: 'text',
+            fontSize: 11,
+            textAlign: 'left',
+          }}
         >
-          {pushDebugToken || 'No FCM token yet (allow notifications first).'}
-        </p>
+          {diagLog || 'Log is empty.'}
+        </pre>
         <GameActions>
-          {pushDebugToken && (
+          <GameButton
+            onClick={async () => {
+              const ok = await copyText(diagLog)
+              toast.push(ok ? 'Log copied' : 'Could not copy')
+            }}
+          >
+            Copy log
+          </GameButton>
+          {push?.supported && pushDebugToken && (
             <GameButton
               onClick={async () => {
                 const ok = await copyText(pushDebugToken)

@@ -13,16 +13,48 @@ import { logEvent } from './crashLog'
 
 let active = typeof document === 'undefined' ? true : !document.hidden
 const listeners = new Set()
+let hiddenAt = Date.now()
 
 function set(next) {
   if (next === active) return
   active = next
-  logEvent('app', next ? 'foreground' : 'background')
+  if (!next) hiddenAt = Date.now()
+  logEvent(
+    'app',
+    next
+      ? `resume from background (away ${Math.round((Date.now() - hiddenAt) / 1000)}s)`
+      : 'background'
+  )
   if (typeof document !== 'undefined') {
     if (active) delete document.documentElement.dataset.appHidden
     else document.documentElement.dataset.appHidden = '1'
   }
   listeners.forEach((fn) => fn(active))
+  if (active) restartLoopingCssAnimations()
+}
+
+// WKWebView / Android WebView can leave CSS animations frozen on one frame
+// after a background (the hero "sticks"). Cancel + play every infinite one so
+// its timeline restarts cleanly; one-shot animations are left alone (they'd
+// replay their entrance). Runs a frame later, after data-app-hidden is gone.
+function restartLoopingCssAnimations() {
+  if (typeof document === 'undefined' || !document.getAnimations) return
+  requestAnimationFrame(() => {
+    try {
+      for (const anim of document.getAnimations()) {
+        const iterations = anim.effect?.getComputedTiming?.().iterations
+        if (
+          anim.constructor?.name === 'CSSAnimation' &&
+          iterations === Infinity
+        ) {
+          anim.cancel()
+          anim.play()
+        }
+      }
+    } catch {
+      // best effort - never break the resume path
+    }
+  })
 }
 
 if (typeof document !== 'undefined') {

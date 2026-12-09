@@ -10,6 +10,7 @@ import {
   formDataFileBytes,
 } from '../utils/imageCompress'
 import { googleSignOut } from '../utils/googleSession'
+import { logEvent } from '../utils/crashLog'
 import { buildLoginPath } from '../utils/safeNext'
 import {
   TOKEN_KEY,
@@ -51,6 +52,51 @@ function timeoutSignal() {
     : undefined
 }
 
+// A caller's AbortSignal (map requests cancelled by the next one) plus the
+// usual timeout, so a cancellable request can still not hang forever.
+function withTimeout(signal) {
+  const timeout = timeoutSignal()
+  if (!signal) return timeout
+  if (timeout && typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([signal, timeout])
+  }
+  return signal
+}
+
+// At most MAX_CONCURRENT_REQUESTS API calls in flight; the rest wait their
+// turn (a cancelled one leaves the queue). Session recovery (refresh/probe)
+// calls fetchWithFallback directly and is never queued behind them.
+const MAX_CONCURRENT_REQUESTS = 6
+let activeRequests = 0
+const waitingRequests = []
+
+function limited(task, signal) {
+  return new Promise((resolve, reject) => {
+    const run = () => {
+      if (signal?.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'))
+        drain()
+        return
+      }
+      activeRequests++
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeRequests--
+          drain()
+        })
+    }
+    if (activeRequests < MAX_CONCURRENT_REQUESTS) run()
+    else waitingRequests.push(run)
+  })
+}
+
+function drain() {
+  while (activeRequests < MAX_CONCURRENT_REQUESTS && waitingRequests.length) {
+    waitingRequests.shift()()
+  }
+}
+
 function getCandidateBaseUrls() {
   const candidates = [PRIMARY_API_BASE_URL, FALLBACK_API_BASE_URL].filter(
     (url, index, arr) => url && arr.indexOf(url) === index
@@ -89,6 +135,9 @@ async function fetchWithFallback(path, options) {
       reportNetworkSuccess() // any HTTP answer = the server is reachable
       return response
     } catch (err) {
+      // The caller cancelled it (map moved on): not a dead server - no
+      // fallback host, no offline probe.
+      if (err?.name === 'AbortError') throw err
       lastError = err
     }
   }
@@ -242,7 +291,8 @@ const USER_SCOPED_PREFIXES = [
 
 // Synchronous, idempotent wipe of the signed-in player's local state. Used by
 // logout, the 401 auto-logout and the start of every sign-in.
-export function clearSession() {
+export function clearSession(reason = 'unspecified') {
+  logEvent('logout', `session wiped: ${reason}`)
   try {
     USER_SCOPED_KEYS.forEach((key) => localStorage.removeItem(key))
     Object.keys(localStorage)
@@ -333,6 +383,7 @@ export function logTokenExpiry(token, label = 'token') {
 // One line per redirect to login / sign-out, with the reason.
 export function logAuthRedirect(reason, detail) {
   console.warn(`[auth] redirect to login - ${reason}`, detail ?? '')
+  logEvent('logout', `redirect to login: ${reason}`)
   // Kept after the wipe so "why was I logged out?" can be answered from the
   // device (DevTools / Safari inspector): localStorage.fahhkit_last_auth_end.
   try {
@@ -359,6 +410,7 @@ export function isRefreshSupported() {
 // One dev-log line per token event. Never prints the token itself.
 export function logAuthEvent(event, detail) {
   console.info(`[auth] ${event}`, detail ?? '')
+  logEvent('auth', event)
 }
 
 // -> 'refreshed' | 'unsupported' | 'rejected' (401: the server says the token
@@ -452,6 +504,7 @@ async function probeSession(token) {
       return 'unknown'
     }
   }
+  logAuthEvent(`probe: ${PROBE_ATTEMPTS} rejections in a row - session dead`)
   return 'dead'
 }
 
@@ -459,7 +512,7 @@ const verifying = new Map()
 
 // -> 'retry' (a newer token exists - resend), 'dead', 'alive', 'unknown' or
 // 'gone' (already signed out meanwhile).
-async function doVerify(tokenUsed) {
+async function doVerify(tokenUsed, background = false) {
   const current = getToken()
   if (current !== tokenUsed) return current ? 'retry' : 'gone'
   const refreshed = await refreshSession(tokenUsed)
@@ -471,18 +524,28 @@ async function doVerify(tokenUsed) {
   // whose clock says it is long dead (a phone offline for 8 days still owns its
   // session until the SERVER says otherwise).
   if (refreshed === 'unreachable') return 'unknown'
+  // A map / read / background request never ends a session on anything but
+  // the refresh endpoint's own 401 (handled above): a 403 or a 401 under a
+  // flood of parallel calls is not proof the session is gone.
+  if (background) {
+    logAuthEvent(`background request rejected, refresh -> ${refreshed}: kept`)
+    return 'unknown'
+  }
   // Past expiry AND past the grace window: the server could not refresh it.
-  if (!isTokenUsable(tokenUsed)) return 'dead'
+  if (!isTokenUsable(tokenUsed)) {
+    logAuthEvent('token unusable (past expiry + grace): treated as dead')
+    return 'dead'
+  }
   // Old backend without a refresh endpoint, or a 403: ask the server whether
   // the session is alive.
   return probeSession(tokenUsed)
 }
 
-function verifySession(tokenUsed) {
+function verifySession(tokenUsed, background = false) {
   if (!verifying.has(tokenUsed)) {
     verifying.set(
       tokenUsed,
-      doVerify(tokenUsed).finally(() => verifying.delete(tokenUsed))
+      doVerify(tokenUsed, background).finally(() => verifying.delete(tokenUsed))
     )
   }
   return verifying.get(tokenUsed)
@@ -494,7 +557,7 @@ function verifySession(tokenUsed) {
 // "redirect to login loop". On the website, send them to the login page.
 function endSession(reason, detail) {
   logAuthRedirect(reason, detail)
-  clearSession()
+  clearSession(reason)
   googleSignOut()
   if (import.meta.env.VITE_APP_SHELL === 'true') return
   if (
@@ -540,18 +603,36 @@ async function parseResponse(response, conditional = false) {
 // Every API call goes through here.
 async function request(
   path,
-  { method, headers = {}, body, unreachable, conditional = false, cache }
+  {
+    method,
+    headers = {},
+    body,
+    unreachable,
+    conditional = false,
+    cache,
+    signal,
+    background = false,
+  }
 ) {
   const sent = getToken()
   const send = (token) =>
-    fetchWithFallback(path, {
-      method,
-      headers: { ...headers, ...authHeaders(token) },
-      ...(cache ? { cache } : {}),
-      ...(body === undefined ? {} : { body }),
-    }).catch(() => {
+    limited(
+      () =>
+        fetchWithFallback(path, {
+          method,
+          headers: { ...headers, ...authHeaders(token) },
+          ...(cache ? { cache } : {}),
+          ...(body === undefined ? {} : { body }),
+          signal: withTimeout(signal),
+        }),
+      signal
+    ).catch((err) => {
+      if (err?.name === 'AbortError') throw err
       throw new ApiError(unreachable, 0)
     })
+  // Reads and map lookups are "background": see doVerify.
+  const isBackground =
+    background || method === 'GET' || path.startsWith('/v1/territory/parcel')
 
   // An already-expired token is refreshed BEFORE the call (the backend would
   // answer it as anonymous and we would only learn that after a wasted trip).
@@ -577,7 +658,9 @@ async function request(
   console.warn(
     `[auth] ${response.status} ${method} ${path} - token ${describeTokenExpiry(first)}`
   )
-  const verdict = await verifySession(first)
+  // Path only: no query string, no body, no token.
+  logEvent('http', `${response.status} ${method} ${path.split('?')[0]}`)
+  const verdict = await verifySession(first, isBackground)
   if (verdict === 'retry') {
     return parseResponse(await send(getToken()), conditional)
   }
@@ -625,9 +708,11 @@ export function postJson(path, payload, extraHeaders = {}) {
 // Concurrent identical GETs (same path, same session) share one request.
 // `fresh` skips the sharing: the caller needs an answer to a request made NOW
 // (e.g. a balance read right after a payout), not one already in flight.
-export function getJson(path, { fresh = false } = {}) {
-  if (fresh) {
-    return request(path, { method: 'GET', unreachable: UNREACHABLE })
+export function getJson(path, { fresh = false, signal } = {}) {
+  // A cancellable request is never shared: aborting it must not cancel
+  // someone else's identical call.
+  if (fresh || signal) {
+    return request(path, { method: 'GET', unreachable: UNREACHABLE, signal })
   }
   return dedupe(`GET ${getToken() || ''} ${path}`, () =>
     request(path, { method: 'GET', unreachable: UNREACHABLE })

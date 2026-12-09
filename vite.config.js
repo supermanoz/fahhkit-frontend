@@ -68,6 +68,10 @@ export default defineConfig({
         : [],
   },
   build: {
+    // Lowest supported iOS is 15: transpile JS and CSS down to Safari 15 (the
+    // default would be a newer baseline). Runtime APIs: utils/polyfills.js.
+    target: ['es2020', 'safari15', 'chrome90'],
+    cssTarget: ['safari15', 'chrome90'],
     rollupOptions: {
       output: {
         // Map libraries in their own long-cached chunk (loaded in parallel
