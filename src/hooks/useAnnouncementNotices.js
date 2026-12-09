@@ -130,6 +130,9 @@ export function useAnnouncementNotices(userId) {
     // Every unread notice, in arrival order (the popup pages between them).
     queue: state.phase === 'ready' ? state.queue : [],
     hasMore: hasMoreNotices(state),
+    // First pending-notices check has finished (either way): until then a
+    // broadcast may still be on its way, so ambient banners hold back.
+    settled: state.phase === 'ready' || state.phase === 'failed',
     dismiss,
     receive,
     recheck,

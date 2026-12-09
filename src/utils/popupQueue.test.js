@@ -28,3 +28,20 @@ describe('popup queue order', () => {
     expect(tourWaitReason({ gameReady: true, welcome: false })).toBeNull()
   })
 })
+
+import { activeHudTier, ambientAllowed, HUD_PRIORITY } from './popupQueue'
+
+describe('HUD priority tiers', () => {
+  it('broadcast outranks important, which outranks ambient', () => {
+    expect(activeHudTier({ broadcast: true, important: true })).toBe(
+      HUD_PRIORITY.BROADCAST
+    )
+    expect(activeHudTier({ important: true })).toBe(HUD_PRIORITY.IMPORTANT)
+    expect(activeHudTier({})).toBeNull()
+  })
+  it('ambient banners only show when nothing higher holds the HUD', () => {
+    expect(ambientAllowed({})).toBe(true)
+    expect(ambientAllowed({ broadcast: true })).toBe(false)
+    expect(ambientAllowed({ important: true })).toBe(false)
+  })
+})

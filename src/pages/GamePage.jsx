@@ -300,7 +300,11 @@ import { useLeaderboardPages } from '../hooks/useLeaderboardPages'
 import { useIndividualLeaderboard } from '../hooks/useIndividualLeaderboard'
 import { rangeLabel } from '../utils/leaderboardPaging'
 import WelcomeBonusModal from '../components/WelcomeBonusModal'
-import { popupBlockedBy } from '../utils/popupQueue'
+import {
+  popupBlockedBy,
+  ambientAllowed,
+  AMBIENT_MAX_WAIT_MS,
+} from '../utils/popupQueue'
 import {
   MAP_ROTATION_ENABLED,
   SHOW_PVP_ENTRY,
@@ -2426,21 +2430,17 @@ function GamePageInner() {
       weatherHypeShownRef.current = true
       // Its lines talk about territory/claiming: never during a Training run.
       if (trainingLiveRef.current) return
-      setWeatherHype(pickWeatherHype(mapAmbience))
+      // `until`: past this a deferred banner is skipped, not shown late.
+      setWeatherHype({
+        ...pickWeatherHype(mapAmbience),
+        until: Date.now() + AMBIENT_MAX_WAIT_MS,
+      })
     }, 600)
     return () => clearTimeout(show)
     // Only the moment the intro reveal finishes matters, not later sky
     // refreshes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameReady, introPlaying])
-  useEffect(() => {
-    if (!weatherHype) return
-    // Matches .game-weather-toast-progress's own 5s CSS animation exactly -
-    // change one, change the other.
-    const hide = setTimeout(() => setWeatherHype(null), 5000)
-    return () => clearTimeout(hide)
-  }, [weatherHype])
-
   // "Entering [rival]'s territory!" banner - fires the moment the player's
   // dot physically crosses into a claimed parcel that isn't theirs, not just
   // when they tap one on the map. insideParcelId tracks which parcel (if
@@ -5692,6 +5692,45 @@ function GamePageInner() {
       dailyReward.state.open,
   })
   newsCheckRef.current = newsPopup.check
+  // Weather is an ambient (lowest-priority) banner: it shows only while no
+  // broadcast and no other important popup holds the HUD. A broadcast arriving
+  // mid-banner hides it at once; it comes back afterwards for a fresh 5s, or is
+  // dropped if its window (weatherHype.until) has passed.
+  const weatherAllowed =
+    announcementNotices.settled &&
+    ambientAllowed({
+      broadcast:
+        announcementNotices.queue.length > 0 || Boolean(newsPopup.current),
+      important:
+        needsNickname ||
+        Boolean(runResult) ||
+        runRewardsOpen ||
+        Boolean(xpReward) ||
+        Boolean(incomingChallenge) ||
+        Boolean(pvpSession && !pvpSession.dismissed) ||
+        rolloutStatus.showModal ||
+        welcomeBonus.holdsQueue ||
+        dailyReward.state.open ||
+        tour.active,
+    })
+  const weatherVisible = Boolean(weatherHype) && weatherAllowed
+  useEffect(() => {
+    if (!weatherHype) return
+    if (!weatherAllowed) {
+      // Held back by a higher tier: wait for it, but not past the window.
+      const left = weatherHype.until - Date.now()
+      if (left <= 0) {
+        setWeatherHype(null)
+        return
+      }
+      const expire = setTimeout(() => setWeatherHype(null), left)
+      return () => clearTimeout(expire)
+    }
+    // Matches .game-weather-toast-progress's own 5s CSS animation exactly -
+    // change one, change the other.
+    const hide = setTimeout(() => setWeatherHype(null), 5000)
+    return () => clearTimeout(hide)
+  }, [weatherHype, weatherAllowed])
   // Opening the Mailbox News tab marks everything in it as seen.
   const markNewsSeen = newsPopup.markSeen
   useEffect(() => {
@@ -6151,7 +6190,7 @@ function GamePageInner() {
           emoji badge, temp pill, close button, auto-dismiss progress bar -
           can't change anything about how those two look or behave. */}
       <AnimatePresence>
-        {weatherHype && (
+        {weatherVisible && (
           <motion.div
             key="weather-hype"
             className={`game-weather-toast key-${weatherHype.key}`}
