@@ -61,6 +61,7 @@
 .hero-modal-stage {
   position: relative;
   flex-shrink: 0;
+  height: clamp(150px, 34vh, 340px);
   height: clamp(150px, 34dvh, 340px);
   display: flex;
   align-items: center;
@@ -83,6 +84,7 @@
    reachable without a long scroll. */
 @media (max-height: 700px) {
   .hero-modal-stage {
+    height: clamp(130px, 27vh, 260px);
     height: clamp(130px, 27dvh, 260px);
   }
 }

@@ -19,7 +19,7 @@ vi.mock('../game/ui/useGameSound', () => ({
 }))
 // Heavy visual children: not what is under test here.
 vi.mock('./HeroSprite', () => ({ default: () => <i /> }))
-vi.mock('./HeroStage', () => ({
+vi.mock('./HeroPodium', () => ({
   default: ({ children }) => (
     <div data-testid="hero-stage">
       {typeof children === 'function' ? children(100) : children}

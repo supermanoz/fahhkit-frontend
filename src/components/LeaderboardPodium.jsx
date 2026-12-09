@@ -15,6 +15,8 @@ import GameButton from './ui/GameButton'
 import { formatRank } from '../utils/leaderboardPaging'
 import podiumArt from '../assets/podium-top3.png'
 import './LeaderboardPodium.css'
+import './RankBadge.css'
+import { rankBadgeClass } from '../utils/rankBadge'
 
 // Streak flame after a name; falls back to the public profile when the
 // leaderboard row doesn't carry one (see hooks/useProfileStreak.js).
@@ -203,7 +205,10 @@ function HeroPodium({ first, second, third, heroes }) {
     <div
       className="lb-podium-stage"
       ref={stageRef}
-      style={{ backgroundImage: `url(${podiumArt})` }}
+      style={{
+        backgroundImage: `url(${podiumArt})`,
+        '--cqw': `${(stageWidth || STAGE_FALLBACK_WIDTH) / 100}px`,
+      }}
     >
       {slots.map(([entry, place]) => (
         <StageHero
@@ -237,8 +242,6 @@ function RowContent({ entry }) {
     typeof entry.rank === 'number' || entry.rank == null
       ? formatRank(entry.rank)
       : String(entry.rank)
-  const rankSize =
-    rankText.length > 5 ? ' is-xlong' : rankText.length > 3 ? ' is-long' : ''
   // Docked row only: still looking my rank up (small pulse), or not on the
   // board at all ("Unranked": plain text, no number).
   let rankCell
@@ -253,7 +256,16 @@ function RowContent({ entry }) {
   } else if (entry.rankText) {
     rankCell = <span className="lb-col-rank is-text">{entry.rankText}</span>
   } else {
-    rankCell = <span className={`lb-col-rank${rankSize}`}>{rankText}</span>
+    rankCell = (
+      <span
+        className={rankBadgeClass(
+          typeof entry.rank === 'number' ? entry.rank : null,
+          rankText
+        )}
+      >
+        {rankText}
+      </span>
+    )
   }
   return (
     <>

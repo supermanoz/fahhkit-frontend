@@ -23,6 +23,8 @@ import {
 } from './GameIcons'
 import { playerNameOf } from '../utils/playerName'
 import { formatNumber } from '../utils/format'
+import { rankBadgeClass } from '../utils/rankBadge'
+import './RankBadge.css'
 import GameButton from './ui/GameButton'
 
 // 10 per page - matches the backend's own default noOfRecords for this
@@ -296,7 +298,7 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
                 onClick={() => setExpandedKey(isOpen ? null : rowKey)}
                 aria-expanded={isOpen}
               >
-                <span className="cwr-rank">{i + 1}</span>
+                <span className={rankBadgeClass(i + 1)}>{i + 1}</span>
                 <MemberAvatar
                   player={p}
                   crown={p.userId === mvpUserId ? 'top' : null}

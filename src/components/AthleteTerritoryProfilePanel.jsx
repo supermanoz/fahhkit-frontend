@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconClose, IconFlag } from './GameIcons'
 import { motion } from 'framer-motion'
 import HeroSprite from './HeroSprite'
-import HeroStage from './HeroStage'
+import HeroPodium from './HeroPodium'
 import EmoteGlyph from './EmoteGlyph'
 import ProfileAvatar from './ProfileAvatar'
 import LevelBar from './LevelBar'
@@ -287,33 +287,27 @@ export default function AthleteTerritoryProfilePanel({
         </div>
 
         {profile && (
-          <div className="game-menu-hero is-aura">
+          <div className="game-menu-hero has-podium">
             {showsTurntable ? (
               // Plays their equipped emote in place of the idle turntable,
               // same as the Me tab's own hero display (GamePage.jsx) -
               // equippedEmoteName is already validated against real local
               // art by resolveAthleteProfileHero, so a null here means
               // "show idle", not "something's missing".
-              <HeroStage
-                hero={heroName || DEFAULT_HERO_NAME}
-                className="game-menu-hero-stage"
-              >
+              <HeroPodium hero={heroName || DEFAULT_HERO_NAME}>
                 {(h) =>
                   equippedEmoteName ? (
                     <EmoteGlyph
                       heroName={heroName || DEFAULT_HERO_NAME}
                       emoteName={equippedEmoteName}
-                      size={h || 260}
+                      size={h}
                       active
                     />
                   ) : (
-                    <HeroSprite
-                      size={h || 260}
-                      hero={heroName || DEFAULT_HERO_NAME}
-                    />
+                    <HeroSprite size={h} hero={heroName || DEFAULT_HERO_NAME} />
                   )
                 }
-              </HeroStage>
+              </HeroPodium>
             ) : (
               <img
                 loading="lazy"
@@ -334,11 +328,8 @@ export default function AthleteTerritoryProfilePanel({
         {/* Skeleton hero + XP bar: same sizes as the loaded ones. */}
         {!profile && (
           <>
-            <div className="game-menu-hero is-aura" aria-hidden="true">
-              <span
-                className="g-skeleton game-menu-hero-stage"
-                style={{ height: 260 }}
-              />
+            <div className="game-menu-hero has-podium" aria-hidden="true">
+              <span className="g-skeleton hero-podium" />
             </div>
             <div className="game-level-hud" aria-hidden="true">
               <div className="game-hud-level-track">

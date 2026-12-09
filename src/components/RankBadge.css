@@ -1,0 +1,54 @@
+/* Shared rank badge: club members, club ranking, leaderboard rows, club war.
+   Light bold number with a thin dark outline on a dark badge; top 3 get
+   gold / silver / bronze fills with dark numbers. */
+.rank-badge {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  border-radius: 8px;
+  border: 2px solid var(--game-ink, #1c1410);
+  background: var(--game-ink, #1c1410);
+  color: #fff6e6;
+  font-family: var(--font-display, inherit);
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-stroke: 0.5px #1c1410;
+  paint-order: stroke fill;
+  text-shadow:
+    -1px 0 #1c1410,
+    1px 0 #1c1410,
+    0 -1px #1c1410,
+    0 1px #1c1410;
+}
+.rank-badge.is-long {
+  font-size: 12px;
+  letter-spacing: -0.03em;
+}
+.rank-badge.is-xlong {
+  font-size: 10px;
+  letter-spacing: -0.03em;
+}
+.rank-badge.rank-1,
+.rank-badge.rank-2,
+.rank-badge.rank-3 {
+  color: #1c1410;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+.rank-badge.rank-1 {
+  background: #f5c542;
+}
+.rank-badge.rank-2 {
+  background: #cfd4da;
+}
+.rank-badge.rank-3 {
+  background: #cd8a4b;
+}

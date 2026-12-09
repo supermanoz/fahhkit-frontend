@@ -410,11 +410,13 @@
   color: var(--text-title-dark);
 }
 
-/* Redesigned profile: header + stats + hero in a glowing aura, all on the
+/* Redesigned profile: header + stats + hero on a podium, all on the
    page background. */
 .athlete-profile-content {
   background-color: transparent;
 }
-.athlete-profile-content > .game-menu-hero.is-aura {
+.athlete-profile-content > .game-menu-hero.has-podium {
   max-width: 340px;
+  /* The column's 12px gap + 4px = 16px under the stats row. */
+  margin-top: 4px;
 }

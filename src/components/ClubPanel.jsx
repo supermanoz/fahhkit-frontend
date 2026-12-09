@@ -53,6 +53,8 @@ import { findNearbyPlayers } from '../api/pvp'
 import { findClubRoutes } from '../api/routes'
 import { resolveFileUrl } from '../api/client'
 import { formatDistance } from '../utils/run'
+import { rankBadgeClass } from '../utils/rankBadge'
+import './RankBadge.css'
 import { AvatarWithBorder } from '../avatarBorders'
 import { GameActions, GameModal } from '../game/ui/GameModal'
 import ClubWarPanel from './ClubWarPanel'
@@ -1312,7 +1314,9 @@ export default function ClubPanel({
                             }
                           }}
                         >
-                          <span className="club-rank">{index + 1}</span>
+                          <span className={rankBadgeClass(index + 1)}>
+                            {index + 1}
+                          </span>
                           <AvatarWithBorder
                             player={member}
                             src={resolveFileUrl(member.profilePictureUrl)}
@@ -1519,7 +1523,9 @@ export default function ClubPanel({
                         }
                       }}
                     >
-                      <span className="club-rank">{index + 1}</span>
+                      <span className={rankBadgeClass(index + 1)}>
+                        {index + 1}
+                      </span>
                       <AvatarWithBorder
                         player={member}
                         src={resolveFileUrl(member.profilePictureUrl)}

@@ -95,6 +95,7 @@
   width: 100%;
   aspect-ratio: 1536 / 1024;
   container-type: inline-size; /* cqw: text and avatars scale with the stage */
+  /* iOS 15 has no cqw units: the JSX sets --cqw (1% of the stage, in px). */
   background-size: 100% 100%;
   background-repeat: no-repeat;
 }
@@ -151,8 +152,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.6cqw;
-  max-width: 30cqw;
+  gap: calc(0.6 * var(--cqw, 1cqw));
+  max-width: calc(30 * var(--cqw, 1cqw));
   text-align: center;
   cursor: pointer;
 }
@@ -172,62 +173,65 @@
 .lb-stage-name,
 .lb-stage-area,
 .lb-stage-area .lb-trophy-stat {
-  -webkit-text-stroke: 0.9cqw #0d0614;
+  -webkit-text-stroke: calc(0.9 * var(--cqw, 1cqw)) #0d0614;
   paint-order: stroke fill;
   text-shadow:
-    0 0.3cqw 0 #0d0614,
-    0 0.5cqw 1cqw rgba(0, 0, 0, 0.9);
+    0 calc(0.3 * var(--cqw, 1cqw)) 0 #0d0614,
+    0 calc(0.5 * var(--cqw, 1cqw)) calc(1 * var(--cqw, 1cqw)) rgba(0, 0, 0, 0.9);
   line-height: 1.15;
 }
 .lb-stage-name {
-  max-width: 28cqw;
+  max-width: calc(28 * var(--cqw, 1cqw));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0.2cqw 0.4cqw;
+  padding: calc(0.2 * var(--cqw, 1cqw)) calc(0.4 * var(--cqw, 1cqw));
   color: #fff;
-  font-size: 3.7cqw;
+  font-size: calc(3.7 * var(--cqw, 1cqw));
   font-weight: 800;
 }
 .lb-stage-info.place-1 .lb-stage-name {
-  font-size: 4.1cqw;
+  font-size: calc(4.1 * var(--cqw, 1cqw));
 }
 .lb-stage-area,
 .lb-stage-area .lb-trophy-stat {
   color: #f2a30f;
-  font-size: 3.8cqw;
+  font-size: calc(3.8 * var(--cqw, 1cqw));
   font-weight: 800;
 }
 .lb-stage-info.place-1 .lb-stage-area,
 .lb-stage-info.place-1 .lb-stage-area .lb-trophy-stat {
-  font-size: 4.1cqw;
+  font-size: calc(4.1 * var(--cqw, 1cqw));
 }
 .lb-stage-area .lb-trophy-stat {
-  gap: 0.8cqw;
+  gap: calc(0.8 * var(--cqw, 1cqw));
 }
 .lb-stage-area svg {
   width: 1.1em;
   height: 1.1em;
   flex: none;
   /* Same dark offset + glow as the text, so the flag reads like the km². */
-  filter: drop-shadow(0 0.35cqw 0 #0d0614)
-    drop-shadow(0 0.6cqw 0.9cqw rgba(0, 0, 0, 0.9));
+  filter: drop-shadow(0 calc(0.35 * var(--cqw, 1cqw)) 0 #0d0614)
+    drop-shadow(
+      0 calc(0.6 * var(--cqw, 1cqw)) calc(0.9 * var(--cqw, 1cqw))
+        rgba(0, 0, 0, 0.9)
+    );
 }
 /* Stronger shadow on the stat than the name: gold needs it for contrast. */
 .lb-stage-area,
 .lb-stage-area .lb-trophy-stat {
   text-shadow:
-    0 0.5cqw 0 #000,
-    0 0.9cqw 0 rgba(0, 0, 0, 0.7),
-    0 0.8cqw 1.2cqw #000,
-    0 0 2cqw rgba(0, 0, 0, 0.9);
+    0 calc(0.5 * var(--cqw, 1cqw)) 0 #000,
+    0 calc(0.9 * var(--cqw, 1cqw)) 0 rgba(0, 0, 0, 0.7),
+    0 calc(0.8 * var(--cqw, 1cqw)) calc(1.2 * var(--cqw, 1cqw)) #000,
+    0 0 calc(2 * var(--cqw, 1cqw)) rgba(0, 0, 0, 0.9);
 }
 .lb-stage-info.is-player .lb-stage-name {
   color: #ffe9b0;
 }
 .lb-stage-info .lb-you-tag {
-  font-size: 2cqw;
-  margin-left: 0.8cqw;
+  font-size: calc(2 * var(--cqw, 1cqw));
+  margin-left: calc(0.8 * var(--cqw, 1cqw));
   -webkit-text-stroke: 0;
   text-shadow: none;
 }
@@ -495,20 +499,6 @@
 }
 .lb-pinned-you .lb-col-name {
   color: var(--game-ink);
-}
-
-/* Large ranks ("1,178") shrink to fit the round chip; dark plain digits (an
-   outline would smear at this size). */
-.lb-row .lb-col-rank.is-long,
-.lb-row .lb-col-rank.is-xlong {
-  color: var(--game-ink);
-  letter-spacing: -0.03em;
-}
-.lb-row .lb-col-rank.is-long {
-  font-size: 10.5px;
-}
-.lb-row .lb-col-rank.is-xlong {
-  font-size: 9px;
 }
 
 /* Keep the old page visible (dimmed) while the next one loads. */
