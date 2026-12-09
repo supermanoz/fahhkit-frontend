@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { SPRITE_FRAME_MS } from '../utils/spriteTiming'
 import { acquireSheet } from '../utils/spriteSheetCache'
-import { useLowMemory } from '../utils/memoryPressure'
 import { isAppActive, onAppActivityChange } from '../utils/appActivity'
 import './AnimatedSprite.css'
 
@@ -128,12 +127,11 @@ export default function AnimatedSprite({
     }
   }, [firstSheet, posterLoadUrl])
 
-  // Under memory pressure the sprite stays on its static first frame: no
-  // sheet decode, no per-frame canvas draws.
-  const lowMemory = useLowMemory()
+  // Memory pressure never stops or slows a hero: only prefers-reduced-motion
+  // keeps it on the static first frame.
   useEffect(() => {
     setReady(false)
-    if (!active || !sheets?.length || lowMemory) return undefined
+    if (!active || !sheets?.length) return undefined
     if (
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -173,9 +171,10 @@ export default function AnimatedSprite({
         rafId = null
         return
       }
-      if (hiddenSince != null && startTime != null) {
-        startTime += performance.now() - hiddenSince
-      }
+      // Restart from frame 0: the next tick re-anchors the clock, so no
+      // stale frame is shown after a background.
+      startTime = null
+      pausedAt = null
       hiddenSince = null
       lastTickAt = null
       // The backing store may have been discarded while hidden: repaint
@@ -371,7 +370,6 @@ export default function AnimatedSprite({
     cellH,
     reloadKey,
     releaseGraceMs,
-    lowMemory,
   ])
 
   useEffect(() => {

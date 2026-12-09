@@ -7,6 +7,8 @@ import { useHeading } from '../hooks/useHeading'
 import { installRotationSupport } from '../utils/leafletRotation'
 import { isNative } from '../utils/geo'
 import { isMapDebugEnabled } from '../utils/mapDebug'
+import { afterZoomSettled, isZooming } from '../utils/mapZoomGate'
+import { mapPixelRatio } from '../utils/devicePerf'
 import {
   hasSeenRotationHint,
   markRotationHintSeen,
@@ -31,7 +33,7 @@ import {
 
 const STEP_MS = 250 // one heading step
 const MODE_MS = 400 // switching mode / leaving the run
-const GL_MAX_PIXEL_RATIO = 2 // the bigger canvas must not blow memory
+const GL_MAX_PIXEL_RATIO = 1.5 // the bigger canvas must not blow memory
 const PLAYER_ROW = 2 / 3 // heading-up: player sits this far down the visible map
 const norm360 = (d) => ((d % 360) + 360) % 360
 const shortArc = (from, to) => ((((to - from) % 360) + 540) % 360) - 180
@@ -99,6 +101,17 @@ export function MapRotationController({
     const rotor = rotorRef.current
     const root = rootRef.current
     if (!rotor || !root) return
+    // Rotation and shift are frozen for the length of a zoom (and 300 ms
+    // after); the latest angle is applied once when the zoom settles.
+    if (isZooming()) {
+      if (!s.writeWait) {
+        s.writeWait = afterZoomSettled(() => {
+          s.writeWait = null
+          write()
+        })
+      }
+      return
+    }
     rotor.style.transform = `translateY(${s.shiftNow}px) rotate(${s.rot}deg)`
     root.style.setProperty('--map-counter', `${-s.rot}deg`)
     if (!s.needle?.isConnected) {
@@ -152,9 +165,7 @@ export function MapRotationController({
       const gl = glMapRef?.current
       if (gl?.setPixelRatio) {
         s.pixelRatio = gl.getPixelRatio?.() ?? window.devicePixelRatio
-        gl.setPixelRatio(
-          Math.min(window.devicePixelRatio || 1, GL_MAX_PIXEL_RATIO)
-        )
+        gl.setPixelRatio(mapPixelRatio(GL_MAX_PIXEL_RATIO))
       }
     }
     map.invalidateSize({ animate: false })
@@ -235,7 +246,8 @@ export function MapRotationController({
   // Keep the cover correct if the screen changes size (rotate device, keyboard).
   useEffect(() => {
     const onResize = () => {
-      if (st.current.big) growRotor()
+      // Never re-size the map container mid-zoom.
+      if (st.current.big) afterZoomSettled(growRotor)
     }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)

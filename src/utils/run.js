@@ -1,6 +1,8 @@
 import { clearStorageProblem, reportStorageProblem } from './storageHealth'
 import { getUser } from '../api/client'
 import { getDb, STORE_ACTIVE, STORE_OUTBOX } from './offlineDb'
+import { ZOOM_SETTLE_MS, isZooming } from './mapZoomGate'
+import { getDebugFlag } from './mapDebugFlags'
 
 // Points noisier than this (in meters) are dropped client-side, mirroring the
 // backend's MAX_ACCEPTABLE_ACCURACY_METERS so the live distance shown during a
@@ -118,9 +120,15 @@ function mirrorOp(fn) {
   return mirrorChain
 }
 
-function flushMirror() {
+function flushMirror(force = false) {
   clearTimeout(mirrorTimer)
   mirrorTimer = null
+  // Same rule as the localStorage write: not mid-zoom (the IndexedDB put
+  // structured-clones the whole run). Retried once the zoom settles.
+  if (mirrorPending && !force && !mirrorPending.stopped && isZooming()) {
+    mirrorTimer = setTimeout(flushMirror, ZOOM_SETTLE_MS)
+    return Promise.resolve()
+  }
   const record = mirrorPending
   mirrorPending = null
   if (!record) return Promise.resolve()
@@ -220,10 +228,17 @@ let localTimer = null
 let localPending = null
 let lastLocalWrite = 0
 
-function writeLocalNow() {
+function writeLocalNow(force = false) {
   clearTimeout(localTimer)
   localTimer = null
   const record = localPending
+  // Mid-zoom the GL canvases are being rescaled: the write (and its O(run
+  // length) JSON) waits until the zoom settles. A stop / pause / the app being
+  // hidden (force) never waits - those records are the ones that matter.
+  if (record && !force && !record.stopped && !record.paused && isZooming()) {
+    localTimer = setTimeout(writeLocalNow, ZOOM_SETTLE_MS)
+    return
+  }
   localPending = null
   if (!record) return
   lastLocalWrite = Date.now()
@@ -239,8 +254,8 @@ function writeLocalNow() {
 
 // Called when the app is hidden / closing: never leave a write pending.
 export function flushActiveRun() {
-  writeLocalNow()
-  if (mirrorPending) flushMirror()
+  writeLocalNow(true)
+  if (mirrorPending) flushMirror(true)
 }
 
 if (typeof document !== 'undefined') {
@@ -256,6 +271,9 @@ export function saveActiveRun(input) {
   // A late GPS fix / pedometer read for a run that already ended must not
   // bring it back.
   if (isRunClosed(input.clientRunId)) return
+  // Hidden debug switch (utils/mapDebugFlags): autosave off while bisecting.
+  // The final record of a run is always written.
+  if (!input.stopped && !getDebugFlag('autosave')) return
   const record = { ...input, status: runStatus(input) }
   const since = Date.now() - lastLocalWrite
   localPending = record

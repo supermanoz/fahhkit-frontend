@@ -1,4 +1,5 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
+import MapDebugToggles from './MapDebugToggles'
 import { withBackendLabel } from '../config/backend'
 import { useRef, useState, useEffect } from 'react'
 import { App as CapacitorApp } from '@capacitor/app'
@@ -576,6 +577,7 @@ export default function GameSettings({
         onClose={() => setPushDebugOpen(false)}
         title="Diagnostics"
       >
+        <MapDebugToggles />
         {push?.supported && (
           <>
             <p className="set-confirm-text">

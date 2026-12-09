@@ -73,6 +73,15 @@
   transform: translateZ(0);
 }
 
+/* During a run (and a zoom is likely any second) the two basemap canvases are
+   the biggest things on screen: no will-change / forced compositing layer on
+   them - a promoted layer holds a second full-size texture and is re-rasterized
+   on every frame of a pinch. */
+.territory-map.is-run .territory-map-tiles {
+  will-change: auto;
+  transform: none;
+}
+
 /* Leaflet's own attribution control is disabled (see TerritoryMap.jsx's
    attributionControl={false}) since it lives inside the layer that
    rotates while chasing - MapAttribution renders outside that subtree
@@ -706,10 +715,10 @@
 }
 
 /* Zoomed-out "whole earth" view (see TerritoryGlobe in TerritoryMap.jsx).
-   Sits above Leaflet's panes (up to 700) so no markers poke through. It's
-   mounted invisible a few zoom levels early so its tiles are ready, then
-   cross-fades over the flat map. The deep-space backdrop shows around the
-   globe's edge. */
+   Sits above Leaflet's panes (up to 700) so no markers poke through. It does
+   not exist until the player first zooms out to it, fades in over the flat
+   map, and is destroyed again once hidden. The deep-space backdrop shows
+   around the globe's edge. */
 .territory-globe {
   position: absolute;
   inset: 0;
@@ -728,6 +737,12 @@
 .territory-globe.is-visible {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* The flat map is not painted at all once the globe has covered it (the
+   overlays are unmounted by TerritoryMap at the same moment). */
+.territory-map.is-flat-paused .territory-map-tilt {
+  visibility: hidden;
 }
 
 .territory-globe .maplibregl-canvas {

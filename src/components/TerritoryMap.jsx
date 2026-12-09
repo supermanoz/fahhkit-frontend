@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  memo,
   useMemo,
   useRef,
   useState,
@@ -68,10 +69,22 @@ import {
   GLOBE_EXIT_ZOOM,
   GLOBE_MAX_PIXEL_RATIO,
   GLOBE_TILE_CACHE,
-  GLOBE_WARM_ZOOM,
+  GLOBE_FADE_MS,
+  GLOBE_RUN_MIN_ZOOM,
+  isGlobeAllowed,
 } from '../utils/globeZoom'
 import { logEvent } from '../utils/crashLog'
 import { isLowMemory, useLowMemory } from '../utils/memoryPressure'
+import { mapPixelRatio } from '../utils/devicePerf'
+import { useDebugFlag, useDebugFlags } from '../utils/mapDebugFlags'
+import {
+  beginZoom,
+  endZoom,
+  isZooming,
+  onZoomSettled,
+  throttleFrame,
+} from '../utils/mapZoomGate'
+import { updateSessionSnapshot } from '../utils/sessionSnapshot'
 import { loadMapView, saveMapView } from '../utils/mapViewMemory'
 import { heapMB, recordMapBreadcrumb } from '../utils/mapBreadcrumb'
 import { useMinuteNow } from '../hooks/useShieldClock'
@@ -257,6 +270,8 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zones }) {
       // killed on small phones. 400 still covers a few screens of zoom-out;
       // a device already under memory pressure gets a small one.
       maxTileCacheSize: isLowMemory() ? 120 : 400,
+      // 1.5 on a low-RAM phone (a 3x canvas is 4x the memory of a 1.5x one).
+      pixelRatio: mapPixelRatio(),
       className: 'territory-map-tiles',
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -273,6 +288,7 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zones }) {
       padding: 0.3,
       // Labels only (no fill layers): a small cache is plenty.
       maxTileCacheSize: isLowMemory() ? 40 : 150,
+      pixelRatio: mapPixelRatio(),
       className: 'territory-map-tiles territory-map-labels',
       pane: 'labels',
       attributionControl: false,
@@ -895,46 +911,111 @@ const SHIELD_COLOR = '#7CC6FF'
 const TERRITORY_BORDER_DAY = '#FFFFFF'
 const TERRITORY_BORDER_NIGHT = '#000000'
 
-// One claimed parcel's polygon.
-function TerritoryPolygon({
+// One claimed parcel's polygon. Memoized, with `positions` and `pathOptions`
+// kept the SAME objects until something real changes: react-leaflet re-projects
+// and re-styles a path whenever either prop is a new object, and the run's 1 s
+// timers re-render the whole page - that used to redraw every territory every
+// second, right through a zoom. `lite` (a run is active) drops the dashed
+// shield hatch and the CSS glow class.
+const TerritoryPolygon = memo(function TerritoryPolygon({
   t,
   isMine,
   isHighlighted,
   playerColor,
   shielded = false,
   night = false,
+  lite = false,
 }) {
+  const positions = useMemo(() => toLatLngs(t.points), [t.points])
+  const pathOptions = useMemo(
+    () => ({
+      color: isHighlighted
+        ? '#FFFFFF'
+        : shielded
+          ? SHIELD_COLOR
+          : night
+            ? TERRITORY_BORDER_NIGHT
+            : TERRITORY_BORDER_DAY,
+      // Shielded: a light-blue dashed outline (same layer, no extra path).
+      dashArray: shielded && !isHighlighted && !lite ? '8 6' : undefined,
+      weight: isHighlighted ? 2.5 : 1.5,
+      opacity: isHighlighted ? 1 : 0.65,
+      fillColor: isMine ? playerColor || PLAYER_COLOR : t.color,
+      fillOpacity: isHighlighted ? 0.6 : isMine ? 0.45 : 0.3,
+      className: lite
+        ? undefined
+        : isHighlighted
+          ? 'territory-poly-highlight'
+          : isMine
+            ? 'territory-poly-player'
+            : undefined,
+    }),
+    [isHighlighted, shielded, night, lite, isMine, playerColor, t.color]
+  )
   return (
     <Polygon
-      positions={toLatLngs(t.points)}
+      positions={positions}
       // Purely visual (a direct prop: react-leaflet applies pathOptions via
       // setStyle, which ignores `interactive`). Taps are resolved once, by
       // point, in TerritoryHitLayer - an interactive filled path would swallow
       // every tap inside it, including those meant for a territory inside it.
       interactive={false}
-      pathOptions={{
-        color: isHighlighted
-          ? '#FFFFFF'
-          : shielded
-            ? SHIELD_COLOR
-            : night
-              ? TERRITORY_BORDER_NIGHT
-              : TERRITORY_BORDER_DAY,
-        // Shielded: a light-blue dashed outline (same layer, no extra path).
-        dashArray: shielded && !isHighlighted ? '8 6' : undefined,
-        weight: isHighlighted ? 2.5 : 1.5,
-        opacity: isHighlighted ? 1 : 0.65,
-        fillColor: isMine ? playerColor || PLAYER_COLOR : t.color,
-        fillOpacity: isHighlighted ? 0.6 : isMine ? 0.45 : 0.3,
-        className: isHighlighted
-          ? 'territory-poly-highlight'
-          : isMine
-            ? 'territory-poly-player'
-            : undefined,
-      }}
+      pathOptions={pathOptions}
     />
   )
-}
+})
+
+// Every territory polygon + shield marker. Memoized so a GPS fix / the run
+// timers never reach it: it only re-renders when the parcels, the highlight,
+// the shield clock or the run flag change. `hidden` (the globe is up) unmounts
+// the whole layer instead of painting under it.
+const TerritoryLayers = memo(function TerritoryLayers({
+  territories,
+  shieldedIds,
+  currentUserId,
+  highlightParcelId,
+  highlightOwnerId,
+  playerColor,
+  night,
+  lite,
+  hidden,
+}) {
+  if (hidden) return null
+  return (
+    <>
+      {territories.map((t) => {
+        const isMine = Boolean(currentUserId) && t.ownerId === currentUserId
+        const isHighlighted = highlightParcelId
+          ? t.sourceIds.includes(highlightParcelId)
+          : highlightOwnerId === t.ownerId
+        return (
+          <TerritoryPolygon
+            key={t.id}
+            t={t}
+            isMine={isMine}
+            isHighlighted={isHighlighted}
+            playerColor={playerColor}
+            shielded={shieldedIds.has(t.id)}
+            night={night}
+            lite={lite}
+          />
+        )
+      })}
+      {territories
+        .filter((t) => shieldedIds.has(t.id))
+        .map((t) => (
+          <Marker
+            key={`shield-${t.id}`}
+            position={polygonCentroid(t.points)}
+            icon={SHIELD_MARKER_ICON}
+            interactive={false}
+            keyboard={false}
+            zIndexOffset={200}
+          />
+        ))}
+    </>
+  )
+})
 
 // The ONE place a tap on the map becomes "which territory". Every territory
 // polygon is non-interactive (above), so a tap reaches the map and we resolve
@@ -942,7 +1023,12 @@ function TerritoryPolygon({
 // padded for a fingertip), innermost = smallest area wins, and tapping the same
 // spot again walks outward (utils/territoryPicker.js). While drawing a route a
 // tap is a draw point instead (DrawClickCatcher) and this stays out of the way.
-function TerritoryHitLayer({ territories, drawActive, onParcelClick }) {
+function TerritoryHitLayer({
+  territories,
+  drawActive,
+  locked = false,
+  onParcelClick,
+}) {
   const map = useMap()
   const index = useMemo(() => buildPickIndex(territories), [territories])
   const lastPickRef = useRef(null)
@@ -956,7 +1042,8 @@ function TerritoryHitLayer({ territories, drawActive, onParcelClick }) {
 
   useMapEvents({
     click(e) {
-      if (drawActive) return
+      // Run active / being set up: territories are not tappable.
+      if (drawActive || locked) return
       const hits = hitsAt(e.latlng, map.getZoom())
       const { hit, state } = choosePick(hits, lastPickRef.current, {
         x: e.containerPoint.x,
@@ -970,7 +1057,7 @@ function TerritoryHitLayer({ territories, drawActive, onParcelClick }) {
     // Desktop only: the pointer cursor is the hint that a shape is tappable
     // (the polygons themselves no longer carry it).
     mousemove(e) {
-      if (drawActive || L.Browser.mobile) return
+      if (drawActive || locked || L.Browser.mobile) return
       cancelAnimationFrame(frameRef.current)
       frameRef.current = requestAnimationFrame(() => {
         const el = map.getContainer()
@@ -981,6 +1068,16 @@ function TerritoryHitLayer({ territories, drawActive, onParcelClick }) {
     },
   })
   useEffect(() => () => cancelAnimationFrame(frameRef.current), [])
+  // Locking drops the "tappable" cursor and forgets the tap-again-to-go-outward
+  // state at once; unlocking needs nothing (handlers read `locked` live).
+  useEffect(() => {
+    if (!locked) return undefined
+    cancelAnimationFrame(frameRef.current)
+    lastPickRef.current = null
+    const el = map.getContainer()
+    el.style.cursor = ''
+    return undefined
+  }, [locked, map])
   return null
 }
 
@@ -1034,6 +1131,7 @@ function rafCoalesce(fn) {
 }
 
 function ZoomTiltEffect({ tiltRef, isFollowing }) {
+  const tiltOn = useDebugFlag('tilt')
   const syncFrame = useMemo(
     () =>
       rafCoalesce(() => {
@@ -1074,7 +1172,10 @@ function ZoomTiltEffect({ tiltRef, isFollowing }) {
   function syncCloseInTilt() {
     tiltRef.current?.classList.toggle(
       'is-close-in',
-      !isFollowing && map.getZoom() >= CLOSE_IN_TILT_ZOOM
+      tiltOn &&
+        !isFollowing &&
+        !isZooming() &&
+        map.getZoom() >= CLOSE_IN_TILT_ZOOM
     )
   }
   syncCloseInTiltRef.current = syncCloseInTilt
@@ -1112,21 +1213,127 @@ const FOLLOW_ZOOM = MAX_MAP_ZOOM
 // programmaticMoveRef is set right before the setView call below so
 // UserPanDetector (a sibling under the same map) can tell this move apart
 // from a real pinch/drag and not mistake it for one.
+// The camera moves at most once per CAMERA_MIN_INTERVAL_MS, on an animation
+// frame, and NEVER while a zoom is animating or settling (zoomstart ->
+// zoomend + 300 ms, see mapZoomGate): setView/panTo/flyTo mid-pinch fights
+// Leaflet's own zoom animation and re-rasterizes the GL canvases twice. Fixes
+// that arrive meanwhile only update `latestRef`; one catch-up move is applied
+// when the zoom settles.
+const CAMERA_MIN_INTERVAL_MS = 1000
 function NavigationCameraEffect({
   isFollowing,
   playerLocation,
   programmaticMoveRef,
 }) {
   const map = useMap()
+  const followOn = useDebugFlag('followCamera')
+  const latestRef = useRef(playerLocation)
+  latestRef.current = playerLocation
+  const activeRef = useRef(false)
+  activeRef.current = Boolean(isFollowing && followOn)
+  const move = useMemo(
+    () =>
+      throttleFrame(() => {
+        const loc = latestRef.current
+        if (!activeRef.current || !loc) return
+        // Leaflet's own flag is the second line of defence (a zoom the gate
+        // missed, e.g. started by a double-tap before the first event).
+        if (isZooming() || map._animatingZoom) return
+        programmaticMoveRef.current = true
+        map.setView([loc.lat, loc.lng], Math.max(map.getZoom(), FOLLOW_ZOOM), {
+          animate: true,
+          duration: 0.35,
+        })
+      }, CAMERA_MIN_INTERVAL_MS),
+    [map, programmaticMoveRef]
+  )
   useEffect(() => {
-    if (!isFollowing || !playerLocation) return
-    programmaticMoveRef.current = true
-    map.setView(
-      [playerLocation.lat, playerLocation.lng],
-      Math.max(map.getZoom(), FOLLOW_ZOOM),
-      { animate: true, duration: 0.35 }
-    )
-  }, [map, isFollowing, playerLocation, programmaticMoveRef])
+    if (activeRef.current && playerLocation) move()
+  }, [move, isFollowing, followOn, playerLocation])
+  // The one catch-up move after a zoom.
+  useEffect(
+    () =>
+      onZoomSettled(() => {
+        if (activeRef.current) move()
+      }),
+    [move]
+  )
+  useEffect(() => () => move.cancel(), [move])
+  return null
+}
+
+// The run's trail: ONE Leaflet polyline that is only ever APPENDED to
+// (addLatLng for the new fixes). Its `positions` prop is frozen at mount, so
+// react-leaflet never rebuilds it; before, a freshly built array of every point
+// went in on each render and the whole line was re-projected. Appends run at
+// most once a second on a frame and wait out a zoom; a shorter / different
+// path (new run) rebuilds once.
+const PATH_MIN_INTERVAL_MS = 1000
+function LiveRunPath({ path, color, weight }) {
+  const pathOn = useDebugFlag('runPath')
+  const lineRef = useRef(null)
+  const initialRef = useRef(null)
+  if (initialRef.current === null) initialRef.current = toLatLngs(path)
+  const syncedRef = useRef({ count: path.length, first: path[0] ?? null })
+  const latestRef = useRef(path)
+  latestRef.current = path
+  const onRef = useRef(pathOn)
+  onRef.current = pathOn
+  const pathOptions = useMemo(() => ({ color, weight }), [color, weight])
+  const sync = useMemo(
+    () =>
+      throttleFrame(() => {
+        const line = lineRef.current
+        const p = latestRef.current
+        if (!line || !onRef.current || isZooming()) return
+        const done = syncedRef.current
+        if (p.length < done.count || (p.length > 0 && p[0] !== done.first)) {
+          line.setLatLngs(toLatLngs(p))
+        } else {
+          for (let i = done.count; i < p.length; i += 1) {
+            line.addLatLng([p[i].lat, p[i].lng])
+          }
+        }
+        syncedRef.current = { count: p.length, first: p[0] ?? null }
+      }, PATH_MIN_INTERVAL_MS),
+    []
+  )
+  useEffect(() => {
+    sync()
+  }, [path, pathOn, sync])
+  useEffect(() => onZoomSettled(sync), [sync])
+  useEffect(() => () => sync.cancel(), [sync])
+  return (
+    <Polyline
+      ref={lineRef}
+      positions={initialRef.current}
+      pathOptions={pathOptions}
+      interactive={false}
+    />
+  )
+}
+
+// Feeds mapZoomGate from Leaflet and keeps the crash snapshot's zoom current
+// (zoom at start, the target of an animated zoom, and the settled zoom).
+function ZoomGate() {
+  const map = useMapEvents({
+    zoomstart() {
+      beginZoom()
+      updateSessionSnapshot({ zoom: map.getZoom() })
+    },
+    zoomanim(e) {
+      updateSessionSnapshot({ zoom: e.zoom })
+    },
+    zoomend() {
+      endZoom()
+      updateSessionSnapshot({ zoom: map.getZoom() })
+    },
+  })
+  useEffect(() => {
+    updateSessionSnapshot({ zoom: map.getZoom() })
+    // A map torn down mid-zoom must not leave the gate stuck on.
+    return () => endZoom()
+  }, [map])
   return null
 }
 
@@ -1848,32 +2055,30 @@ function PlayerMarker({ playerLocation, icon, heading, emote, snap, coneDeg }) {
 // gesture that ends right on the boundary from ping-ponging between them.
 // Both are Leaflet zoom levels - MapLibre's 512px tiles put its own zoom
 // one level lower for the same scale.
-// From GLOBE_WARM_ZOOM out (globeZoom.js), the globe is mounted (invisible)
-// and tracking the Leaflet camera, so its tiles are loaded by the time it
-// fades in. Back past it, the globe is disposed (its WebGL context freed).
+// The globe is created lazily at GLOBE_ENTER_ZOOM and destroyed (map.remove(),
+// WebGL context released) as soon as it is hidden again - see GlobeHandoff.
 // Street-level zoom a tapped territory dot dives down to.
 const GLOBE_DIVE_ZOOM = 16
 // Longest the globe waits on the flat map's tiles before fading out anyway.
 const GLOBE_EXIT_WAIT_MS = 1500
-// How long the warm (hidden) globe is kept after the player zooms back in past
-// GLOBE_WARM_ZOOM. Creating a MapLibre globe means a new WebGL context, tile
-// fetches and shader compiles; pinching in and out around zoom 5 used to
-// destroy and rebuild it on every crossing, which is the most expensive thing
-// the zoom does. Kept briefly, then freed so no 2nd context lives at street
-// level. Under memory pressure it is freed at once.
-const GLOBE_DISPOSE_DELAY_MS = 6000
 
 // Leaflet bottoms out at GLOBE_ENTER_ZOOM - the globe takes over from there,
-// all the way out to the whole earth. No pan bounds either way.
-function ZoomRangeLimiter() {
+// all the way out to the whole earth. No pan bounds either way. During a run
+// (or with the globe off) the floor is one level higher, so the globe can
+// never be reached: no second WebGL context, no whole-world tile load.
+function ZoomRangeLimiter({ runActive, globeOn }) {
   const map = useMap()
   useEffect(() => {
-    map.setMinZoom(GLOBE_ENTER_ZOOM)
     map.setMaxZoom(MAX_MAP_ZOOM)
     // Leaflet clamps a pinch/wheel/double-tap past the limit and eases back.
     if (map.getZoom() > MAX_MAP_ZOOM)
       map.setZoom(MAX_MAP_ZOOM, { animate: false })
   }, [map])
+  useEffect(() => {
+    const floor = runActive ? GLOBE_RUN_MIN_ZOOM : GLOBE_ENTER_ZOOM
+    // setMinZoom re-clamps the current zoom itself when it is below the floor.
+    map.setMinZoom(floor)
+  }, [map, runActive, globeOn])
   return null
 }
 
@@ -1908,46 +2113,29 @@ function MapViewMemory({ isFollowing }) {
   return null
 }
 
-// Warms the globe up as the player zooms out toward it, keeps its camera in
-// step with Leaflet's, and reveals it once Leaflet is zoomed all the way out.
-// Never during a tracked run - NavigationCameraEffect owns the camera then.
+// Creates the globe the first time the player reaches GLOBE_ENTER_ZOOM, and
+// only then (nothing exists at any other zoom). It is destroyed again as soon
+// as it is hidden (see the effect in TerritoryMap). Never during a run - the
+// zoom floor already prevents it, this is the second guard - and never while
+// the globe is switched off.
 function GlobeHandoff({
-  isFollowing,
+  runActive,
+  globeOn,
   onGlobeCamera,
   onRevealGlobe,
   globeMountedRef,
 }) {
-  const disposeTimerRef = useRef(null)
-  const cancelDispose = () => {
-    clearTimeout(disposeTimerRef.current)
-    disposeTimerRef.current = null
-  }
-  useEffect(() => cancelDispose, [])
   const map = useMapEvents({
     moveend() {
+      if (runActive || !globeOn) return
       const zoom = map.getZoom()
-      if (isFollowing || zoom > GLOBE_WARM_ZOOM) {
-        if (isFollowing || isLowMemory()) {
-          cancelDispose()
-          onGlobeCamera(null)
-        } else if (globeMountedRef.current && !disposeTimerRef.current) {
-          disposeTimerRef.current = setTimeout(() => {
-            disposeTimerRef.current = null
-            // Back out toward the globe meanwhile: it stays.
-            if (map.getZoom() > GLOBE_WARM_ZOOM) onGlobeCamera(null)
-          }, GLOBE_DISPOSE_DELAY_MS)
-        }
-        return
-      }
-      cancelDispose()
+      if (zoom > GLOBE_ENTER_ZOOM) return
       const c = map.getCenter()
-      if (zoom <= GLOBE_ENTER_ZOOM) {
-        recordMapBreadcrumb('globe-reveal', { zoom, heapMB: heapMB() })
-      } else if (!globeMountedRef.current) {
+      if (!globeMountedRef.current) {
         recordMapBreadcrumb('globe-create', { zoom, heapMB: heapMB() })
       }
       onGlobeCamera({ lat: c.lat, lng: c.lng, zoom: zoom - 1 })
-      if (zoom <= GLOBE_ENTER_ZOOM) onRevealGlobe()
+      onRevealGlobe()
     },
   })
   return null
@@ -1999,6 +2187,7 @@ function TerritoryGlobe({
   playerColor,
   onExit,
   onContextLost,
+  onCreateFailed,
 }) {
   const containerRef = useRef(null)
   const glMapRef = useRef(null)
@@ -2006,6 +2195,8 @@ function TerritoryGlobe({
   onExitRef.current = onExit
   const onLostRef = useRef(onContextLost)
   onLostRef.current = onContextLost
+  const onFailedRef = useRef(onCreateFailed)
+  onFailedRef.current = onCreateFailed
   const dots = useMemo(
     () => territoryDotsGeoJSON(territories, currentUserId, playerColor),
     [territories, currentUserId, playerColor]
@@ -2018,29 +2209,43 @@ function TerritoryGlobe({
   cameraRef.current = camera
 
   useEffect(() => {
-    const glMap = new MapLibreMap({
-      container: containerRef.current,
-      style: styleUrl || BASEMAP_STYLE_URL,
-      transformRequest: mapTransformRequest,
-      center: [camera.lng, camera.lat],
-      zoom: camera.zoom,
-      minZoom: 0,
-      maxZoom: GLOBE_EXIT_ZOOM - 1,
-      dragRotate: false,
-      pitchWithRotate: false,
-      // Cheap context: capped pixel ratio, small tile cache.
-      pixelRatio: Math.min(window.devicePixelRatio || 1, GLOBE_MAX_PIXEL_RATIO),
-      maxTileCacheSize: GLOBE_TILE_CACHE,
-      attributionControl: { compact: true },
-    })
+    let glMap
+    try {
+      glMap = new MapLibreMap({
+        container: containerRef.current,
+        style: styleUrl || BASEMAP_STYLE_URL,
+        transformRequest: mapTransformRequest,
+        center: [camera.lng, camera.lat],
+        zoom: camera.zoom,
+        minZoom: 0,
+        maxZoom: GLOBE_EXIT_ZOOM - 1,
+        dragRotate: false,
+        pitchWithRotate: false,
+        // Cheap context: capped pixel ratio, no antialiasing, small tile cache.
+        pixelRatio: mapPixelRatio(GLOBE_MAX_PIXEL_RATIO),
+        canvasContextAttributes: { antialias: false },
+        maxTileCacheSize: GLOBE_TILE_CACHE,
+        attributionControl: { compact: true },
+      })
+    } catch (err) {
+      // No WebGL context to be had: stay on the flat map, never reload.
+      logEvent('globe', `create failed: ${err?.message || err}`)
+      onFailedRef.current?.()
+      return undefined
+    }
     glMap.touchZoomRotate.disableRotation()
     glMapRef.current = glMap
 
     // A lost WebGL context leaves a blank sphere. MapLibre restores itself on
     // 'webglcontextrestored', but the flat map is right there - drop back to
     // it and let the globe be re-created fresh on the next zoom-out.
-    glMap.on('webglcontextlost', () => onLostRef.current?.())
-
+    glMap.on('webglcontextlost', (e) => {
+      // Keep the browser from "restoring" the context behind our back: the
+      // flat map is right there and the globe is re-created fresh next time.
+      e?.originalEvent?.preventDefault?.()
+      logEvent('globe', 'webgl context lost')
+      onLostRef.current?.()
+    })
     // Pre-render the whole-earth zoom while still hidden, so pulling back
     // into space on reveal draws from cached tiles instead of popping them
     // in mid-flight - then go back to shadowing the Leaflet camera.
@@ -2119,8 +2324,23 @@ function TerritoryGlobe({
     })
 
     return () => {
-      glMap.remove()
       glMapRef.current = null
+      try {
+        // Hand the WebGL context back now instead of waiting for the GC:
+        // iOS caps the live contexts per page.
+        glMap
+          .getCanvas()
+          ?.getContext?.('webgl2')
+          ?.getExtension?.('WEBGL_lose_context')
+          ?.loseContext()
+      } catch {
+        // already lost / torn down
+      }
+      try {
+        glMap.remove()
+      } catch {
+        // a half-built map must not break the unmount
+      }
     }
     // The camera is only the starting view - re-creating on every change
     // would fight the player's own panning.
@@ -2304,7 +2524,7 @@ export default function TerritoryMap({
   mapStyleUrl,
   zones = null,
   ambience,
-  animatedMarkerHero,
+  animatedMarkerHero: animatedMarkerHeroProp,
   heroEmoteAsset = null,
   heroEmotePaused = false,
   playerMoving,
@@ -2324,6 +2544,7 @@ export default function TerritoryMap({
   routeAnchorPoint,
   reviewRun = null,
   onParcelClick,
+  runActive = false,
   onMapReady,
   headingUp = false, // follow mode: true = heading-up, false = north-up
 }) {
@@ -2342,7 +2563,9 @@ export default function TerritoryMap({
   // Heading-up rotation during a run (see MapRotation.jsx). `rotInfo` only
   // changes a few times per run (bucketed), never per GPS fix.
   const rotateSetting = useRotateWhileRunning()
-  const rotationEnabled = MAP_ROTATION_ENABLED && rotateSetting && isTracking
+  const tiltOn = useDebugFlag('tilt')
+  const rotationEnabled =
+    MAP_ROTATION_ENABLED && tiltOn && rotateSetting && isTracking
   const mapDebugRef = useRef(null)
   const mapDebug = useMapDebug()
   const [rotInfo, setRotInfo] = useState({ rot: 0 })
@@ -2364,12 +2587,40 @@ export default function TerritoryMap({
   const globeMountedRef = useRef(false)
   globeMountedRef.current = Boolean(globeCamera)
   const lowMemory = useLowMemory()
-  const globeDisabled = lowMemory
+  const flags = useDebugFlags()
+  const globeOn = isGlobeAllowed() && !lowMemory && flags.globe
   // The globe is gone (disposed, or its context was lost): never leave the
   // visible flag up, or the next mount would fade in on its own.
   useEffect(() => {
     if (!globeCamera) setGlobeVisible(false)
   }, [globeCamera])
+  // A run starts, or the globe is switched off / unavailable: tear it down.
+  useEffect(() => {
+    if (runActive || !globeOn) {
+      setGlobeVisible(false)
+      setGlobeCamera(null)
+    }
+  }, [runActive, globeOn])
+  // Hidden = gone. After the fade-out the globe is unmounted, which runs
+  // map.remove() and releases its WebGL context.
+  useEffect(() => {
+    if (!globeCamera || globeVisible) return undefined
+    const t = setTimeout(() => setGlobeCamera(null), GLOBE_FADE_MS + 150)
+    return () => clearTimeout(t)
+  }, [globeCamera, globeVisible])
+  // While the globe is up the flat map underneath is paused: its overlays
+  // (territories, weather) unmount once the fade-in has covered them, and the
+  // tilt container stops being painted (CSS .is-globe). They come back when the
+  // globe is dismissed.
+  const [flatPaused, setFlatPaused] = useState(false)
+  useEffect(() => {
+    if (!globeVisible) {
+      setFlatPaused(false)
+      return undefined
+    }
+    const t = setTimeout(() => setFlatPaused(true), GLOBE_FADE_MS + 100)
+    return () => clearTimeout(t)
+  }, [globeVisible])
   const baseGlMapRef = useRef(null)
   // Leaflet is lined up underneath first, and the globe only fades once the
   // flat map has finished drawing there - otherwise the fade reveals tiles
@@ -2398,6 +2649,12 @@ export default function TerritoryMap({
       setGlobeVisible(false)
     }
   }, [isFollowing, highlightOwnerId, highlightParcelId])
+  // Heavy decoration switches: the hidden debug panel (mapDebugFlags) and low
+  // memory. `lite` = a run is active: no hatch / glow on territories.
+  const heroAnimOn = flags.heroAnim
+  const territoriesOn = flags.territoryLayers
+  // Sprite animation off = the static avatar marker instead of the sheet.
+  const animatedMarkerHero = heroAnimOn ? animatedMarkerHeroProp : null
 
   // `{playerLocation && <PlayerMarker/>}` below used to gate on
   // playerLocation directly - GamePage.jsx's own playerLocation always
@@ -2517,7 +2774,7 @@ export default function TerritoryMap({
   return (
     <div
       ref={rootRef}
-      className={`territory-map${globeVisible ? ' is-globe' : ''}${focusTerritory ? ' is-focus-locked' : ''}`}
+      className={`territory-map${globeVisible ? ' is-globe' : ''}${flatPaused ? ' is-flat-paused' : ''}${runActive ? ' is-run' : ''}${focusTerritory ? ' is-focus-locked' : ''}`}
       style={
         ambience?.filter ? { '--ambience-filter': ambience.filter } : undefined
       }
@@ -2542,50 +2799,29 @@ export default function TerritoryMap({
             zones={zones}
           />
 
-          {mergedTerritories.map((t) => {
-            const isMine = Boolean(currentUserId) && t.ownerId === currentUserId
-            const isHighlighted = highlightParcelId
-              ? t.sourceIds.includes(highlightParcelId)
-              : highlightOwnerId === t.ownerId
-            return (
-              <TerritoryPolygon
-                key={t.id}
-                t={t}
-                isMine={isMine}
-                isHighlighted={isHighlighted}
-                playerColor={playerColor}
-                shielded={shieldedIds.has(t.id)}
-                night={ambience?.phase === 'night'}
-              />
-            )
-          })}
-          {mergedTerritories
-            .filter((t) => shieldedIds.has(t.id))
-            .map((t) => (
-              <Marker
-                key={`shield-${t.id}`}
-                position={polygonCentroid(t.points)}
-                icon={SHIELD_MARKER_ICON}
-                interactive={false}
-                keyboard={false}
-                zIndexOffset={200}
-              />
-            ))}
+          <TerritoryLayers
+            territories={mergedTerritories}
+            shieldedIds={shieldedIds}
+            currentUserId={currentUserId}
+            highlightParcelId={highlightParcelId}
+            highlightOwnerId={highlightOwnerId}
+            playerColor={playerColor}
+            night={ambience?.phase === 'night'}
+            lite={runActive}
+            hidden={flatPaused || !territoriesOn}
+          />
           <TerritoryHitLayer
             territories={mergedTerritories}
             drawActive={drawActive || Boolean(focusTerritory)}
+            locked={runActive}
             onParcelClick={onParcelClick}
           />
 
-          {livePath.length > 0 && (
-            <Polyline
-              positions={toLatLngs(livePath)}
-              pathOptions={{
-                color: trailColor || '#E63946',
-                weight: reviewRun ? 2 : 4,
-              }}
-            />
-          )}
+          <LiveRunPath
+            path={livePath}
+            color={trailColor || '#E63946'}
+            weight={reviewRun ? 2 : 4}
+          />
 
           {claimRing && (
             <Polygon
@@ -2735,10 +2971,12 @@ export default function TerritoryMap({
           <InvalidateSizeOnMount />
           <SnapToPlayer active={snapToPlayer} playerLocation={playerLocation} />
           <InvalidateSizeOnResume glMapRef={baseGlMapRef} />
-          <ZoomRangeLimiter />
+          <ZoomGate />
+          <ZoomRangeLimiter runActive={runActive} globeOn={globeOn} />
           <MapViewMemory isFollowing={isFollowing} />
           <GlobeHandoff
-            isFollowing={isFollowing}
+            runActive={runActive}
+            globeOn={globeOn}
             onGlobeCamera={setGlobeCamera}
             onRevealGlobe={() => setGlobeVisible(true)}
             globeMountedRef={globeMountedRef}
@@ -2767,10 +3005,10 @@ export default function TerritoryMap({
             />
           )}
           <CaptureMapInstance onReady={setMapInstance} />
-          <WeatherLayer ambience={ambience} />
+          {!flatPaused && <WeatherLayer ambience={ambience} />}
         </MapContainer>
       </div>
-      {globeCamera && !globeDisabled && (
+      {globeCamera && globeOn && !runActive && (
         <TerritoryGlobe
           camera={globeCamera}
           visible={globeVisible}
@@ -2781,6 +3019,11 @@ export default function TerritoryMap({
           onExit={exitGlobe}
           onContextLost={() => {
             recordMapBreadcrumb('globe-context-lost', { heapMB: heapMB() })
+            setGlobeVisible(false)
+            setGlobeCamera(null)
+          }}
+          onCreateFailed={() => {
+            recordMapBreadcrumb('globe-create-failed', { heapMB: heapMB() })
             setGlobeVisible(false)
             setGlobeCamera(null)
           }}

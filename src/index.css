@@ -554,14 +554,24 @@ button {
    WebView that was just killed, the decorative GPU work goes: the map's CSS
    colour filter (a full-screen filter pass on every frame of a zoom), its
    transition, and CSS animations. */
-html[data-low-memory] .territory-map-tiles {
+/* html[data-dbg-no-ambience]: the same filter switched off from the hidden
+   debug panel (utils/mapDebugFlags.js), for bisecting the zoom crash. */
+html[data-low-memory] .territory-map-tiles,
+html[data-dbg-no-ambience] .territory-map-tiles,
+html[data-dbg-no-ambience] .territory-globe .maplibregl-canvas {
   filter: none !important;
   transition: none !important;
   will-change: auto !important;
 }
-html[data-low-memory] .territory-map *,
-html[data-low-memory] .territory-map *::before,
-html[data-low-memory] .territory-map *::after {
+html[data-low-memory]
+  .territory-map
+  *:not(.animated-sprite):not(.animated-sprite *),
+html[data-low-memory]
+  .territory-map
+  *:not(.animated-sprite):not(.animated-sprite *)::before,
+html[data-low-memory]
+  .territory-map
+  *:not(.animated-sprite):not(.animated-sprite *)::after {
   animation: none !important;
 }
 

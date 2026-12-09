@@ -1,33 +1,27 @@
 // One switch for "this device is short on memory": heavy, decorative layers
-// (the hidden globe, hero sprite animation, the CSS
-// ambience filter) check it and degrade or turn off.
+// (the hidden globe, the CSS ambience filter, map extras) check it and degrade
+// or turn off. Hero sprite animation NEVER checks it - heroes always play.
 //
 // It turns ON when
 //   * native code reports a memory warning / low-memory trim (iOS
 //     didReceiveMemoryWarning, Android onTrimMemory) -> 'fahhkit:memory-warning'
 //   * the WebView's render process was killed on the previous run (the next
 //     start comes up already degraded, so it does not die the same way)
-//   * the device reports <= 2 GB (navigator.deviceMemory)
-// and stays on for COOLDOWN_MS (persisted, so it survives the restart), then
-// the next launch is back to full quality. <html data-low-memory> mirrors it
+//   * the device is a low-RAM one (devicePerf.js: native isLowRamDevice / < 4 GB,
+//     or navigator.deviceMemory under 4)
+// and stays on for COOLDOWN_MS (2 min, in memory only - a restart starts at
+// full quality). <html data-low-memory> mirrors it
 // for CSS.
 import { useSyncExternalStore } from 'react'
 import { logEvent } from './crashLog'
+import { isLowRamDevice } from './devicePerf'
 
 export const MEMORY_WARNING_EVENT = 'fahhkit:memory-warning'
-const UNTIL_KEY = 'fahhkit_low_mem_until'
-export const COOLDOWN_MS = 30 * 60 * 1000
+const LEGACY_UNTIL_KEY = 'fahhkit_low_mem_until'
+export const COOLDOWN_MS = 2 * 60 * 1000
 
 const listeners = new Set()
 let lowUntil = 0
-
-function readPersisted() {
-  try {
-    return Number(localStorage.getItem(UNTIL_KEY)) || 0
-  } catch {
-    return 0
-  }
-}
 
 function apply(on) {
   if (typeof document === 'undefined') return
@@ -36,20 +30,13 @@ function apply(on) {
 }
 
 export function isLowMemory(now = Date.now()) {
-  if (typeof navigator !== 'undefined' && navigator.deviceMemory <= 2) {
-    return true
-  }
+  if (isLowRamDevice()) return true
   return lowUntil > now
 }
 
 export function markMemoryPressure(source = 'unknown', now = Date.now()) {
   const was = isLowMemory(now)
   lowUntil = now + COOLDOWN_MS
-  try {
-    localStorage.setItem(UNTIL_KEY, String(lowUntil))
-  } catch {
-    // not persisted - still degraded for this session
-  }
   apply(true)
   logEvent('memory', `pressure from ${source}; degrading heavy layers`)
   if (!was) listeners.forEach((fn) => fn(true))
@@ -70,7 +57,14 @@ export function useLowMemory() {
 }
 
 export function installMemoryPressure() {
-  lowUntil = readPersisted()
+  // Not persisted any more: drop the old 30-minute value a previous version
+  // saved, so it can't degrade a fresh launch.
+  try {
+    localStorage.removeItem(LEGACY_UNTIL_KEY)
+  } catch {
+    // ignore
+  }
+  lowUntil = 0
   apply(isLowMemory())
   if (typeof window === 'undefined') return
   window.addEventListener(MEMORY_WARNING_EVENT, (e) =>

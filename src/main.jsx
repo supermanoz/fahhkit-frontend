@@ -24,6 +24,8 @@ import {
   installMemoryPressure,
   markMemoryPressure,
 } from './utils/memoryPressure.js'
+import { installDevicePerf } from './utils/devicePerf.js'
+import { describePreviousSession } from './utils/sessionSnapshot.js'
 import {
   installMapBreadcrumbFlush,
   reportPreviousMapBreadcrumb,
@@ -31,6 +33,7 @@ import {
 
 installGlobalErrorHandlers()
 resetStaleStorage()
+installDevicePerf()
 installMemoryPressure()
 logEvent('boot', 'app start')
 reportPreviousMapBreadcrumb()
@@ -59,6 +62,12 @@ hydrateAuthStorage()
       )
     ) {
       markMemoryPressure('webview-restart')
+      // The WebView was killed by the OS: say what it was doing (zoom, run
+      // state, which debug switches were off) when it went.
+      logEvent(
+        'crash',
+        `webview died; ${describePreviousSession() || 'no snapshot'}`
+      )
     }
   })
   .catch(() => {})

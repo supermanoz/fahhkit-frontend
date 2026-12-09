@@ -10,6 +10,7 @@
 import { App as CapacitorApp } from '@capacitor/app'
 import { isNative } from './geo'
 import { logEvent } from './crashLog'
+import { isZooming, endZoom } from './mapZoomGate'
 
 let active = typeof document === 'undefined' ? true : !document.hidden
 const listeners = new Set()
@@ -29,6 +30,8 @@ function set(next) {
     if (active) delete document.documentElement.dataset.appHidden
     else document.documentElement.dataset.appHidden = '1'
   }
+  // A zoom interrupted by the background never gets its zoomend: release it.
+  if (active && isZooming()) endZoom()
   listeners.forEach((fn) => fn(active))
   if (active) restartLoopingCssAnimations()
 }

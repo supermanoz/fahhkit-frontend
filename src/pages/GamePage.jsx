@@ -113,6 +113,8 @@ import {
   getTopClubsNational,
 } from '../api/territory'
 import { findClubs, getMyClub, inviteToClub } from '../api/club'
+import { afterZoomSettled } from '../utils/mapZoomGate'
+import { updateSessionSnapshot } from '../utils/sessionSnapshot'
 import {
   requestRollout,
   ALREADY_ROLLED_OUT_MESSAGE,
@@ -1442,6 +1444,18 @@ function GamePageInner() {
   // differs per run type). Club War runs (handleStartWarRun) still skip
   // it - a war entry has its own battle-start framing already.
   const [startCountdown, setStartCountdown] = useState(null)
+  // THE one flag for "a run is active or being set up" (any mode, paused
+  // included; the 3-2-1 countdown, GPS runs and indoor training). Territory
+  // taps, the popup and the focus camera all key off this - never a copy.
+  const isRunActive =
+    tracker.status === 'tracking' || startCountdown != null || indoor.active
+  // The crash log's "what was the run doing" - read back at the next start.
+  const runStateLabel = isRunActive
+    ? `${tracker.status === 'tracking' ? 'tracking' : 'setup'}${tracker.paused ? '-paused' : ''}`
+    : 'idle'
+  useEffect(() => {
+    updateSessionSnapshot({ run: runStateLabel })
+  }, [runStateLabel])
   // Who you're about to race (PvP only), shown above the 3-2-1.
   const [countdownVs, setCountdownVs] = useState(null)
   const pendingStartRef = useRef(null)
@@ -2898,15 +2912,24 @@ function GamePageInner() {
     }
   }
 
-  // Debounced (300 ms), one request at a time (a newer call cancels the one
-  // in flight) and skipped when the last answer still covers this spot.
+  // Debounced (400 ms), one request at a time (a newer call cancels the one
+  // in flight), held back while the map is zooming (it then runs once, after
+  // the zoom settles) and skipped when the last answer still covers this spot.
   // `force` (after a run / shield, when the parcels CHANGED) bypasses the
   // coverage check but not the debounce or the cancel.
-  const nearbyRef = useRef({ timer: null, controller: null, covered: null })
+  const nearbyRef = useRef({
+    timer: null,
+    controller: null,
+    covered: null,
+    stopWaiting: null,
+  })
   function refreshNearbyParcels({ force = false } = {}) {
     const state = nearbyRef.current
     clearTimeout(state.timer)
-    state.timer = setTimeout(() => runNearbyRefresh(force), 300)
+    state.stopWaiting?.()
+    state.timer = setTimeout(() => {
+      state.stopWaiting = afterZoomSettled(() => runNearbyRefresh(force))
+    }, 400)
   }
   async function runNearbyRefresh(force) {
     const state = nearbyRef.current
@@ -2938,6 +2961,7 @@ function GamePageInner() {
   useEffect(
     () => () => {
       clearTimeout(nearbyRef.current.timer)
+      nearbyRef.current.stopWaiting?.()
       nearbyRef.current.controller?.abort()
     },
     []
@@ -4067,8 +4091,8 @@ function GamePageInner() {
   // Back, Run This Territory, View Profile, or a run starting). No timer, no
   // backdrop/map/Escape close, and data refreshes update it in place.
   useEffect(() => {
-    if (tracker.status === 'tracking') setHighlightedEntry(null)
-  }, [tracker.status])
+    if (isRunActive) setHighlightedEntry(null)
+  }, [isRunActive])
 
   // Dev/e2e only (stripped from production builds): lets the screenshot spec
   // put the popup into its loading / error states, which no live code path
@@ -4094,7 +4118,7 @@ function GamePageInner() {
     // of the way and the tap just plants a point (DrawClickCatcher) - routes
     // aren't claims, so one may cross someone else's territory. This guard
     // is a second safety net for the "whose ground is this" popup.
-    if (routeDraftMode) return
+    if (routeDraftMode || isRunActive) return
     const isMine = Boolean(user?.id) && parcel.ownerId === user.id
     if (shieldPick) {
       // "Use" in My Shields: this tap chooses the parcel for that shield.
@@ -4268,7 +4292,8 @@ function GamePageInner() {
   // run; needs internet (tiles); closes the profile/popup, flies there and
   // shows a "Viewing <name>'s territory" banner whose Back reopens them.
   const [territoryFocus, setTerritoryFocus] = useState(null)
-  const runBusy = tracker.status !== 'idle' || Boolean(tracker.pendingRun)
+  const runBusy =
+    isRunActive || tracker.status !== 'idle' || Boolean(tracker.pendingRun)
   function handleShowTerritoryOnMap(row, { userId, name, color, from, entry }) {
     const blocked = mapFocusBlockedReason({ runBusy, offline })
     if (blocked) {
@@ -4432,6 +4457,7 @@ function GamePageInner() {
   // since picking a specific row is already an explicit choice), just
   // sourced from the paginated my-parcels list instead of the map.
   function handleViewMyParcel(territory) {
+    if (isRunActive) return
     setTerritoryRunWarning(null)
     const entry = {
       userId: user?.id,
@@ -5890,6 +5916,7 @@ function GamePageInner() {
               : null
           }
           onParcelClick={handleParcelClick}
+          runActive={isRunActive}
           onMapReady={handleMapReady}
         />
       )}

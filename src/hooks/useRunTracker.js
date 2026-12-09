@@ -55,6 +55,7 @@ import {
   stopRunNotification,
 } from '../utils/runNotification'
 import { getRunMode, getRunModeLabel } from '../utils/runModeLabel'
+import { getDebugFlag } from '../utils/mapDebugFlags'
 import {
   VEHICLE_NOTIFICATION_HEADER,
   alertVehicleDiscarded,
@@ -478,7 +479,9 @@ export function useRunTracker() {
         distance: distanceRef.current,
         pace: livePaceRef.current.read(Date.now()),
       }
-      setLive(snapshot)
+      // Hidden debug switch (utils/mapDebugFlags): HUD updates off = no
+      // once-a-second re-render of the page; the run itself is unaffected.
+      if (getDebugFlag('hud')) setLive(snapshot)
       if (!pausedRef.current) {
         updateRunNotification({
           distanceMeters: snapshot.distance,
@@ -490,6 +493,7 @@ export function useRunTracker() {
     liveTimerRef.current = setInterval(publishLive, LIVE_REFRESH_MS)
 
     timerRef.current = setInterval(() => {
+      if (!getDebugFlag('hud')) return
       const now = Date.now()
       setElapsedSeconds(
         Math.round((now - startedAtRef.current.getTime()) / 1000)
