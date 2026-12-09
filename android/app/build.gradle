@@ -21,8 +21,8 @@ android {
         applicationId "com.runconquest.game"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 25
-        versionName "1.0.6"
+        versionCode 26
+        versionName "1.0.7"
         // -Pbackend=test (npm run android:*:test) marks the build as pointing at
         // the TEST backend: "1.0.1-test" in the app info / Play / Firebase.
         if (project.findProperty('backend') == 'test') versionNameSuffix "-test"
