@@ -34,6 +34,10 @@ export function setMapStatsEnabled(on) {
   listeners.forEach((fn) => fn())
 }
 
+export function getGlMap(name) {
+  return gls.get(name)
+}
+
 export function registerGlMap(name, glMap) {
   if (glMap) gls.set(name, glMap)
   else gls.delete(name)

@@ -93,6 +93,7 @@ import {
   isMapStatsEnabled,
   recordMapStats,
   registerGlMap,
+  getGlMap,
 } from '../utils/mapStats'
 import { selectTerritories } from '../utils/territoryView'
 import { loadMapView, saveMapView } from '../utils/mapViewMemory'
@@ -2354,6 +2355,8 @@ const GLOBE_EXIT_WAIT_MS = 1500
 //     in stays free, panning is never touched. Leaflet's minZoom then clamps
 //     pinch, double-tap, wheel, keyboard and every setZoom/flyTo/fitBounds;
 //     the zoomend check is the backstop.
+//     The lock is set ONCE per run, at that first settle level, and is never
+//     re-armed by later zooms (no ratchet).
 //  3. Run ends: normal limits and handlers are restored. A restored run
 //     (runActive true on mount) goes through the same steps.
 // `zoomLockedRef` tells the follow camera and the recenter to keep the zoom.
@@ -2366,18 +2369,43 @@ const ZOOM_USER_HANDLERS = [
   'boxZoom',
   'keyboard',
 ]
-function ZoomRangeLimiter({
-  runActive,
-  runReady,
-  isFollowing,
-  globeOn,
-  zoomLockedRef,
-}) {
+function ZoomRangeLimiter({ runActive, runReady, isFollowing, zoomLockedRef }) {
   const map = useMap()
   const followOn = useDebugFlag('followCamera')
   const followRef = useRef(false)
   followRef.current = Boolean(isFollowing && followOn)
   const disabledRef = useRef([])
+  // The zoom the run is locked at (null = not locked). One safety net below
+  // reads it, whichever path moved the zoom.
+  const limitRef = useRef(null)
+  // Debug log on every zoomend: run/lock state, zoom, and the Leaflet and
+  // MapLibre (base + labels) minZooms.
+  useEffect(() => {
+    const log = guarded('zoom-debug-log', () => {
+      const gl = (k) => getGlMap(k)?.getMinZoom?.()
+      logEvent(
+        'zoom',
+        `zoomend run=${runActive} ready=${runReady} locked=${zoomLockedRef.current} ` +
+          `limit=${limitRef.current} z=${map.getZoom()} min=${map.getMinZoom()} ` +
+          `glBase=${gl('base')} glLabels=${gl('labels')}`
+      )
+    })
+    map.on('zoomend', log)
+    return () => map.off('zoomend', log)
+  }, [map, runActive, runReady, zoomLockedRef])
+  // Safety net: while locked, ANY zoom below the limit (programmatic, bounce,
+  // restore) snaps back. Listens to 'zoom' too, so it also catches mid-pinch.
+  useEffect(() => {
+    const snap = guarded('zoom-safety-net', () => {
+      const limit = limitRef.current
+      if (limit !== null && map.getZoom() < limit - 1e-6) {
+        logEvent('zoom', `snap-back z=${map.getZoom()} -> ${limit}`)
+        map.setZoom(limit, { animate: false })
+      }
+    })
+    map.on('zoom zoomend', snap)
+    return () => map.off('zoom zoomend', snap)
+  }, [map])
   useEffect(() => {
     map.setMaxZoom(MAX_MAP_ZOOM)
     // Leaflet clamps a pinch/wheel/double-tap past the limit and eases back.
@@ -2387,10 +2415,23 @@ function ZoomRangeLimiter({
   // Steps 1 and 3.
   useEffect(() => {
     zoomLockedRef.current = false
+    limitRef.current = null
     if (!runActive) {
       map.setMinZoom(GLOBE_ENTER_ZOOM)
       return undefined
     }
+    // While touchZoom is off Leaflet's CSS flips the map to
+    // `touch-action: pinch-zoom` (native WebView zoom, and pageZoomGuard
+    // exempts .leaflet-container). `none` for the whole run: Leaflet does its
+    // own pan/pinch from touch events. (pan-x pan-y would hand drags to the
+    // browser and cancel Leaflet's pointer drag.)
+    const container = map.getContainer()
+    container.style.touchAction = 'none'
+    const stopGesture = (e) => e.preventDefault() // iOS gesture* pinch
+    const gestureEvents = ['gesturestart', 'gesturechange', 'gestureend']
+    gestureEvents.forEach((n) =>
+      container.addEventListener(n, stopGesture, { passive: false })
+    )
     // setMinZoom re-clamps the current zoom itself when it is below the floor.
     map.setMinZoom(GLOBE_RUN_MIN_ZOOM)
     disabledRef.current = ZOOM_USER_HANDLERS.filter((n) => map[n]?.enabled?.())
@@ -2400,29 +2441,36 @@ function ZoomRangeLimiter({
     // would reach the error boundary.
     return () => {
       zoomLockedRef.current = false
+      limitRef.current = null
+      container.style.touchAction = ''
+      gestureEvents.forEach((n) =>
+        container.removeEventListener(n, stopGesture)
+      )
       disabledRef.current.forEach((n) =>
         guarded('zoom-restore-handler', () => map[n]?.enable?.())()
       )
       disabledRef.current = []
       guarded('zoom-restore-min', () => map.setMinZoom(GLOBE_ENTER_ZOOM))()
     }
-  }, [map, runActive, globeOn, zoomLockedRef])
+  }, [map, runActive, zoomLockedRef])
   // Step 2.
   useEffect(() => {
-    if (!runActive || !runReady) return undefined
+    // Locked once per run (limitRef is reset only when the run starts/ends):
+    // runReady flapping must not re-lock at a higher zoom.
+    if (!runActive || !runReady || limitRef.current !== null) return undefined
     const readyAt = Date.now()
     let timer = null
-    let limit = null
-    const enforce = guarded('zoom-lock', () => {
-      if (limit !== null && map.getZoom() < limit)
-        map.setZoom(limit, { animate: false })
-    })
+    const onZoomEvent = () => arm()
     const lock = guarded('zoom-lock-set', () => {
-      limit = Math.min(MAX_MAP_ZOOM, map.getZoom())
+      const limit = Math.min(MAX_MAP_ZOOM, map.getZoom())
+      // The first settle level; later zooms never move it. The safety net
+      // (limitRef) does the enforcing.
+      map.off('zoomstart zoomend', onZoomEvent)
       map.setMinZoom(limit)
+      limitRef.current = limit
       zoomLockedRef.current = true
       disabledRef.current.forEach((n) => map[n]?.enable?.())
-      map.on('zoomend', enforce)
+      logEvent('zoom', `lock set limit=${limit}`)
     })
     const arm = (ms = ZOOM_LOCK_QUIET_MS) => {
       clearTimeout(timer)
@@ -2437,14 +2485,14 @@ function ZoomRangeLimiter({
       if (followingIn) return arm(300)
       lock()
     })
-    const onZoomEvent = () => arm()
+    // Only until the lock is set: the route fit, restored view and follow
+    // camera each restart the quiet wait.
     map.on('zoomstart zoomend', onZoomEvent)
     arm()
     return () => {
       clearTimeout(timer)
       guarded('zoom-lock-off', () => {
         map.off('zoomstart zoomend', onZoomEvent)
-        map.off('zoomend', enforce)
       })()
     }
   }, [map, runActive, runReady, zoomLockedRef])
@@ -3205,6 +3253,9 @@ export default function TerritoryMap({
           center={[center.lat, center.lng]}
           zoom={17}
           maxZoom={MAX_MAP_ZOOM}
+          // A pinch past minZoom otherwise zooms out visually and only
+          // bounces back on release - to the player that IS zooming out.
+          bounceAtZoomLimits={false}
           scrollWheelZoom
           zoomControl={false}
           attributionControl={false}
@@ -3410,7 +3461,6 @@ export default function TerritoryMap({
             runActive={runActive}
             runReady={runReady}
             isFollowing={isFollowing}
-            globeOn={globeOn}
             zoomLockedRef={zoomLockedRef}
           />
           <MapViewMemory isFollowing={isFollowing} />
