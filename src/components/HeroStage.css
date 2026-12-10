@@ -1,25 +1,27 @@
-/* HeroStage.jsx - hero-coloured platform background behind a hero sprite/
-   emote. Fixed aspect ratio (matches stage.webp's own 1000x778), so every
-   call site gets the same proportions regardless of its own width - set
-   width (or max-width) on .hero-stage from the call site, height follows.
-   No background of its own (see git history for the version that had one) -
-   stage.webp's own transparent corners are meant to show whatever panel
-   colour already sits behind HeroStage in a given screen, not a white box
-   of its own; every call site that used to have a separate white wrapper
-   had that stripped too (see each one's own CSS for the specific rule). */
+/* HeroStage.jsx - podium background behind a hero sprite/emote (HeroDetailModal,
+   EmoteShowcase, PvP). The stage is the podium's own 1199x1312 ratio by default
+   (set width, height follows); call sites that fill a fixed box override
+   aspect-ratio and the podium art then centres inside it at full height. The
+   hero stands on the platform via --feet-x/--feet-y/--feet-drop (HeroStage.jsx),
+   the same anchor HeroPodium.css uses. */
 .hero-stage {
   position: relative;
   width: 100%;
-  aspect-ratio: 1000 / 778;
-  border-radius: 16px;
-  /* visible, not hidden - a hero sized off this box's own measured height
-     (see HeroStage.jsx) can still, briefly or on an unusual viewport, end
-     up taller than the box; overflow: hidden there clipped it at the top
-     (see git history - that was the bug this version was rewritten to
-     fix), and nothing here needs clipping any more since every parent of
-     the stage was also opened up (see each call site's own CSS). */
+  aspect-ratio: 1199 / 1312;
+  /* Never clip the hero (idle animation can bob above the box). */
   overflow: visible;
   isolation: isolate;
+}
+
+/* Podium-ratio box, full height, centred; everything is positioned in it. */
+.hero-stage-art {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  aspect-ratio: 1199 / 1312;
+  max-width: 100%;
+  transform: translateX(-50%);
 }
 
 .hero-stage-bg {
@@ -27,78 +29,28 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: fill;
   display: block;
 }
 
-/* Subtle idle pulse on the stage's own glow, opacity-only (no filter/blur,
-   nothing animated that would cost more than a cheap opacity tween) - the
-   hero sprite itself is the only thing that "moves" on this stage. */
-.hero-stage-glow {
-  position: absolute;
-  left: 50%;
-  top: 34%;
-  width: 72%;
-  height: 48%;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgba(255, 255, 255, 0.4) 0%,
-    rgba(255, 255, 255, 0) 70%
-  );
-  opacity: 0.5;
-  animation: hero-stage-glow-pulse 3.4s ease-in-out infinite;
-  pointer-events: none;
-  will-change: opacity;
-}
-
-@keyframes hero-stage-glow-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 0.7;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hero-stage-glow {
-    animation: none;
-    opacity: 0.55;
-  }
-}
-
-/* Bottom-anchored and horizontally centred, not flex-filled - the hero now
-   brings its own correct height (HeroStage.jsx sizes it off the stage's
-   own measured box, see there), so this just needs to plant its bottom
-   edge near the platform's surface. 12% up from the stage's own bottom
-   edge (not flush - every hero's idle frame already has a few percent of
-   empty margin below the feet) - checked by compositing a hero frame onto
-   stage.webp and eyeballing it against the Nova reference the brief was
-   built from. */
+/* Bottom-centre of the figure = the feet point; --feet-drop pushes the
+   frame's empty margin under the boots back down past it. */
 .hero-stage-figure {
   position: absolute;
-  left: 50%;
-  bottom: 12%;
-  transform: translateX(-50%);
+  left: var(--feet-x);
+  top: var(--feet-y);
+  transform: translate(-50%, calc(-100% + var(--feet-drop, 0px)));
   display: flex;
   justify-content: center;
 }
 
-/* HeroDetailModal's own slide content (see its call site) fills this box
-   itself instead of being a hero-sized child positioned within it - full
-   coverage, not bottom-anchored, so its own badges/drag target still read
-   off the whole stage area the way they did before HeroStage existed.
-   `inset: 0` alone overrides the base rule's left/bottom/transform (this
-   selector is more specific) - it must NOT be followed by `left: auto`/
-   `bottom: auto`, which would cancel that stretch right back out and leave
-   the box sized to its own content, pinned by top+right only (the bug this
-   was fixed for: the hero rendered jammed against the stage's right edge,
-   overlapping the next arrow, with the platform empty in the middle). */
+/* HeroDetailModal's slider fills the area above the feet (its bottom edge is
+   the feet line) and bottom-aligns the hero in it. */
 .hero-stage-figure.is-full {
-  inset: 0;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--feet-y);
   transform: none;
-  align-items: stretch;
+  align-items: flex-end;
 }

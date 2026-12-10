@@ -471,12 +471,24 @@
   width: 100%;
   height: 100%;
 }
-.pvp-arena-slot .hero-stage-bg,
-.pvp-arena-slot .hero-stage-glow {
+.pvp-arena-slot .hero-stage-bg {
   display: none;
 }
+/* No podium here: the art box is the whole slot, the hero is 80% of it and
+   stands on its bottom edge (the slot is sized for that, see above). */
+.pvp-arena-slot .hero-stage-art {
+  left: 0;
+  width: 100%;
+  max-width: none;
+  aspect-ratio: auto;
+  transform: none;
+  --hero-scale: 0.8;
+}
 .pvp-arena-slot .hero-stage-figure {
+  left: 50%;
+  top: auto;
   bottom: 0;
+  transform: translateX(-50%);
 }
 /* dim "?" badge standing on the right podium */
 .pvp-arena-unknown {

@@ -61,12 +61,20 @@
 .hero-modal-stage {
   position: relative;
   flex-shrink: 0;
-  height: clamp(150px, 34vh, 340px);
-  height: clamp(150px, 34dvh, 340px);
+  /* ~1.3x the old clamp(150px, 34dvh, 340px). The podium art is 1199:1312 and
+     as wide as it is tall x0.914, so the height is also capped by the card's
+     width (max 400px, ~16px gutter each side) to keep it from being clipped. */
+  height: min(
+    clamp(195px, 44vh, 440px),
+    calc(min(400px, 100vw - 32px) / 0.914)
+  );
+  height: min(
+    clamp(195px, 44dvh, 440px),
+    calc(min(400px, 100vw - 32px) / 0.914)
+  );
   display: flex;
   align-items: center;
   justify-content: center;
-  padding-top: 16px;
   border-radius: 17px 17px 0 0;
   /* overflow-x only (was overflow: hidden) - the emote slider still needs
      to clip a dragged-past-the-edge slide horizontally, but hiding the
@@ -84,8 +92,14 @@
    reachable without a long scroll. */
 @media (max-height: 700px) {
   .hero-modal-stage {
-    height: clamp(130px, 27vh, 260px);
-    height: clamp(130px, 27dvh, 260px);
+    height: min(
+      clamp(170px, 35vh, 340px),
+      calc(min(400px, 100vw - 32px) / 0.914)
+    );
+    height: min(
+      clamp(170px, 35dvh, 340px),
+      calc(min(400px, 100vw - 32px) / 0.914)
+    );
   }
 }
 
@@ -94,12 +108,10 @@
   align-items: stretch;
 }
 
-/* HeroStage.css's own .hero-stage defaults to sizing itself off its own
-   width via aspect-ratio - here it instead needs to fill the fixed-height
-   box .hero-modal-stage above already sets (clamp(200px, 34vh, 36vh), not
-   a 1000:778 ratio), so the aspect-ratio box would either leave a gap or
-   get clipped by this parent. Filling the box and letting the <img>'s own
-   object-fit: contain handle any mismatch avoids both. */
+/* HeroStage.css sizes .hero-stage off its width via aspect-ratio - here it
+   fills the fixed-height box .hero-modal-stage sets instead, and the podium art
+   centres inside it at full height (so the sprite height, measured off this
+   box in HeroDetailModal.jsx, matches the art height exactly). */
 .hero-modal-stage-bg.hero-stage {
   width: 100%;
   height: 100%;
@@ -119,7 +131,7 @@
    asked for. --- */
 .hero-emote-slide {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
   cursor: pointer;
   touch-action: pan-y;
@@ -128,6 +140,8 @@
 .hero-emote-slide-figure {
   position: relative;
   display: inline-flex;
+  /* Boots, not the frame's empty bottom margin, sit on the platform. */
+  margin-bottom: calc(-1 * var(--feet-drop, 0px));
 }
 
 /* A light dim, not grayscale - a locked emote still plays (see
