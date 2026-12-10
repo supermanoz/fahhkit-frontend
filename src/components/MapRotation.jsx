@@ -1,11 +1,12 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import { useMap } from 'react-leaflet'
 import { IconCompassNeedle } from './GameIcons'
 import { useHeading } from '../hooks/useHeading'
 import { installRotationSupport } from '../utils/leafletRotation'
 import { isNative } from '../utils/geo'
+import { logEvent } from '../utils/crashLog'
 import { isMapDebugEnabled } from '../utils/mapDebug'
 import { afterZoomSettled, isZooming } from '../utils/mapZoomGate'
 import { mapPixelRatio } from '../utils/devicePerf'
@@ -31,6 +32,7 @@ import {
 // show (a circle around the screen, plus the lower-third shift): that is the
 // extra tile / canvas cost, and it is only paid during a run.
 
+const ROTOR_STEP_MS = 150 // gap between the staged steps of turning rotation on
 const STEP_MS = 250 // one heading step
 const MODE_MS = 400 // switching mode / leaving the run
 const GL_MAX_PIXEL_RATIO = 1.5 // the bigger canvas must not blow memory
@@ -70,6 +72,7 @@ export function MapRotationController({
     hinted: false,
     needle: null,
   })
+  const [grown, setGrown] = useState(false)
   const enabledRef = useRef(enabled)
   enabledRef.current = enabled
   const followingRef = useRef(following)
@@ -162,13 +165,20 @@ export function MapRotationController({
     if (!s.big) {
       s.big = true
       rotor.classList.add('is-rotor')
-      const gl = glMapRef?.current
-      if (gl?.setPixelRatio) {
-        s.pixelRatio = gl.getPixelRatio?.() ?? window.devicePixelRatio
-        gl.setPixelRatio(mapPixelRatio(GL_MAX_PIXEL_RATIO))
-      }
     }
     map.invalidateSize({ animate: false })
+  }
+
+  // Step 1 of turning the rotation on: the canvases get the lower pixel ratio
+  // FIRST (that frees memory), the container is enlarged in a later step
+  // (growRotor), so the two GL resizes never land in the same frame.
+  function lowerPixelRatio() {
+    const s = st.current
+    const gl = glMapRef?.current
+    if (s.pixelRatio == null && gl?.setPixelRatio) {
+      s.pixelRatio = gl.getPixelRatio?.() ?? window.devicePixelRatio
+      gl.setPixelRatio(mapPixelRatio(GL_MAX_PIXEL_RATIO))
+    }
   }
 
   function shrinkRotor() {
@@ -181,6 +191,7 @@ export function MapRotationController({
     rotor.style.removeProperty('transform')
     const gl = glMapRef?.current
     if (gl?.setPixelRatio && s.pixelRatio) gl.setPixelRatio(s.pixelRatio)
+    s.pixelRatio = null
     map.invalidateSize({ animate: false })
   }
 
@@ -208,9 +219,37 @@ export function MapRotationController({
     clearTimeout(s.shrinkTimer)
     if (enabled) {
       heading.reset() // a new run starts with a clean heading
-      growRotor()
-      report(true)
-      return undefined
+      // Staged, never one spike: pixel ratio now, container 150 ms later and
+      // not while a zoom is moving, and only then the heading is applied.
+      try {
+        lowerPixelRatio()
+      } catch (err) {
+        logEvent('runstart', `pixel ratio step failed: ${err?.message || err}`)
+      }
+      let cancelStep = () => {}
+      const t = setTimeout(() => {
+        cancelStep = afterZoomSettled(() => {
+          try {
+            growRotor()
+            report(true)
+            logEvent('runstart', 'rotor grown')
+          } catch (err) {
+            // Stay on the flat, north-up map; the run goes on.
+            logEvent('runstart', `rotor failed: ${err?.message || err}`)
+          }
+          setGrown(true)
+        })
+      }, ROTOR_STEP_MS)
+      return () => {
+        clearTimeout(t)
+        cancelStep()
+      }
+    }
+    setGrown(false)
+    if (!s.big && s.pixelRatio != null) {
+      // Turned off before the rotor grew: give the canvases their ratio back.
+      glMapRef?.current?.setPixelRatio?.(s.pixelRatio)
+      s.pixelRatio = null
     }
     if (s.big) {
       animateTo(northRot(), 0, MODE_MS)
@@ -232,7 +271,7 @@ export function MapRotationController({
   // follow keeps north up. Free-look (not following) leaves the map as it is.
   useEffect(() => {
     const s = st.current
-    if (!enabled || !following) return
+    if (!enabled || !following || !grown || !s.big) return
     if (headingUp) {
       const h = heading.current()
       if (h !== null) applyHeading(h, MODE_MS)
@@ -241,7 +280,7 @@ export function MapRotationController({
       animateTo(northRot(), 0, MODE_MS)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, following, headingUp])
+  }, [enabled, following, headingUp, grown])
 
   // Keep the cover correct if the screen changes size (rotate device, keyboard).
   useEffect(() => {

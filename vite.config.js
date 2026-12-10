@@ -68,6 +68,9 @@ export default defineConfig({
         : [],
   },
   build: {
+    // Real file names / lines in devtools and in the stack the error boundary
+    // logs. Left out of the Capacitor build (the app's own bundle, not served).
+    sourcemap: !process.env.VITE_APP_SHELL,
     // Lowest supported iOS is 15: transpile JS and CSS down to Safari 15 (the
     // default would be a newer baseline). Runtime APIs: utils/polyfills.js.
     target: ['es2020', 'safari15', 'chrome90'],

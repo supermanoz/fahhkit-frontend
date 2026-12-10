@@ -17,7 +17,7 @@ import { visibleInterval } from '../utils/visibleInterval'
 //
 //   useHeading({ active, onHeading }) -> { current(), debug(), reset() }
 //
-// onHeading(degClockwiseFromNorth) is called at most ~12 times a second and
+// onHeading(degClockwiseFromNorth) is called at most ~10 times a second and
 // only when the heading moved past the dead zone. Nothing is listened to
 // unless `active` (a tracked run in heading-up mode), and the compass is
 // detached while the app is in the background or the screen is locked.
@@ -29,7 +29,7 @@ import { visibleInterval } from '../utils/visibleInterval'
 // magnetic north. The few degrees of declination are not corrected here; it
 // would need a small native plugin (CLHeading.trueHeading on iOS,
 // GeomagneticField on Android).
-const COMPASS_MIN_INTERVAL_MS = 80 // sensors fire ~60 Hz; ~12 Hz is plenty
+const COMPASS_MIN_INTERVAL_MS = 100 // sensors fire ~60 Hz; 10 Hz is plenty
 
 export function useHeading({ active, onHeading }) {
   // One fusion for the hook's life: switching heading-up off and on again

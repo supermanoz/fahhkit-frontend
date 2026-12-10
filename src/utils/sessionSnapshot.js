@@ -32,6 +32,11 @@ export function updateSessionSnapshot(patch) {
   write()
 }
 
+// The live zoom / run state (for the error boundary's log line).
+export function currentSessionState() {
+  return { zoom: snap.zoom, run: snap.run }
+}
+
 // "zoom=4.6 run=tracking off=[globe] 12s before exit", or null.
 export function describePreviousSession(now = Date.now()) {
   try {

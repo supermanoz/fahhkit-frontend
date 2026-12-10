@@ -75,4 +75,48 @@ describe('selectTerritories', () => {
     })
     expect(near).toHaveLength(2)
   })
+  it('skips bad territories instead of throwing', () => {
+    const good = square(0.5, 0.5, 0.001, 'good')
+    const bad = [
+      null,
+      undefined,
+      { id: 'nopoints', ownerId: 'o' },
+      { id: 'empty', ownerId: 'o', points: [] },
+      { id: 'two', ownerId: 'o', points: good.points.slice(0, 2) },
+      {
+        id: 'nan',
+        ownerId: 'o',
+        points: [...good.points.slice(0, 3), { lat: NaN, lng: 0.5 }],
+      },
+      { id: 'nullpt', ownerId: 'o', points: [null, ...good.points] },
+      { id: 'undef', ownerId: 'o', points: [{}, {}, {}] },
+    ]
+    let skipped = 0
+    for (const v of [view, null]) {
+      const out = selectTerritories([...bad, good], {
+        view: v,
+        onSkip: (n) => {
+          skipped = n
+        },
+      })
+      expect(out.map((t) => t.id)).toEqual(['good'])
+    }
+    expect(skipped).toBe(bad.length)
+    expect(selectTerritories(undefined, { view })).toEqual([])
+  })
+  it('sorts with missing area / NaN centre without throwing', () => {
+    const list = Array.from({ length: 350 }, (_, i) => ({
+      ...square(
+        0.1 + (i % 50) * 0.01,
+        0.1 + Math.floor(i / 50) * 0.01,
+        0.001,
+        `t${i}`
+      ),
+      area: i % 3 ? undefined : NaN,
+    }))
+    const out = selectTerritories(list, {
+      view: { ...view, center: { lat: NaN, lng: NaN } },
+    })
+    expect(out).toHaveLength(MAX_VISIBLE_TERRITORIES)
+  })
 })

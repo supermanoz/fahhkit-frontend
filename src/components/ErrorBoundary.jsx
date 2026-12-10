@@ -2,6 +2,7 @@
 import { Component } from 'react'
 import { logClientError } from '../utils/globalErrors'
 import { logEvent, scrub } from '../utils/crashLog'
+import { currentSessionState } from '../utils/sessionSnapshot'
 
 const STACK_LINES = 8
 
@@ -65,12 +66,38 @@ export default class ErrorBoundary extends Component {
   componentDidCatch(error, info) {
     logClientError(`boundary:${this.props.name || 'app'}`, error, info)
     // Every caught error goes to the persistent log (last 100 lines), not just
-    // the first few logClientError lets through.
-    const d = describeError(error)
-    logEvent(
-      'boundary',
-      `${this.props.name || 'app'}: ${d.name}: ${d.message} | ${d.stack.slice(0, 3).join(' < ')}`
-    )
+    // the first few logClientError lets through: message, the top stack
+    // frames, the component stack, and what the app was doing (zoom, run
+    // state, screen = path only, no query / hash).
+    try {
+      const where = this.props.name || 'app'
+      const d = describeError(error)
+      const { zoom, run } = currentSessionState()
+      const z = Number.isFinite(zoom) ? Math.round(zoom * 10) / 10 : '?'
+      const screen = `${window.location.pathname}`
+      logEvent(
+        'boundary',
+        `${where}: ${d.name}: ${d.message} | zoom=${z} run=${run || '?'} screen=${screen}`
+      )
+      d.stack
+        .slice(0, 6)
+        .forEach((l, i) => logEvent('boundary-stack', `${i} ${l}`))
+      String(info?.componentStack || '')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .slice(0, 6)
+        .forEach((l, i) => logEvent('boundary-comp', `${i} ${l}`))
+    } catch {
+      // logging must never throw
+    }
+  }
+
+  // `resetKey`: when it changes while the boundary is showing its fallback, try
+  // the children again (new data may no longer break). Used by the territory
+  // layer's own boundary.
+  componentDidUpdate(prev) {
+    if (this.state.error && prev.resetKey !== this.props.resetKey) this.reset()
   }
 
   reset = () => this.setState({ error: null, copied: false })

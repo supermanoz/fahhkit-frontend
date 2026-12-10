@@ -1059,160 +1059,174 @@ export function useRunTracker() {
     })
   }, [])
 
-  const stop = useCallback(() => {
-    clearTimers()
-    wakeLock.release()
-    setStatus('idle')
-    setBackgroundGapSeconds(null)
-    pendingNotifyRef.current = null
-    stopRunNotification()
+  // stop({ discard: true }): the run is being thrown away - same teardown (GPS
+  // watcher, timers, wake lock, notification, pedometer first), but nothing is
+  // saved and no "GPS problem" issue is raised for it. Strict check: stop is
+  // also used as a plain callback, so an event argument must not count.
+  const stop = useCallback(
+    (opts) => {
+      const discarding = opts?.discard === true
+      clearTimers()
+      wakeLock.release()
+      setStatus('idle')
+      setBackgroundGapSeconds(null)
+      pendingNotifyRef.current = null
+      stopRunNotification()
 
-    const endedAt = new Date()
-    const startedAt = startedAtRef.current ?? endedAt
-    // Ending while still paused (no explicit resume() first) folds that
-    // open pause's own span in too - time spent paused never counts as
-    // moving time either way.
-    const totalPausedMs =
-      pausedAtRef.current != null
-        ? pausedMsRef.current + (endedAt.getTime() - pausedAtRef.current)
-        : pausedMsRef.current
-    pausedAtRef.current = null
-    setPaused(false)
-    const segments = compressSegments(segmentsRef.current)
-    const vehicleExcludedMeters = vehicleExcludedMetersRef.current
-    // The smoothed path trails the real position by a few hops: credit that
-    // tail once, unless the run is in a vehicle state (nothing to credit).
-    if (
-      distanceFilterRef.current &&
-      detectorRef.current?.getState() === VehicleState.RUNNING
-    ) {
-      distanceRef.current += distanceFilterRef.current.flushTail()
-      const lastTs = pointsRef.current[pointsRef.current.length - 1]?.timestamp
-      if (lastTs != null)
-        metricsRef.current.observe(lastTs, distanceRef.current)
-    }
-    const finalDistance = distanceRef.current
-    // Moving time / avg pace / splits all come from the one metrics curve, the
-    // same stream the distance is. (No GPS curve - e.g. a run that never got a
-    // second fix - falls back to wall clock minus manual pauses.)
-    const metrics = metricsRef.current
-    const hasCurve = metrics.samples().length > 1
-    const consideredMeters = finalDistance + vehicleExcludedMeters
-    const vehicleSuspiciousRatio =
-      consideredMeters > 0 ? vehicleExcludedMeters / consideredMeters : 0
-    const stepSelection = resolveSteps(pedStepsRef.current)
-    const result = {
-      eventId: eventIdRef.current,
-      clientRunId: clientRunIdRef.current,
-      challengeId: challengeIdRef.current,
-      clubWarId: clubWarIdRef.current,
-      isTraining: isTrainingRef.current,
-      heroId: heroIdRef.current,
-      points: pointsRef.current,
-      distance: finalDistance,
-      // Moving time, not wall clock - see pause()/resume() and the
-      // movingSeconds state above. Identical to the old plain elapsed
-      // calculation for any run that never paused (totalPausedMs stays 0).
-      duration: hasCurve
-        ? Math.round(metrics.movingSeconds())
-        : computeRunDurationSeconds(
-            startedAt.getTime(),
-            endedAt.getTime(),
-            totalPausedMs
-          ),
-      // Wall clock minus manual pauses, kept separately from the moving time.
-      elapsedSeconds: computeRunDurationSeconds(
-        startedAt.getTime(),
-        endedAt.getTime(),
-        totalPausedMs
-      ),
-      avgPaceMinPerKm: hasCurve ? metrics.avgPaceMinPerKm() : null,
-      splits: hasCurve ? metrics.splits() : [],
-      // Restored after a reload: the splits only cover what came after it.
-      splitsPartial: hasCurve && metrics.isPartial(),
-      startedAt,
-      endedAt,
-      fixCount: fixCountRef.current,
-      lowAccuracyFixCount: lowAccuracyFixCountRef.current,
-      lastAccuracy: lastAccuracyRef.current,
-      // Anti-cheat telemetry sent with the run (see api/runs.js createRun) -
-      // the backend re-validates independently and never trusts this alone.
-      segments,
-      vehicleExcludedMeters,
-      vehicleSuspiciousRatio,
-      isVehicleInvalid: vehicleSuspiciousRatio > VEHICLE_RUN_INVALID_RATIO,
-      maxSpeedMps: maxSpeedMpsRef.current || null,
-      avgSpeedMps:
-        traceSecondsRef.current > 0
-          ? traceMetersRef.current / traceSecondsRef.current
-          : null,
-      // The pedometer's count when it is available and allowed, else the
-      // accelerometer's; null = no reliable source (denied / unsupported /
-      // counted nothing): the payload then omits steps rather than sending a
-      // fake 0. A final pedometer read (below) refines it a moment later.
-      stepCount: stepSelection.steps,
-      stepsSource: stepSelection.source,
-      disputes: disputesRef.current,
-    }
-    // Calibration log (debug flag only, off by default): raw vs credited
-    // length, fixes held as drift, accuracy histogram - for tuning
-    // DISTANCE_FILTER_CONFIG against real-phone runs.
-    if (isAntiCheatDebugEnabled() && distanceFilterRef.current) {
-      const st = distanceFilterRef.current.getStats()
-      console.info('[distance-calibration]', {
-        rawPathMeters: Math.round(st.rawMeters),
-        countedMeters: Math.round(st.countedMeters),
-        driftFixesDropped: st.driftDrops,
-        fixesRejectedForAccuracy: st.accuracyDropped,
-        accuracyHistogram: Object.fromEntries(
-          histogramLabels().map((label, i) => [label, st.histogram[i]])
+      const endedAt = new Date()
+      const startedAt = startedAtRef.current ?? endedAt
+      // Ending while still paused (no explicit resume() first) folds that
+      // open pause's own span in too - time spent paused never counts as
+      // moving time either way.
+      const totalPausedMs =
+        pausedAtRef.current != null
+          ? pausedMsRef.current + (endedAt.getTime() - pausedAtRef.current)
+          : pausedMsRef.current
+      pausedAtRef.current = null
+      setPaused(false)
+      const segments = compressSegments(segmentsRef.current)
+      const vehicleExcludedMeters = vehicleExcludedMetersRef.current
+      // The smoothed path trails the real position by a few hops: credit that
+      // tail once, unless the run is in a vehicle state (nothing to credit).
+      if (
+        distanceFilterRef.current &&
+        detectorRef.current?.getState() === VehicleState.RUNNING
+      ) {
+        distanceRef.current += distanceFilterRef.current.flushTail()
+        const lastTs =
+          pointsRef.current[pointsRef.current.length - 1]?.timestamp
+        if (lastTs != null)
+          metricsRef.current.observe(lastTs, distanceRef.current)
+      }
+      const finalDistance = distanceRef.current
+      // Moving time / avg pace / splits all come from the one metrics curve, the
+      // same stream the distance is. (No GPS curve - e.g. a run that never got a
+      // second fix - falls back to wall clock minus manual pauses.)
+      const metrics = metricsRef.current
+      const hasCurve = metrics.samples().length > 1
+      const consideredMeters = finalDistance + vehicleExcludedMeters
+      const vehicleSuspiciousRatio =
+        consideredMeters > 0 ? vehicleExcludedMeters / consideredMeters : 0
+      const stepSelection = resolveSteps(pedStepsRef.current)
+      const result = {
+        eventId: eventIdRef.current,
+        clientRunId: clientRunIdRef.current,
+        challengeId: challengeIdRef.current,
+        clubWarId: clubWarIdRef.current,
+        isTraining: isTrainingRef.current,
+        heroId: heroIdRef.current,
+        points: pointsRef.current,
+        distance: finalDistance,
+        // Moving time, not wall clock - see pause()/resume() and the
+        // movingSeconds state above. Identical to the old plain elapsed
+        // calculation for any run that never paused (totalPausedMs stays 0).
+        duration: hasCurve
+          ? Math.round(metrics.movingSeconds())
+          : computeRunDurationSeconds(
+              startedAt.getTime(),
+              endedAt.getTime(),
+              totalPausedMs
+            ),
+        // Wall clock minus manual pauses, kept separately from the moving time.
+        elapsedSeconds: computeRunDurationSeconds(
+          startedAt.getTime(),
+          endedAt.getTime(),
+          totalPausedMs
         ),
-      })
-    }
-    applyVehicleState(VehicleState.RUNNING, null)
-
-    if (result.points.length === 0) {
-      // Nothing worth retrying — clear rather than leaving an empty pending record behind.
-      clearActiveRun()
-      setPendingRun(null)
-      setRunIssue(describeGpsShortfall(result))
-    } else {
-      persistStopped(result)
-      setPendingRun(result)
-    }
-
-    // The phone's count can lag the last second or two: read it once more and
-    // update the run waiting to be saved (long before anyone taps Submit).
-    pedLiveRef.current = false
-    const stoppedAtMs = startedAt.getTime()
-    if (pedStatusRef.current.permission === 'granted') {
-      readPedometer(stoppedAtMs)
-        .then((res) => {
-          if (res?.steps == null || result.points.length === 0) return
-          // The run may have been discarded or submitted while the pedometer
-          // was being read: re-saving it now would resurrect it as an
-          // unfinished run on the next app open.
-          const onDisk = loadActiveRun()
-          if (!onDisk?.stopped || onDisk.clientRunId !== result.clientRunId)
-            return
-          const refined = resolveSteps(res.steps)
-          const updated = {
-            ...result,
-            stepCount: refined.steps,
-            stepsSource: refined.source,
-          }
-          persistStopped(updated)
-          setPendingRun((p) =>
-            p && p.clientRunId === result.clientRunId ? updated : p
-          )
+        avgPaceMinPerKm: hasCurve ? metrics.avgPaceMinPerKm() : null,
+        splits: hasCurve ? metrics.splits() : [],
+        // Restored after a reload: the splits only cover what came after it.
+        splitsPartial: hasCurve && metrics.isPartial(),
+        startedAt,
+        endedAt,
+        fixCount: fixCountRef.current,
+        lowAccuracyFixCount: lowAccuracyFixCountRef.current,
+        lastAccuracy: lastAccuracyRef.current,
+        // Anti-cheat telemetry sent with the run (see api/runs.js createRun) -
+        // the backend re-validates independently and never trusts this alone.
+        segments,
+        vehicleExcludedMeters,
+        vehicleSuspiciousRatio,
+        isVehicleInvalid: vehicleSuspiciousRatio > VEHICLE_RUN_INVALID_RATIO,
+        maxSpeedMps: maxSpeedMpsRef.current || null,
+        avgSpeedMps:
+          traceSecondsRef.current > 0
+            ? traceMetersRef.current / traceSecondsRef.current
+            : null,
+        // The pedometer's count when it is available and allowed, else the
+        // accelerometer's; null = no reliable source (denied / unsupported /
+        // counted nothing): the payload then omits steps rather than sending a
+        // fake 0. A final pedometer read (below) refines it a moment later.
+        stepCount: stepSelection.steps,
+        stepsSource: stepSelection.source,
+        disputes: disputesRef.current,
+      }
+      // Calibration log (debug flag only, off by default): raw vs credited
+      // length, fixes held as drift, accuracy histogram - for tuning
+      // DISTANCE_FILTER_CONFIG against real-phone runs.
+      if (isAntiCheatDebugEnabled() && distanceFilterRef.current) {
+        const st = distanceFilterRef.current.getStats()
+        console.info('[distance-calibration]', {
+          rawPathMeters: Math.round(st.rawMeters),
+          countedMeters: Math.round(st.countedMeters),
+          driftFixesDropped: st.driftDrops,
+          fixesRejectedForAccuracy: st.accuracyDropped,
+          accuracyHistogram: Object.fromEntries(
+            histogramLabels().map((label, i) => [label, st.histogram[i]])
+          ),
         })
-        .finally(() => stopPedometer())
-    } else {
-      stopPedometer()
-    }
+      }
+      applyVehicleState(VehicleState.RUNNING, null)
 
-    return result
-  }, [clearTimers, wakeLock, applyVehicleState, resolveSteps, persistStopped])
+      if (discarding) {
+        // Never written to disk, never shown as a pending run.
+        setPendingRun(null)
+        setRunIssue(null)
+      } else if (result.points.length === 0) {
+        // Nothing worth retrying — clear rather than leaving an empty pending record behind.
+        clearActiveRun()
+        setPendingRun(null)
+        setRunIssue(describeGpsShortfall(result))
+      } else {
+        persistStopped(result)
+        setPendingRun(result)
+      }
+
+      // The phone's count can lag the last second or two: read it once more and
+      // update the run waiting to be saved (long before anyone taps Submit).
+      pedLiveRef.current = false
+      const stoppedAtMs = startedAt.getTime()
+      if (pedStatusRef.current.permission === 'granted') {
+        readPedometer(stoppedAtMs)
+          .then((res) => {
+            if (discarding || res?.steps == null || result.points.length === 0)
+              return
+            // The run may have been discarded or submitted while the pedometer
+            // was being read: re-saving it now would resurrect it as an
+            // unfinished run on the next app open.
+            const onDisk = loadActiveRun()
+            if (!onDisk?.stopped || onDisk.clientRunId !== result.clientRunId)
+              return
+            const refined = resolveSteps(res.steps)
+            const updated = {
+              ...result,
+              stepCount: refined.steps,
+              stepsSource: refined.source,
+            }
+            persistStopped(updated)
+            setPendingRun((p) =>
+              p && p.clientRunId === result.clientRunId ? updated : p
+            )
+          })
+          .finally(() => stopPedometer())
+      } else {
+        stopPedometer()
+      }
+
+      return result
+    },
+    [clearTimers, wakeLock, applyVehicleState, resolveSteps, persistStopped]
+  )
 
   // Resolves once both stores (localStorage + IndexedDB mirror) are cleared and
   // the run is tombstoned: await it before reporting a save/discard as done.
@@ -1232,7 +1246,7 @@ export function useRunTracker() {
   useEffect(() => {
     if (vehicleState !== VehicleState.DISCARDED) return
     if (statusRef.current !== 'tracking') return
-    stop()
+    stop({ discard: true })
     clearPendingRun()
     setVehicleDiscarded(true)
     alertVehicleDiscarded()

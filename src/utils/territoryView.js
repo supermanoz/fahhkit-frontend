@@ -11,6 +11,25 @@ export const FULL_DETAIL_ZOOM = 16
 // Simplification tolerance, in screen pixels.
 const SIMPLIFY_PX = 1.5
 
+// A territory the map can safely hand to Leaflet: an object with an array of
+// >= 3 points whose lat/lng are all finite numbers (Leaflet's L.latLng THROWS
+// on NaN / undefined, and that throw happens during render). Cached per object.
+const drawableCache = new WeakMap()
+export function isDrawableTerritory(t) {
+  if (!t || typeof t !== 'object') return false
+  let ok = drawableCache.get(t)
+  if (ok === undefined) {
+    const pts = t.points
+    ok = Array.isArray(pts) && pts.length >= 3
+    for (let i = 0; ok && i < pts.length; i += 1) {
+      const p = pts[i]
+      ok = Boolean(p) && Number.isFinite(p.lat) && Number.isFinite(p.lng)
+    }
+    drawableCache.set(t, ok)
+  }
+  return ok
+}
+
 const bboxCache = new WeakMap()
 export function territoryBBox(t) {
   let b = bboxCache.get(t)
@@ -114,16 +133,23 @@ export function territoryForZoom(t, zoom) {
   }
   let s = perLevel.get(level)
   if (!s) {
-    const lat = t.points[0]?.lat ?? 0
-    const pts = simplifyRing(
-      t.points,
-      SIMPLIFY_PX * metersPerPixelAt(level, lat)
-    )
-    s = pts === t.points ? t : { ...t, points: pts }
+    try {
+      const lat = t.points[0]?.lat ?? 0
+      const pts = simplifyRing(
+        t.points,
+        SIMPLIFY_PX * metersPerPixelAt(level, lat)
+      )
+      s = pts === t.points ? t : { ...t, points: pts }
+    } catch {
+      // Simplifying is only an optimisation: draw the outline as received.
+      s = t
+    }
     perLevel.set(level, s)
   }
   return s
 }
+
+const finiteArea = (t) => (Number.isFinite(t.area) ? t.area : 0)
 
 // territories: merged territory objects ({ points, ownerId, ... }).
 // view: { bounds: {s,w,n,e}, zoom, center: {lat,lng} } (null = no viewport yet).
@@ -134,9 +160,16 @@ export function selectTerritories(
     runActive = false,
     currentUserId = null,
     max = MAX_VISIBLE_TERRITORIES,
+    onSkip = null,
   }
 ) {
-  let list = territories
+  // Bad territories (no / short / NaN geometry) are skipped, never thrown on:
+  // one of them must not take the whole layer (or the app) down.
+  let list = Array.isArray(territories)
+    ? territories.filter(isDrawableTerritory)
+    : []
+  if (onSkip && Array.isArray(territories) && list.length < territories.length)
+    onSkip(territories.length - list.length)
   if (view) {
     const zoom = view.zoom
     const ownOnly = runActive && zoom < RUN_OWN_ONLY_BELOW_ZOOM
@@ -147,7 +180,12 @@ export function selectTerritories(
     )
   }
   if (list.length > max) {
-    const c = view?.center
+    const c =
+      view?.center &&
+      Number.isFinite(view.center.lat) &&
+      Number.isFinite(view.center.lng)
+        ? view.center
+        : null
     const mine = (t) => (currentUserId && t.ownerId === currentUserId ? 0 : 1)
     const dist = (t) => {
       if (!c) return 0
@@ -159,7 +197,7 @@ export function selectTerritories(
       .sort((a, b) => mine(a) - mine(b) || dist(a) - dist(b))
       .slice(0, max)
     // Keep the largest-first paint order (a small one must stay on top).
-    list.sort((a, b) => (b.area || 0) - (a.area || 0))
+    list.sort((a, b) => finiteArea(b) - finiteArea(a))
   }
   return view ? list.map((t) => territoryForZoom(t, view.zoom)) : list
 }

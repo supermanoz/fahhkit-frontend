@@ -74,6 +74,7 @@ import {
   isGlobeAllowed,
 } from '../utils/globeZoom'
 import { logEvent } from '../utils/crashLog'
+import ErrorBoundary from './ErrorBoundary'
 import { isLowMemory, useLowMemory } from '../utils/memoryPressure'
 import { mapPixelRatio } from '../utils/devicePerf'
 import { useDebugFlag, useDebugFlags } from '../utils/mapDebugFlags'
@@ -86,6 +87,7 @@ import {
   ZOOM_SETTLE_MS,
 } from '../utils/mapZoomGate'
 import { updateSessionSnapshot } from '../utils/sessionSnapshot'
+import { subscribeFixes } from '../utils/gpsFeed'
 import {
   collectMapStats,
   isMapStatsEnabled,
@@ -522,6 +524,24 @@ const SHIELD_MARKER_ICON = L.divIcon({
 
 // Territories are just their coloured polygons - no marker planted on
 // them (the player's own flag was removed). Centroid still used below.
+// Map calls inside Leaflet event handlers (zoomstart / zoomend / ...) can throw
+// when the map was removed or is mid-teardown. A throw there is an uncaught
+// error in an event callback: swallow it, note it once per place in the log.
+const guardLogged = new Set()
+function guarded(where, fn) {
+  return (...args) => {
+    try {
+      return fn(...args)
+    } catch (e) {
+      if (!guardLogged.has(where)) {
+        guardLogged.add(where)
+        logEvent('map-guard', `${where}: ${e?.name}: ${e?.message}`)
+      }
+      return undefined
+    }
+  }
+}
+
 function polygonCentroid(points) {
   const lat = points.reduce((sum, p) => sum + p.lat, 0) / points.length
   const lng = points.reduce((sum, p) => sum + p.lng, 0) / points.length
@@ -1021,7 +1041,7 @@ const TerritoryLayers = memo(function TerritoryLayers({
         )
       })}
       {territories
-        .filter((t) => shieldedIds.has(t.id))
+        .filter((t) => shieldedIds.has(t.id) && t.points?.length)
         .map((t) => (
           <Marker
             key={`shield-${t.id}`}
@@ -1163,18 +1183,18 @@ function ZoomTiltEffect({ tiltRef, isFollowing }) {
   const syncMarkerZoomScaleRef = useRef(() => {})
   useEffect(() => () => syncFrame.cancel(), [syncFrame])
   const map = useMapEvents({
-    zoom() {
+    zoom: guarded('zoom', () => {
       syncFrame()
-    },
+    }),
     // Animated zooms (buttons, wheel, double-tap) fire no 'zoom' until the
     // end, so the size would jump after the map finished moving. zoomanim
     // carries the target zoom; the CSS transition eases it alongside.
-    zoomanim(e) {
+    zoomanim: guarded('zoomanim', (e) => {
       syncMarkerZoomScale(e.zoom)
-    },
-    zoomend() {
+    }),
+    zoomend: guarded('zoomend-scale', () => {
       syncMarkerZoomScale()
-    },
+    }),
   })
 
   // The hero/avatar marker has a fixed size in MAP terms, not screen terms:
@@ -1243,6 +1263,7 @@ function NavigationCameraEffect({
   isFollowing,
   playerLocation,
   programmaticMoveRef,
+  zoomLockedRef = null,
 }) {
   const map = useMap()
   const followOn = useDebugFlag('followCamera')
@@ -1259,12 +1280,15 @@ function NavigationCameraEffect({
         // missed, e.g. started by a double-tap before the first event).
         if (isZooming() || map._animatingZoom) return
         programmaticMoveRef.current = true
-        map.setView([loc.lat, loc.lng], Math.max(map.getZoom(), FOLLOW_ZOOM), {
+        const zoom = zoomLockedRef?.current
+          ? map.getZoom()
+          : Math.max(map.getZoom(), FOLLOW_ZOOM)
+        map.setView([loc.lat, loc.lng], zoom, {
           animate: true,
           duration: 0.35,
         })
       }, CAMERA_MIN_INTERVAL_MS),
-    [map, programmaticMoveRef]
+    [map, programmaticMoveRef, zoomLockedRef]
   )
   useEffect(() => {
     if (activeRef.current && playerLocation) move()
@@ -1337,42 +1361,229 @@ function LiveRunPath({ path, color, weight }) {
 // the counters switched on it also records them, on every zoomend.
 function ViewportReporter({ onView, statsRef }) {
   const map = useMap()
+  const statsTimerRef = useRef(null)
   const report = useMemo(
     () =>
-      throttleFrame(() => {
-        if (isZooming()) return
-        const b = map.getBounds().pad(0.5)
-        const c = map.getCenter()
-        onView({
-          bounds: {
-            s: b.getSouth(),
-            w: b.getWest(),
-            n: b.getNorth(),
-            e: b.getEast(),
-          },
-          zoom: map.getZoom(),
-          center: { lat: c.lat, lng: c.lng },
-        })
-      }, 400),
+      throttleFrame(
+        guarded('viewport', () => {
+          if (isZooming()) return
+          const b = map.getBounds().pad(0.5)
+          const c = map.getCenter()
+          const view = {
+            bounds: {
+              s: b.getSouth(),
+              w: b.getWest(),
+              n: b.getNorth(),
+              e: b.getEast(),
+            },
+            zoom: map.getZoom(),
+            center: { lat: c.lat, lng: c.lng },
+          }
+          // A viewport with NaN in it would cull everything: keep the last one.
+          const nums = [
+            view.bounds.s,
+            view.bounds.w,
+            view.bounds.n,
+            view.bounds.e,
+            view.zoom,
+            view.center.lat,
+            view.center.lng,
+          ]
+          if (!nums.every(Number.isFinite)) return
+          onView(view)
+        }),
+        400
+      ),
     [map, onView]
   )
   useMapEvents({
     moveend: report,
-    zoomend() {
+    zoomend: guarded('zoomend-view', () => {
       report()
       // After the settle delay, so the numbers are the settled ones.
-      setTimeout(() => {
-        if (isMapStatsEnabled()) {
-          recordMapStats(collectMapStats(map, statsRef.current))
-        }
-      }, ZOOM_SETTLE_MS + 700)
-    },
+      clearTimeout(statsTimerRef.current)
+      statsTimerRef.current = setTimeout(
+        guarded('map-stats', () => {
+          if (isMapStatsEnabled()) {
+            recordMapStats(collectMapStats(map, statsRef.current))
+          }
+        }),
+        ZOOM_SETTLE_MS + 700
+      )
+    }),
   })
   useEffect(() => {
     report()
-    return () => report.cancel()
+    return () => {
+      report.cancel()
+      clearTimeout(statsTimerRef.current)
+    }
   }, [report])
   useEffect(() => onZoomSettled(report), [report])
+  return null
+}
+
+// The run start, spread over time instead of one spike. Before this, the moment
+// tracking began ONE commit turned on: the animated camera move (zoom up to 18),
+// the rotor (pixel-ratio change + container enlarged, both full-size GL
+// resizes), the heading sensors, the run-mode layers (remounted on a canvas) and
+// the GPS watcher / first save / notification.
+//
+//   countdown "GO"  ONE static camera move to the start position and zoom
+//                   (animate:false: no zoom animation, no chain), behind the
+//                   countdown overlay; wait for moveend
+//   +150 ms         follow camera on   (GPS-driven moves are ignored until now)
+//   first good GPS fix (30 m or better)  tilt/rotation on   (its own staged steps: see MapRotation)
+//   +300 ms         run-mode layers (canvas polygons, no glow)
+//
+// Every step is in try/catch: a failure skips to the next one and leaves the
+// map flat and following - the run itself never depends on this. Each step is
+// logged ("runstart"), so a crash shows the last step reached.
+const SEQ_GAP_MS = 150
+const SEQ_HEAVY_GAP_MS = 300
+const SEQ_MOVE_FALLBACK_MS = 600
+const SEQ_FAILSAFE_MS = 3000
+const SEQ_RESET_GRACE_MS = 1500
+const STABLE_FIX_ACCURACY_M = 30
+const STABLE_FIX_COUNT = 1
+const NO_STAGE = { follow: false, rotate: false, heavy: false }
+
+function RunStartSequencer({
+  startPhase,
+  isTracking,
+  playerLocation,
+  onStage,
+}) {
+  const map = useMap()
+  const locRef = useRef(playerLocation)
+  locRef.current = playerLocation
+  const run = useRef({
+    started: false,
+    stable: false,
+    good: 0,
+    followAt: null,
+    timers: [],
+    rotated: false,
+  })
+  const stageRef = useRef(NO_STAGE)
+  const publish = (patch) => {
+    stageRef.current = { ...stageRef.current, ...patch }
+    onStage(stageRef.current)
+  }
+  const later = (fn, ms) => {
+    run.current.timers.push(setTimeout(fn, ms))
+  }
+  const step = (name, fn) => {
+    logEvent('runstart', name)
+    try {
+      fn()
+    } catch (err) {
+      logEvent('runstart', `${name} failed: ${err?.message || err}`)
+    }
+  }
+
+  // Stable = STABLE_FIX_COUNT fix(es) in a row with a good accuracy.
+  useEffect(
+    () =>
+      subscribeFixes((fix) => {
+        const r = run.current
+        r.good =
+          Number.isFinite(fix.accuracy) && fix.accuracy <= STABLE_FIX_ACCURACY_M
+            ? r.good + 1
+            : 0
+        r.stable = r.good >= STABLE_FIX_COUNT
+        if (r.stable) maybeRotate()
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  )
+
+  function maybeRotate() {
+    const r = run.current
+    if (!r.started || r.followAt == null || !r.stable || r.rotated) return
+    r.rotated = true
+    step('tilt on', () => publish({ rotate: true }))
+  }
+
+  function begin() {
+    const r = run.current
+    if (r.started) return
+    r.started = true
+    logEvent('runstart', 'countdown end')
+    const loc = locRef.current
+    let moved = false
+    const afterMove = () => {
+      if (moved) return
+      moved = true
+      map.off('moveend', afterMove)
+      logEvent('runstart', 'camera move end')
+      later(() => {
+        step('follow on', () => publish({ follow: true }))
+        r.followAt = Date.now()
+        maybeRotate()
+        later(
+          () => step('run-mode layers on', () => publish({ heavy: true })),
+          SEQ_HEAVY_GAP_MS
+        )
+      }, SEQ_GAP_MS)
+    }
+    // Never stuck on a failed or no-op move (setView to where the map already
+    // is fires no moveend): this timer continues the sequence either way.
+    later(afterMove, SEQ_MOVE_FALLBACK_MS)
+    step('camera move start', () => {
+      map.on('moveend', afterMove)
+      map.setView([loc.lat, loc.lng], Math.max(map.getZoom(), FOLLOW_ZOOM), {
+        animate: false,
+      })
+    })
+    // Last resort: whatever went wrong above, the run follows the player.
+    later(() => {
+      if (!stageRef.current.follow) {
+        logEvent('runstart', 'failsafe: follow on')
+        publish({ follow: true, heavy: true })
+      }
+    }, SEQ_FAILSAFE_MS)
+  }
+
+  // GO (countdown) or, with no countdown (restored run, blocked-location
+  // start), the first tracking frame.
+  useEffect(() => {
+    if (startPhase === 'go' || (isTracking && !run.current.started)) begin()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startPhase, isTracking])
+
+  // Run over (or the countdown backed out): back to the idle map. Only after a
+  // grace period with neither a countdown nor tracking, so the gap between
+  // "countdown ends" and "tracking begins" never cancels a sequence in flight.
+  useEffect(() => {
+    if (startPhase != null || isTracking) return undefined
+    const t = setTimeout(() => {
+      const r = run.current
+      r.timers.forEach(clearTimeout)
+      r.timers = []
+      r.started = false
+      r.rotated = false
+      r.followAt = null
+      stageRef.current = NO_STAGE
+      onStage(NO_STAGE)
+    }, SEQ_RESET_GRACE_MS)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startPhase, isTracking])
+  // Unmount (also StrictMode's mount-unmount-mount): drop the timers AND the
+  // "started" mark, so a remount begins the sequence again instead of waiting
+  // on timers that no longer exist.
+  useEffect(
+    () => () => {
+      const r = run.current
+      r.timers.forEach(clearTimeout)
+      r.timers = []
+      r.started = false
+      r.rotated = false
+      r.followAt = null
+    },
+    []
+  )
   return null
 }
 
@@ -1380,20 +1591,22 @@ function ViewportReporter({ onView, statsRef }) {
 // (zoom at start, the target of an animated zoom, and the settled zoom).
 function ZoomGate() {
   const map = useMapEvents({
-    zoomstart() {
+    zoomstart: guarded('gate-start', () => {
       beginZoom()
       updateSessionSnapshot({ zoom: map.getZoom() })
-    },
-    zoomanim(e) {
+    }),
+    zoomanim: guarded('gate-anim', (e) => {
       updateSessionSnapshot({ zoom: e.zoom })
-    },
-    zoomend() {
+    }),
+    zoomend: guarded('gate-end', () => {
       endZoom()
       updateSessionSnapshot({ zoom: map.getZoom() })
-    },
+    }),
   })
   useEffect(() => {
-    updateSessionSnapshot({ zoom: map.getZoom() })
+    guarded('gate-mount', () =>
+      updateSessionSnapshot({ zoom: map.getZoom() })
+    )()
     // A map torn down mid-zoom must not leave the gate stuck on.
     return () => endZoom()
   }, [map])
@@ -2126,22 +2339,115 @@ const GLOBE_DIVE_ZOOM = 16
 const GLOBE_EXIT_WAIT_MS = 1500
 
 // Leaflet bottoms out at GLOBE_ENTER_ZOOM - the globe takes over from there,
-// all the way out to the whole earth. No pan bounds either way. During a run
-// (or with the globe off) the floor is one level higher, so the globe can
-// never be reached: no second WebGL context, no whole-world tile load.
-function ZoomRangeLimiter({ runActive, globeOn }) {
+// all the way out to the whole earth. No pan bounds either way.
+//
+// While a run is active or paused (every mode) the player can never zoom out
+// below the zoom the run screen SETTLES at:
+//  1. Run starts: minZoom = GLOBE_RUN_MIN_ZOOM (the globe is unreachable) and
+//     the user zoom handlers are off, so nothing can zoom out while the start
+//     camera (route fit, follow zoom-in) is still moving. That camera is left
+//     alone.
+//  2. Once the run is `runReady` (tracking, or indoor) and zoom has been quiet
+//     for ZOOM_LOCK_QUIET_MS - and, when following, the follow camera has
+//     reached FOLLOW_ZOOM (or ZOOM_LOCK_FOLLOW_WAIT_MS passed, e.g. no fix) -
+//     minZoom is set to the current zoom and the handlers come back. Zooming
+//     in stays free, panning is never touched. Leaflet's minZoom then clamps
+//     pinch, double-tap, wheel, keyboard and every setZoom/flyTo/fitBounds;
+//     the zoomend check is the backstop.
+//  3. Run ends: normal limits and handlers are restored. A restored run
+//     (runActive true on mount) goes through the same steps.
+// `zoomLockedRef` tells the follow camera and the recenter to keep the zoom.
+const ZOOM_LOCK_QUIET_MS = 1200
+const ZOOM_LOCK_FOLLOW_WAIT_MS = 5000
+const ZOOM_USER_HANDLERS = [
+  'touchZoom',
+  'doubleClickZoom',
+  'scrollWheelZoom',
+  'boxZoom',
+  'keyboard',
+]
+function ZoomRangeLimiter({
+  runActive,
+  runReady,
+  isFollowing,
+  globeOn,
+  zoomLockedRef,
+}) {
   const map = useMap()
+  const followOn = useDebugFlag('followCamera')
+  const followRef = useRef(false)
+  followRef.current = Boolean(isFollowing && followOn)
+  const disabledRef = useRef([])
   useEffect(() => {
     map.setMaxZoom(MAX_MAP_ZOOM)
     // Leaflet clamps a pinch/wheel/double-tap past the limit and eases back.
     if (map.getZoom() > MAX_MAP_ZOOM)
       map.setZoom(MAX_MAP_ZOOM, { animate: false })
   }, [map])
+  // Steps 1 and 3.
   useEffect(() => {
-    const floor = runActive ? GLOBE_RUN_MIN_ZOOM : GLOBE_ENTER_ZOOM
+    zoomLockedRef.current = false
+    if (!runActive) {
+      map.setMinZoom(GLOBE_ENTER_ZOOM)
+      return undefined
+    }
     // setMinZoom re-clamps the current zoom itself when it is below the floor.
-    map.setMinZoom(floor)
-  }, [map, runActive, globeOn])
+    map.setMinZoom(GLOBE_RUN_MIN_ZOOM)
+    disabledRef.current = ZOOM_USER_HANDLERS.filter((n) => map[n]?.enabled?.())
+    disabledRef.current.forEach((n) => map[n].disable())
+    // Run over (discarded, ended, unmounted): restore the limits and handlers.
+    // Each step on its own - the map may already be gone, and a throw here
+    // would reach the error boundary.
+    return () => {
+      zoomLockedRef.current = false
+      disabledRef.current.forEach((n) =>
+        guarded('zoom-restore-handler', () => map[n]?.enable?.())()
+      )
+      disabledRef.current = []
+      guarded('zoom-restore-min', () => map.setMinZoom(GLOBE_ENTER_ZOOM))()
+    }
+  }, [map, runActive, globeOn, zoomLockedRef])
+  // Step 2.
+  useEffect(() => {
+    if (!runActive || !runReady) return undefined
+    const readyAt = Date.now()
+    let timer = null
+    let limit = null
+    const enforce = guarded('zoom-lock', () => {
+      if (limit !== null && map.getZoom() < limit)
+        map.setZoom(limit, { animate: false })
+    })
+    const lock = guarded('zoom-lock-set', () => {
+      limit = Math.min(MAX_MAP_ZOOM, map.getZoom())
+      map.setMinZoom(limit)
+      zoomLockedRef.current = true
+      disabledRef.current.forEach((n) => map[n]?.enable?.())
+      map.on('zoomend', enforce)
+    })
+    const arm = (ms = ZOOM_LOCK_QUIET_MS) => {
+      clearTimeout(timer)
+      timer = setTimeout(check, ms)
+    }
+    const check = guarded('zoom-lock-check', () => {
+      if (map._animatingZoom) return arm()
+      const followingIn =
+        followRef.current &&
+        map.getZoom() < FOLLOW_ZOOM &&
+        Date.now() - readyAt < ZOOM_LOCK_FOLLOW_WAIT_MS
+      if (followingIn) return arm(300)
+      lock()
+    })
+    const onZoomEvent = () => arm()
+    map.on('zoomstart zoomend', onZoomEvent)
+    arm()
+    return () => {
+      clearTimeout(timer)
+      guarded('zoom-lock-off', () => {
+        map.off('zoomstart zoomend', onZoomEvent)
+        map.off('zoomend', enforce)
+      })()
+    }
+  }, [map, runActive, runReady, zoomLockedRef])
   return null
 }
 
@@ -2374,17 +2680,20 @@ function TerritoryGlobe({
     glMap.on('mouseleave', 'territory-dots', () => {
       glMap.getCanvas().style.cursor = ''
     })
-    glMap.on('zoomend', () => {
-      // Hidden, it's only following Leaflet (see the camera effect below).
-      if (!visibleRef.current) return
-      if (glMap.getZoom() < GLOBE_EXIT_ZOOM - 1 - 0.05) return
-      const c = glMap.getCenter()
-      onExitRef.current({
-        lat: c.lat,
-        lng: c.lng,
-        zoom: Math.round(glMap.getZoom() + 1),
+    glMap.on(
+      'zoomend',
+      guarded('globe-zoomend', () => {
+        // Hidden, it's only following Leaflet (see the camera effect below).
+        if (!visibleRef.current) return
+        if (glMap.getZoom() < GLOBE_EXIT_ZOOM - 1 - 0.05) return
+        const c = glMap.getCenter()
+        onExitRef.current({
+          lat: c.lat,
+          lng: c.lng,
+          zoom: Math.round(glMap.getZoom() + 1),
+        })
       })
-    })
+    )
 
     return () => {
       glMapRef.current = null
@@ -2487,7 +2796,7 @@ const LOCATE_DEBOUNCE_MS = 300
 // Uses the latest fix from the already-running watcher (no new GPS request
 // per tap) and pans there quickly. With no real fix yet it shows a short
 // loading state and recenters as soon as the first one lands.
-function LocateButton({ map, location, hasFix, onLocated }) {
+function LocateButton({ map, location, hasFix, onLocated, keepZoom = false }) {
   const [error, setError] = useState(null)
   const [waiting, setWaiting] = useState(false)
   const lastTapRef = useRef(0)
@@ -2501,12 +2810,12 @@ function LocateButton({ map, location, hasFix, onLocated }) {
   const goTo = useCallback(
     (loc) => {
       onLocated?.()
-      map.setView([loc.lat, loc.lng], MAX_MAP_ZOOM, {
+      map.setView([loc.lat, loc.lng], keepZoom ? map.getZoom() : MAX_MAP_ZOOM, {
         animate: true,
         duration: LOCATE_FLY_MS / 1000,
       })
     },
-    [map, onLocated]
+    [map, onLocated, keepZoom]
   )
 
   useEffect(() => {
@@ -2611,6 +2920,10 @@ export default function TerritoryMap({
   reviewRun = null,
   onParcelClick,
   runActive = false,
+  // null | 'count' (3-2-1) | 'go': where the start countdown is.
+  startPhase = null,
+  // The run's own camera can start moving: tracking has begun (or indoor).
+  runReady = false,
   onMapReady,
   headingUp = false, // follow mode: true = heading-up, false = north-up
 }) {
@@ -2626,12 +2939,19 @@ export default function TerritoryMap({
   const showPreview = isLoopRun && livePath.length >= 3 && !reviewRun
   const rootRef = useRef(null)
   const tiltRef = useRef(null)
+  // Which parts of the run-mode switch have been reached (RunStartSequencer).
+  const [stage, setStage] = useState(NO_STAGE)
+  const runHeavy = runActive && stage.heavy
   // Heading-up rotation during a run (see MapRotation.jsx). `rotInfo` only
   // changes a few times per run (bucketed), never per GPS fix.
   const rotateSetting = useRotateWhileRunning()
   const tiltOn = useDebugFlag('tilt')
   const rotationEnabled =
-    MAP_ROTATION_ENABLED && tiltOn && rotateSetting && isTracking
+    MAP_ROTATION_ENABLED &&
+    tiltOn &&
+    rotateSetting &&
+    isTracking &&
+    stage.rotate
   const mapDebugRef = useRef(null)
   const mapDebug = useMapDebug()
   const [rotInfo, setRotInfo] = useState({ rot: 0 })
@@ -2645,6 +2965,8 @@ export default function TerritoryMap({
   // Shared between NavigationCameraEffect and UserPanDetector so the
   // latter can ignore the former's own programmatic re-center.
   const programmaticMoveRef = useRef(false)
+  // True once the run's zoom lock is set (see ZoomRangeLimiter).
+  const zoomLockedRef = useRef(false)
   const [mapInstance, setMapInstance] = useState(null)
   // Non-null while the globe is mounted (warm or showing) - the Leaflet
   // camera it follows while hidden. See GlobeHandoff.
@@ -2816,24 +3138,35 @@ export default function TerritoryMap({
   // and in a run only the player's own below zoom 14 (utils/territoryView.js).
   const [view, setView] = useState(null)
   const statsRef = useRef({ parcels: 0, merged: 0, shown: 0 })
+  const skippedLoggedRef = useRef(0)
   // Biggest first = drawn first, so a smaller territory always paints ON TOP of
   // the bigger one it sits inside (SVG paints in document order).
   const mergedTerritories = useMemo(
     () =>
-      mergeOwnerTerritories(territories).sort(
+      mergeOwnerTerritories((territories || []).filter(Boolean)).sort(
         (a, b) => (b.area || 0) - (a.area || 0)
       ),
     [territories]
   )
-  const shownTerritories = useMemo(
-    () =>
-      selectTerritories(mergedTerritories, {
+  const shownTerritories = useMemo(() => {
+    try {
+      return selectTerritories(mergedTerritories, {
         view,
         runActive,
         currentUserId,
-      }),
-    [mergedTerritories, view, runActive, currentUserId]
-  )
+        onSkip: (n) => {
+          if (n !== skippedLoggedRef.current) {
+            skippedLoggedRef.current = n
+            logEvent('territory', `skipped ${n} bad territories (geometry)`)
+          }
+        },
+      })
+    } catch (e) {
+      // Never let the selection take the screen down: draw nothing this round.
+      logEvent('territory', `selection failed: ${e?.name}: ${e?.message}`)
+      return []
+    }
+  }, [mergedTerritories, view, runActive, currentUserId])
   statsRef.current = {
     parcels: territories.length,
     merged: mergedTerritories.length,
@@ -2859,7 +3192,7 @@ export default function TerritoryMap({
   return (
     <div
       ref={rootRef}
-      className={`territory-map${globeVisible ? ' is-globe' : ''}${flatPaused ? ' is-flat-paused' : ''}${runActive ? ' is-run' : ''}${focusTerritory ? ' is-focus-locked' : ''}`}
+      className={`territory-map${globeVisible ? ' is-globe' : ''}${flatPaused ? ' is-flat-paused' : ''}${runHeavy ? ' is-run' : ''}${focusTerritory ? ' is-focus-locked' : ''}`}
       style={
         ambience?.filter ? { '--ambience-filter': ambience.filter } : undefined
       }
@@ -2884,18 +3217,26 @@ export default function TerritoryMap({
             zones={zones}
           />
 
-          <TerritoryLayers
-            key={runActive ? 'run' : 'idle'}
-            territories={shownTerritories}
-            shieldedIds={shieldedIds}
-            currentUserId={currentUserId}
-            highlightParcelId={highlightParcelId}
-            highlightOwnerId={highlightOwnerId}
-            playerColor={playerColor}
-            night={ambience?.phase === 'night'}
-            lite={runActive}
-            hidden={flatPaused || !territoriesOn}
-          />
+          {/* Its own boundary: a failure here hides only the territory
+              layer (fallback = nothing) and retries when the list changes. */}
+          <ErrorBoundary
+            name="territories"
+            fallback={<></>}
+            resetKey={shownTerritories}
+          >
+            <TerritoryLayers
+              key={runHeavy ? 'run' : 'idle'}
+              territories={shownTerritories}
+              shieldedIds={shieldedIds}
+              currentUserId={currentUserId}
+              highlightParcelId={highlightParcelId}
+              highlightOwnerId={highlightOwnerId}
+              playerColor={playerColor}
+              night={ambience?.phase === 'night'}
+              lite={runHeavy}
+              hidden={flatPaused || !territoriesOn}
+            />
+          </ErrorBoundary>
           <TerritoryHitLayer
             territories={mergedTerritories}
             drawActive={drawActive || Boolean(focusTerritory)}
@@ -3058,8 +3399,20 @@ export default function TerritoryMap({
           <SnapToPlayer active={snapToPlayer} playerLocation={playerLocation} />
           <InvalidateSizeOnResume glMapRef={baseGlMapRef} />
           <ZoomGate />
+          <RunStartSequencer
+            startPhase={startPhase}
+            isTracking={isTracking}
+            playerLocation={playerLocation}
+            onStage={setStage}
+          />
           <ViewportReporter onView={setView} statsRef={statsRef} />
-          <ZoomRangeLimiter runActive={runActive} globeOn={globeOn} />
+          <ZoomRangeLimiter
+            runActive={runActive}
+            runReady={runReady}
+            isFollowing={isFollowing}
+            globeOn={globeOn}
+            zoomLockedRef={zoomLockedRef}
+          />
           <MapViewMemory isFollowing={isFollowing} />
           <GlobeHandoff
             runActive={runActive}
@@ -3070,9 +3423,10 @@ export default function TerritoryMap({
           />
           <ZoomTiltEffect tiltRef={tiltRef} isFollowing={isFollowing} />
           <NavigationCameraEffect
-            isFollowing={isFollowing}
+            isFollowing={isFollowing && stage.follow}
             playerLocation={playerLocation}
             programmaticMoveRef={programmaticMoveRef}
+            zoomLockedRef={zoomLockedRef}
           />
           <UserPanDetector
             isFollowing={isFollowing}
@@ -3085,7 +3439,7 @@ export default function TerritoryMap({
               rootRef={rootRef}
               glMapRef={baseGlMapRef}
               enabled={rotationEnabled}
-              following={isFollowing}
+              following={isFollowing && stage.follow}
               headingUp={headingUp}
               debugRef={mapDebugRef}
               onInfo={handleRotationInfo}
@@ -3124,6 +3478,7 @@ export default function TerritoryMap({
           location={playerLocation}
           hasFix={hasFix}
           onLocated={() => exitGlobe()}
+          keepZoom={runActive}
         />
       )}
       {MAP_ROTATION_ENABLED && (

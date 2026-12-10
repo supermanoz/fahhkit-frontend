@@ -358,6 +358,7 @@ import {
 import { openExternal } from '../utils/externalLink'
 import { App as CapacitorApp } from '@capacitor/app'
 import { isNative } from '../utils/geo'
+import { logEvent } from '../utils/crashLog'
 import {
   GOOD_FIX_ACCURACY_M,
   idleWatchShouldRun,
@@ -4042,10 +4043,39 @@ function GamePageInner() {
     )
   }
 
+  // Discarding an in-progress run, in order, each step on its own so one
+  // failure can't take the UI down or skip the next step, and a second call
+  // (double tap, discard + unmount) does nothing:
+  //  1. tracker.stop({ discard }) - GPS watcher, timers, wake lock, notification
+  //     and pedometer stop first; nothing is saved and no GPS "issue" is raised
+  //  2. the saved run / autosave is cleared (async: awaited, failures logged)
+  //  3. any leftover issue / error card is dropped
+  // The map's route, hero and territory layers are driven by this state (the
+  // run flag flips with step 1), so React unmounts them; nothing here touches
+  // Leaflet directly.
+  const discardingRef = useRef(false)
   async function handleCancelTracking() {
-    tracker.stop()
-    await tracker.clearPendingRun()
-    tracker.clearRunIssue() // a deliberate discard is not a GPS problem
+    if (discardingRef.current) return
+    discardingRef.current = true
+    try {
+      try {
+        tracker.stop({ discard: true })
+      } catch (e) {
+        logEvent('discard', `stop failed: ${e?.name}: ${e?.message}`)
+      }
+      try {
+        await tracker.clearPendingRun()
+      } catch (e) {
+        logEvent('discard', `clear failed: ${e?.name}: ${e?.message}`)
+      }
+      try {
+        tracker.clearRunIssue() // a deliberate discard is not a GPS problem
+      } catch {
+        // nothing left to do
+      }
+    } finally {
+      discardingRef.current = false
+    }
   }
 
   // A run that ended with nothing measured because of the phone's GPS (no
@@ -4053,10 +4083,10 @@ function GamePageInner() {
   // in silence.
   useEffect(() => {
     if (!tracker.runIssue) return
-    setSaveError({
-      title: tracker.runIssue.title,
-      message: tracker.runIssue.message,
-    })
+    // Same shape as every other save error (the card reads `actions`).
+    setSaveError(
+      localRunIssue(tracker.runIssue.title, tracker.runIssue.message, '')
+    )
     tracker.clearRunIssue()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to the issue only
   }, [tracker.runIssue])
@@ -5917,6 +5947,14 @@ function GamePageInner() {
           }
           onParcelClick={handleParcelClick}
           runActive={isRunActive}
+          startPhase={
+            startCountdown === 'GO'
+              ? 'go'
+              : startCountdown != null
+                ? 'count'
+                : null
+          }
+          runReady={tracker.status === 'tracking' || indoor.active}
           onMapReady={handleMapReady}
         />
       )}
@@ -7142,7 +7180,7 @@ function GamePageInner() {
                   phase: 'outcome',
                   model: {
                     ...saveError,
-                    actions: saveError.actions.filter(
+                    actions: (saveError.actions || [RUN_ACTION.OK]).filter(
                       (a) =>
                         pendingRun ||
                         (a !== RUN_ACTION.RETRY && a !== RUN_ACTION.DISCARD)
