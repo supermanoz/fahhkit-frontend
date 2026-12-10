@@ -83,8 +83,16 @@ import {
   isZooming,
   onZoomSettled,
   throttleFrame,
+  ZOOM_SETTLE_MS,
 } from '../utils/mapZoomGate'
 import { updateSessionSnapshot } from '../utils/sessionSnapshot'
+import {
+  collectMapStats,
+  isMapStatsEnabled,
+  recordMapStats,
+  registerGlMap,
+} from '../utils/mapStats'
+import { selectTerritories } from '../utils/territoryView'
 import { loadMapView, saveMapView } from '../utils/mapViewMemory'
 import { heapMB, recordMapBreadcrumb } from '../utils/mapBreadcrumb'
 import { useMinuteNow } from '../hooks/useShieldClock'
@@ -250,6 +258,8 @@ const SmoothMaplibreGL = L.MaplibreGL.extend({
 
 function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zones }) {
   const map = useMap()
+  // Debug switch: the second (labels-only) MapLibre copy of the style.
+  const labelsOn = useDebugFlag('labels')
   // The grey shade over not-rolled-out ground lives on this base map and is
   // rebuilt with it; zones are read through a ref so a new list never
   // re-creates the whole basemap.
@@ -267,9 +277,9 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zones }) {
       // A bigger tile cache means zooming back in/out over ground you've
       // already seen redraws from memory instead of re-fetching - but every
       // cached tile is GPU + JS memory, and 1000 per source got the WebView
-      // killed on small phones. 400 still covers a few screens of zoom-out;
+      // killed on small phones. 200 still covers a few screens of zoom-out;
       // a device already under memory pressure gets a small one.
-      maxTileCacheSize: isLowMemory() ? 120 : 400,
+      maxTileCacheSize: isLowMemory() ? 80 : 200,
       // 1.5 on a low-RAM phone (a 3x canvas is 4x the memory of a 1.5x one).
       pixelRatio: mapPixelRatio(),
       className: 'territory-map-tiles',
@@ -282,22 +292,28 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zones }) {
     // markers/ambience (see .leaflet-labels-pane). Same Leaflet camera, so
     // it pans/zooms/rotates with the base canvas.
     if (!map.getPane('labels')) map.createPane('labels')
-    const labelsLayer = new SmoothMaplibreGL({
-      style: styleUrl || BASEMAP_STYLE_URL,
-      transformRequest: mapTransformRequest,
-      padding: 0.3,
-      // Labels only (no fill layers): a small cache is plenty.
-      maxTileCacheSize: isLowMemory() ? 40 : 150,
-      pixelRatio: mapPixelRatio(),
-      className: 'territory-map-tiles territory-map-labels',
-      pane: 'labels',
-      attributionControl: false,
-    }).addTo(map)
-    const labelsGl = labelsLayer.getMaplibreMap()
-    labelsGl.on('styledata', () => hideSymbolLayers(labelsGl, 'labels'))
-    hideSymbolLayers(labelsGl, 'labels')
+    const labelsLayer = labelsOn
+      ? new SmoothMaplibreGL({
+          style: styleUrl || BASEMAP_STYLE_URL,
+          transformRequest: mapTransformRequest,
+          padding: 0.3,
+          // Labels only (no fill layers): a small cache is plenty.
+          maxTileCacheSize: isLowMemory() ? 30 : 60,
+          pixelRatio: mapPixelRatio(),
+          className: 'territory-map-tiles territory-map-labels',
+          pane: 'labels',
+          attributionControl: false,
+        }).addTo(map)
+      : null
+    const labelsGl = labelsLayer?.getMaplibreMap()
+    if (labelsGl) {
+      labelsGl.on('styledata', () => hideSymbolLayers(labelsGl, 'labels'))
+      hideSymbolLayers(labelsGl, 'labels')
+    }
+    registerGlMap('labels', labelsGl)
 
     const glMap = glLayer.getMaplibreMap()
+    registerGlMap('base', glMap)
     if (glMapRef) glMapRef.current = glMap
     glMap.on('styledata', () => hideSymbolLayers(glMap, 'base'))
     hideSymbolLayers(glMap, 'base')
@@ -349,14 +365,16 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zones }) {
       shadeRef.current = null
       if (glMapRef) glMapRef.current = null
       map.removeLayer(glLayer)
-      map.removeLayer(labelsLayer)
+      if (labelsLayer) map.removeLayer(labelsLayer)
+      registerGlMap('labels', null)
+      registerGlMap('base', null)
     }
     // Re-created (not just re-styled) on a style change - simplest way to
     // fully swap a maplibre-gl-leaflet layer without fighting its own
     // internal style-diffing. The real-world weather/time look is a CSS
     // filter driven from .territory-map (see --ambience-filter), so it
     // never forces a re-create.
-  }, [map, styleUrl, onReady, glMapRef])
+  }, [map, styleUrl, onReady, glMapRef, labelsOn])
 
   useEffect(() => {
     shadeRef.current?.update(zones)
@@ -942,6 +960,7 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
       opacity: isHighlighted ? 1 : 0.65,
       fillColor: isMine ? playerColor || PLAYER_COLOR : t.color,
       fillOpacity: isHighlighted ? 0.6 : isMine ? 0.45 : 0.3,
+      renderer: lite ? runTerritoryRenderer : undefined,
       className: lite
         ? undefined
         : isHighlighted
@@ -1311,6 +1330,50 @@ function LiveRunPath({ path, color, weight }) {
       interactive={false}
     />
   )
+}
+
+// Reports the padded viewport + zoom once the map has settled (after every
+// pan / zoom, never mid-gesture), so only territories in view are drawn. With
+// the counters switched on it also records them, on every zoomend.
+function ViewportReporter({ onView, statsRef }) {
+  const map = useMap()
+  const report = useMemo(
+    () =>
+      throttleFrame(() => {
+        if (isZooming()) return
+        const b = map.getBounds().pad(0.5)
+        const c = map.getCenter()
+        onView({
+          bounds: {
+            s: b.getSouth(),
+            w: b.getWest(),
+            n: b.getNorth(),
+            e: b.getEast(),
+          },
+          zoom: map.getZoom(),
+          center: { lat: c.lat, lng: c.lng },
+        })
+      }, 400),
+    [map, onView]
+  )
+  useMapEvents({
+    moveend: report,
+    zoomend() {
+      report()
+      // After the settle delay, so the numbers are the settled ones.
+      setTimeout(() => {
+        if (isMapStatsEnabled()) {
+          recordMapStats(collectMapStats(map, statsRef.current))
+        }
+      }, ZOOM_SETTLE_MS + 700)
+    },
+  })
+  useEffect(() => {
+    report()
+    return () => report.cancel()
+  }, [report])
+  useEffect(() => onZoomSettled(report), [report])
+  return null
 }
 
 // Feeds mapZoomGate from Leaflet and keeps the crash snapshot's zoom current
@@ -2503,7 +2566,10 @@ function LocateButton({ map, location, hasFix, onLocated }) {
 // gesture ends and Leaflet redraws around the new center. A much larger
 // padding keeps a wide buffer of polygons pre-rendered around the visible
 // area so ordinary pans don't visibly crop anything before the redraw.
-const territoryRenderer = L.svg({ padding: 2 })
+const territoryRenderer = L.svg({ padding: 1 })
+// During a run (no glow, no hatch, nothing animated on the polygons) they are
+// painted on one canvas instead of one SVG node per polygon.
+const runTerritoryRenderer = L.canvas({ padding: 0.3 })
 
 export default function TerritoryMap({
   center,
@@ -2745,6 +2811,11 @@ export default function TerritoryMap({
     })
   }, [animatedMarkerHero])
 
+  // What is actually drawn: only territories in the padded viewport, at most
+  // 300 (own first, then nearest the centre), outlines simplified for the zoom,
+  // and in a run only the player's own below zoom 14 (utils/territoryView.js).
+  const [view, setView] = useState(null)
+  const statsRef = useRef({ parcels: 0, merged: 0, shown: 0 })
   // Biggest first = drawn first, so a smaller territory always paints ON TOP of
   // the bigger one it sits inside (SVG paints in document order).
   const mergedTerritories = useMemo(
@@ -2754,6 +2825,20 @@ export default function TerritoryMap({
       ),
     [territories]
   )
+  const shownTerritories = useMemo(
+    () =>
+      selectTerritories(mergedTerritories, {
+        view,
+        runActive,
+        currentUserId,
+      }),
+    [mergedTerritories, view, runActive, currentUserId]
+  )
+  statsRef.current = {
+    parcels: territories.length,
+    merged: mergedTerritories.length,
+    shown: shownTerritories.length,
+  }
   // Shield state is re-read once a minute (no requests): an expired shield
   // drops its outline + marker with the next tick.
   const hasShields = useMemo(
@@ -2800,7 +2885,8 @@ export default function TerritoryMap({
           />
 
           <TerritoryLayers
-            territories={mergedTerritories}
+            key={runActive ? 'run' : 'idle'}
+            territories={shownTerritories}
             shieldedIds={shieldedIds}
             currentUserId={currentUserId}
             highlightParcelId={highlightParcelId}
@@ -2972,6 +3058,7 @@ export default function TerritoryMap({
           <SnapToPlayer active={snapToPlayer} playerLocation={playerLocation} />
           <InvalidateSizeOnResume glMapRef={baseGlMapRef} />
           <ZoomGate />
+          <ViewportReporter onView={setView} statsRef={statsRef} />
           <ZoomRangeLimiter runActive={runActive} globeOn={globeOn} />
           <MapViewMemory isFollowing={isFollowing} />
           <GlobeHandoff

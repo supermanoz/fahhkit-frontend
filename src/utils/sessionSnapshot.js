@@ -13,7 +13,12 @@ function write() {
   try {
     localStorage.setItem(
       KEY,
-      JSON.stringify({ ...snap, off: debugFlagsOff(), at: Date.now() })
+      JSON.stringify({
+        ...snap,
+        off: debugFlagsOff(),
+        at: Date.now(),
+        clean: false,
+      })
     )
   } catch {
     // diagnostics only
@@ -38,6 +43,27 @@ export function describePreviousSession(now = Date.now()) {
   } catch {
     return null
   }
+}
+
+// The page left normally (pagehide). A WebView killed by the OS never gets it.
+export function previousSessionEndedUncleanly() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || 'null')
+    return Boolean(s) && s.clean === false
+  } catch {
+    return false
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY) || 'null')
+      if (s) localStorage.setItem(KEY, JSON.stringify({ ...s, clean: true }))
+    } catch {
+      // diagnostics only
+    }
+  })
 }
 
 subscribeDebugFlags(write)

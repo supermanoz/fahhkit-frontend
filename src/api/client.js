@@ -1,3 +1,4 @@
+import { trackEnd, trackStart } from '../utils/netStats'
 import { harvestBorders } from '../avatarBorders/harvestBorders'
 import { dedupe } from '../utils/requestCache'
 import {
@@ -600,8 +601,17 @@ async function parseResponse(response, conditional = false) {
   return body?.data
 }
 
-// Every API call goes through here.
-async function request(
+// Every API call goes through here (counted for utils/mapStats.js).
+async function request(path, opts) {
+  trackStart('api')
+  try {
+    return await requestInner(path, opts)
+  } finally {
+    trackEnd('api')
+  }
+}
+
+async function requestInner(
   path,
   {
     method,

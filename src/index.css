@@ -565,13 +565,19 @@ html[data-dbg-no-ambience] .territory-globe .maplibregl-canvas {
 }
 html[data-low-memory]
   .territory-map
-  *:not(.animated-sprite):not(.animated-sprite *),
+  *:not(.animated-sprite):not(.animated-sprite *):not(.territory-map-blaze):not(
+    .territory-map-blaze *
+  ),
 html[data-low-memory]
   .territory-map
-  *:not(.animated-sprite):not(.animated-sprite *)::before,
+  *:not(.animated-sprite):not(.animated-sprite *):not(.territory-map-blaze):not(
+    .territory-map-blaze *
+  )::before,
 html[data-low-memory]
   .territory-map
-  *:not(.animated-sprite):not(.animated-sprite *)::after {
+  *:not(.animated-sprite):not(.animated-sprite *):not(.territory-map-blaze):not(
+    .territory-map-blaze *
+  )::after {
   animation: none !important;
 }
 

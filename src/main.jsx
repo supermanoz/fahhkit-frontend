@@ -20,12 +20,12 @@ import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { installGlobalErrorHandlers } from './utils/globalErrors.js'
 import { logEvent, mergeNativeLog } from './utils/crashLog.js'
 import { resetStaleStorage } from './utils/storageVersion.js'
-import {
-  installMemoryPressure,
-  markMemoryPressure,
-} from './utils/memoryPressure.js'
+import { installMemoryPressure } from './utils/memoryPressure.js'
 import { installDevicePerf } from './utils/devicePerf.js'
-import { describePreviousSession } from './utils/sessionSnapshot.js'
+import {
+  describePreviousSession,
+  previousSessionEndedUncleanly,
+} from './utils/sessionSnapshot.js'
 import {
   installMapBreadcrumbFlush,
   reportPreviousMapBreadcrumb,
@@ -33,6 +33,8 @@ import {
 
 installGlobalErrorHandlers()
 resetStaleStorage()
+// Read before anything of this session overwrites it.
+const previousSession = describePreviousSession() || 'no snapshot'
 installDevicePerf()
 installMemoryPressure()
 logEvent('boot', 'app start')
@@ -56,17 +58,16 @@ hydrateAuthStorage()
     return mergeNativeLog()
   })
   .then((native) => {
-    if (
-      native.some((l) =>
-        /render-process-gone|content-process-terminated/.test(l)
-      )
-    ) {
-      markMemoryPressure('webview-restart')
-      // The WebView was killed by the OS: say what it was doing (zoom, run
-      // state, which debug switches were off) when it went.
+    // Never leaves a "low memory" flag behind: a kill says nothing about the
+    // device, and a flag set here used to freeze every hero on the next load.
+    // (Only a live memory warning, in memory, ever degrades anything.)
+    const nativeSaysKilled = native.some((l) =>
+      /render-process-gone|content-process-terminated/.test(l)
+    )
+    if (nativeSaysKilled || previousSessionEndedUncleanly()) {
       logEvent(
         'crash',
-        `webview died; ${describePreviousSession() || 'no snapshot'}`
+        `reloaded after kill (${nativeSaysKilled ? 'native report' : 'no clean exit'}); ${previousSession}`
       )
     }
   })

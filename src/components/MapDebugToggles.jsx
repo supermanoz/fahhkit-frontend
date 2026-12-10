@@ -5,6 +5,46 @@ import {
   useDebugFlags,
 } from '../utils/mapDebugFlags'
 import { logEvent } from '../utils/crashLog'
+import {
+  setMapStatsEnabled,
+  useMapStats,
+  useMapStatsEnabled,
+} from '../utils/mapStats'
+
+// Temporary: counters refreshed on every zoomend (also written to the log).
+function MapCounters() {
+  const on = useMapStatsEnabled()
+  const s = useMapStats()
+  return (
+    <div style={{ marginTop: 10 }}>
+      <label style={{ display: 'flex', gap: 10, fontSize: 14 }}>
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) => setMapStatsEnabled(e.target.checked)}
+        />
+        Map counters (read on every zoomend)
+      </label>
+      {on && (
+        <pre className="set-confirm-text" style={{ fontSize: 11 }}>
+          {s
+            ? [
+                `zoom ${s.zoom}`,
+                `parcels fetched ${s.parcels} -> merged ${s.merged} -> drawn ${s.shown}`,
+                `polygon layers ${s.paths}`,
+                `DOM nodes ${s.domNodes} (overlay ${s.svgNodes})`,
+                `API in flight ${s.apiInFlight} (total ${s.apiTotal})`,
+                `tile requests in flight ${s.tilesInFlight} (total ${s.tilesTotal}, shared ${s.tilesDeduped})`,
+                `base tiles ${s.baseTiles} (loading ${s.baseLoading}, cache ${s.baseCached})`,
+                `label tiles ${s.labelTiles} (cache ${s.labelCached})`,
+                `JS heap ${s.heapMB ?? '?'} MB`,
+              ].join('\n')
+            : 'Zoom the map once.'}
+        </pre>
+      )}
+    </div>
+  )
+}
 
 // Hidden bisect panel (Settings -> version text x7 -> Diagnostics). One switch
 // per suspect; all on = normal game. Switches survive a WebView restart, so a
@@ -34,6 +74,7 @@ export default function MapDebugToggles() {
           {label}
         </label>
       ))}
+      <MapCounters />
       <button
         type="button"
         onClick={() => {

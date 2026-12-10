@@ -17,6 +17,7 @@ export const DEBUG_FLAGS = [
   ['hud', 'HUD / live-pace updates'],
   ['autosave', 'Autosave'],
   ['globe', 'Globe'],
+  ['labels', 'Place-name labels layer'],
 ]
 
 const KEY = 'fahhkit_debug_flags'
