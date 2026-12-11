@@ -92,8 +92,8 @@ const pick = (map, v) => {
 export function mailFacts(item) {
   const d = mailData(item)
   const rows = []
-  const add = (label, value) => {
-    if (value != null && value !== '') rows.push({ label, value })
+  const add = (label, value, extra) => {
+    if (value != null && value !== '') rows.push({ label, value, ...extra })
   }
   switch (item?.type) {
     case 'RUN_RESULT':
@@ -133,8 +133,8 @@ export function mailFacts(item) {
       break
     case 'CLUB_WAR_RESULT':
       add('Result', pick(RESULT, d.result))
-      add('Your club', text(d.clubName))
-      add('Opponent club', text(d.opponentClubName))
+      add('Your club', text(d.clubName), { isClub: true })
+      add('Opponent club', text(d.opponentClubName), { isClub: true })
       if (num(d.ownScore) != null && num(d.opponentScore) != null) {
         add('Score', `${fmt(num(d.ownScore))} – ${fmt(num(d.opponentScore))}`)
       }

@@ -113,7 +113,7 @@ function PodiumSpot({ entry, place }) {
       )}
       <span className="lb-podium-place">{PLACE_LABEL[place]}</span>
       <span className="lb-podium-name">
-        <span className="lb-name-text">{entry.name}</span>
+        <span className="lb-name-text club-name">{entry.name}</span>
         <EntryStreak player={entry.player} />
         {entry.isPlayer && <span className="lb-you-tag">You</span>}
       </span>
@@ -288,7 +288,9 @@ function RowContent({ entry }) {
         />
       )}
       <span className="lb-col-name">
-        <span className="lb-name-text">{entry.name}</span>
+        <span className={`lb-name-text${entry.badge ? ' club-name' : ''}`}>
+          {entry.name}
+        </span>
         <MedalMini player={entry.player} />
         <EntryStreak player={entry.player} />
         {entry.isPlayer && <span className="lb-you-tag">You</span>}

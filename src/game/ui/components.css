@@ -805,3 +805,29 @@
     transition: none !important;
   }
 }
+
+/* Club names as titles: the same chunky display face as the other game
+   titles (--font-display), one line with "..." for long names. Lilita One
+   has a single weight, so every size uses 400 (no faux bold); no stroke or
+   glow. Colour is left to each surface. */
+.game-root .club-name {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: 0;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  paint-order: normal;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  line-height: 1.25; /* room so ellipsis clip never shaves descenders */
+  padding-bottom: 1px;
+}
+.game-root .club-name.club-name-hero {
+  font-size: 28px;
+  line-height: 1.2;
+  text-align: left;
+}

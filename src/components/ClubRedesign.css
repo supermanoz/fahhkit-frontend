@@ -649,3 +649,15 @@
   align-self: stretch;
   margin-top: 8px;
 }
+
+/* Club names keep the display face on the redesigned (body-font) club page.
+   Doubled class beats the .game-card-title / .game-row-name resets above. */
+.game-root .club-page .club-name.club-name {
+  font-family: var(--font-display);
+  font-weight: 400;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.game-root .club-page .club-name.club-name-hero {
+  font-size: 28px;
+}

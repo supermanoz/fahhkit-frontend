@@ -886,7 +886,9 @@ export default function ClubPanel({
                     >
                       <ClubBadge name={club.name} size={44} />
                       <span className="game-row-info">
-                        <span className="game-row-name">{club.name}</span>
+                        <span className="game-row-name club-name">
+                          {club.name}
+                        </span>
                         <span className="game-row-meta">
                           {club.memberCount} / {CLUB_MAX_MEMBERS} members
                           {club.id === myClub.id ? ' · Your club' : ''}
@@ -929,7 +931,7 @@ export default function ClubPanel({
               <div className="club-banner-top">
                 <ClubBadge name={myClub.name} size={72} />
                 <div className="club-banner-info">
-                  <h3 className="game-card-title club-banner-name">
+                  <h3 className="game-card-title club-banner-name club-name club-name-hero">
                     {myClub.name}
                   </h3>
                 </div>
@@ -1440,7 +1442,9 @@ export default function ClubPanel({
           <div className="club-banner-top">
             <ClubBadge name={viewingClub.name} size={72} />
             <div className="club-banner-info">
-              <h3 className="game-card-title">{viewingClub.name}</h3>
+              <h3 className="game-card-title club-name club-name-hero">
+                {viewingClub.name}
+              </h3>
               {viewingClub.leaderName && (
                 <p className="game-row-meta">
                   Captain{' '}
@@ -1746,7 +1750,9 @@ export default function ClubPanel({
                   >
                     <ClubBadge name={club.name} size={44} />
                     <span className="game-row-info">
-                      <span className="game-row-name">{club.name}</span>
+                      <span className="game-row-name club-name">
+                        {club.name}
+                      </span>
                       <span className="game-row-meta">
                         {club.memberCount} / {CLUB_MAX_MEMBERS} members
                       </span>
