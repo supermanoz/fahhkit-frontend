@@ -61,9 +61,24 @@ const STAGE_SPOT = {
   // left/top: hero feet, centred on the platform ring. avatarTop: avatar
   // centre, on the front of the platform. avatarPct: avatar width, % of the
   // stage width. heightPct: hero height, % of the stage height.
+  // avatarDy: extra px below avatarTop (2nd/3rd sit a little lower than 1st).
   1: { left: 49.2, top: 58.5, heightPct: 41.5, avatarTop: 74.5, avatarPct: 15 },
-  2: { left: 23.6, top: 64.5, heightPct: 30.5, avatarTop: 78, avatarPct: 14 },
-  3: { left: 76, top: 64.5, heightPct: 30.5, avatarTop: 78, avatarPct: 14 },
+  2: {
+    left: 23.6,
+    top: 64.5,
+    heightPct: 30.5,
+    avatarTop: 78,
+    avatarPct: 14,
+    avatarDy: 12,
+  },
+  3: {
+    left: 76,
+    top: 64.5,
+    heightPct: 30.5,
+    avatarTop: 78,
+    avatarPct: 14,
+    avatarDy: 12,
+  },
 }
 // Used before the stage has been measured (and in jsdom).
 const STAGE_FALLBACK_WIDTH = 360
@@ -165,7 +180,12 @@ function StageAvatar({ entry, place, stageWidth }) {
     <button
       type="button"
       className={`lb-stage-avatar place-${place}`}
-      style={{ left: `${spot.left}%`, top: `${spot.avatarTop}%` }}
+      style={{
+        left: `${spot.left}%`,
+        top: spot.avatarDy
+          ? `calc(${spot.avatarTop}% + ${spot.avatarDy}px)`
+          : `${spot.avatarTop}%`,
+      }}
       onClick={entry.onClick}
       disabled={!entry.onClick}
       aria-label={`${PLACE_LABEL[place]}: ${entry.name}`}

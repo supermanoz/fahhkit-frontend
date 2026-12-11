@@ -29,7 +29,13 @@ describe('popup queue order', () => {
   })
 })
 
-import { activeHudTier, ambientAllowed, HUD_PRIORITY } from './popupQueue'
+import {
+  activeHudTier,
+  ambientAllowed,
+  ambientWaitLeft,
+  AMBIENT_MAX_WAIT_MS,
+  HUD_PRIORITY,
+} from './popupQueue'
 
 describe('HUD priority tiers', () => {
   it('broadcast outranks important, which outranks ambient', () => {
@@ -43,5 +49,21 @@ describe('HUD priority tiers', () => {
     expect(ambientAllowed({})).toBe(true)
     expect(ambientAllowed({ broadcast: true })).toBe(false)
     expect(ambientAllowed({ important: true })).toBe(false)
+  })
+  it('a news post waiting (not yet current) still holds the weather back', () => {
+    // GamePage passes newsPopup.pending, true even while the post is queued.
+    expect(ambientAllowed({ broadcast: true })).toBe(false)
+  })
+  it('an important notice holds the weather back', () => {
+    expect(ambientAllowed({ broadcast: true, important: false })).toBe(false)
+    expect(ambientAllowed({ important: true })).toBe(false)
+  })
+  it('a deferred weather banner is dropped after its 20s window', () => {
+    const until = 1000 + AMBIENT_MAX_WAIT_MS
+    expect(AMBIENT_MAX_WAIT_MS).toBe(20000)
+    expect(ambientWaitLeft(until, 1000)).toBe(20000)
+    expect(ambientWaitLeft(until, until - 1)).toBe(1)
+    expect(ambientWaitLeft(until, until)).toBe(0)
+    expect(ambientWaitLeft(until, until + 5000)).toBe(0)
   })
 })

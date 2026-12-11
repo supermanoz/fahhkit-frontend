@@ -45,3 +45,8 @@ export function activeHudTier({ broadcast, important } = {}) {
 export function ambientAllowed(holding = {}) {
   return activeHudTier(holding) === null
 }
+
+// ms an ambient banner may still wait (0 = its window passed: drop it).
+export function ambientWaitLeft(until, now = Date.now()) {
+  return Math.max(0, until - now)
+}

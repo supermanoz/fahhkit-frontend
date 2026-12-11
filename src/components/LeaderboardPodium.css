@@ -204,6 +204,12 @@
 .lb-stage-col.place-3 {
   grid-column: 4;
 }
+/* 1st sits 12px higher than 2nd/3rd; relative so the row height (and the
+   header/list below) don't move. */
+.lb-stage-col.place-1 {
+  position: relative;
+  top: -12px;
+}
 .lb-stage-name,
 .lb-stage-area,
 .lb-stage-area .lb-trophy-stat {

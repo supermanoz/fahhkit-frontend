@@ -306,6 +306,7 @@ import WelcomeBonusModal from '../components/WelcomeBonusModal'
 import {
   popupBlockedBy,
   ambientAllowed,
+  ambientWaitLeft,
   AMBIENT_MAX_WAIT_MS,
 } from '../utils/popupQueue'
 import {
@@ -5643,7 +5644,10 @@ function GamePageInner() {
   }
 
   // ---- First-time walkthrough (utils/tour.js has the rules) -------------
-  const tourWait = tourWaitReason({
+  // Shared by the tour and the news popup. Neither includes the weather toast
+  // here: the tour adds it below (it won't start over a visible toast), the
+  // news popup never waits for it (weather is the lowest priority).
+  const waitCtx = {
     gameReady,
     introPlaying,
     running: tracker.status === 'tracking' || startCountdown != null,
@@ -5665,7 +5669,6 @@ function GamePageInner() {
       confirmAction ||
       (pvpSession && !pvpSession.dismissed) ||
       pvpGate ||
-      weatherHype ||
       storeChoice ||
       avatarChoice ||
       routeNamePromptOpen ||
@@ -5674,7 +5677,12 @@ function GamePageInner() {
       backButton.exitConfirmOpen
     ),
     menuOpen,
+  }
+  const tourWait = tourWaitReason({
+    ...waitCtx,
+    modalOpen: waitCtx.modalOpen || Boolean(weatherHype),
   })
+  const newsWait = tourWaitReason(waitCtx)
   const tour = useGameTour({
     userId: isAuthed ? (user?.id ?? null) : null,
     user,
@@ -5725,7 +5733,7 @@ function GamePageInner() {
     userId: isAuthed ? user?.id : null,
     blocked:
       popupBase ||
-      tourWait !== null ||
+      newsWait !== null ||
       tour.active ||
       tour.pending ||
       dailyReward.state.open,
@@ -5738,8 +5746,7 @@ function GamePageInner() {
   const weatherAllowed =
     announcementNotices.settled &&
     ambientAllowed({
-      broadcast:
-        announcementNotices.queue.length > 0 || Boolean(newsPopup.current),
+      broadcast: announcementNotices.queue.length > 0 || newsPopup.pending,
       important:
         needsNickname ||
         Boolean(runResult) ||
@@ -5757,7 +5764,7 @@ function GamePageInner() {
     if (!weatherHype) return
     if (!weatherAllowed) {
       // Held back by a higher tier: wait for it, but not past the window.
-      const left = weatherHype.until - Date.now()
+      const left = ambientWaitLeft(weatherHype.until)
       if (left <= 0) {
         setWeatherHype(null)
         return
