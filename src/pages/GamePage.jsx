@@ -780,7 +780,10 @@ function GamePageInner() {
         : 'free'
     )
   }, [tracker.status, headingUpAvailable])
+  // Bumped on every tap: the map jumps to the newest fix of the running watcher.
+  const [recenterTick, setRecenterTick] = useState(0)
   function recenterMap() {
+    setRecenterTick((n) => n + 1)
     if (headingUpAvailable) requestCompassPermission() // iOS web: from a tap
     setMapMode((current) => {
       if (!headingUpAvailable) return 'follow'
@@ -2555,7 +2558,10 @@ function GamePageInner() {
   // viewed route (see handleRunViewedRoute) - null the rest of the time so
   // nothing is computed (or rendered) on every GPS fix otherwise.
   const routeGuidance =
-    followingRoute && tracker.status === 'tracking' && playerLocation
+    followingRoute &&
+    tracker.status === 'tracking' &&
+    !tracker.pendingRun &&
+    playerLocation
       ? getRouteGuidance(viewingRoute?.points, playerLocation, playerHeading)
       : null
 
@@ -5926,6 +5932,7 @@ function GamePageInner() {
           isTracking={tracker.status === 'tracking'}
           onUserPan={handleUserPan}
           headingUp={mapMode === 'heading'}
+          recenterTick={recenterTick}
           isLoopRun={liveRunIsConquer}
           drawActive={routeDraftMode}
           onDrawPoint={handleDrawMapClick}

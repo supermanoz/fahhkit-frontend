@@ -79,6 +79,7 @@ import { isLowMemory, useLowMemory } from '../utils/memoryPressure'
 import { mapPixelRatio } from '../utils/devicePerf'
 import { useDebugFlag, useDebugFlags } from '../utils/mapDebugFlags'
 import {
+  afterZoomSettled,
   beginZoom,
   endZoom,
   isZooming,
@@ -87,7 +88,8 @@ import {
   ZOOM_SETTLE_MS,
 } from '../utils/mapZoomGate'
 import { updateSessionSnapshot } from '../utils/sessionSnapshot'
-import { subscribeFixes } from '../utils/gpsFeed'
+import { gpsFeedStats, subscribeFixes } from '../utils/gpsFeed'
+import { jumpToPlayer, latestRunPosition } from '../game/mapCamera'
 import {
   collectMapStats,
   isMapStatsEnabled,
@@ -1121,35 +1123,13 @@ function TerritoryHitLayer({
   return null
 }
 
-// Zoom level (the max zoom ZoomRangeLimiter allows) at which
-// the map settles into its tilted "close-up" view, Google Maps/Pokémon GO
-// style — only at the very last zoom step (scrolled or pinched all the way
-// in), not partway through zooming closer.
-// MAX_MAP_ZOOM (18) now sits BELOW this on purpose: the 22deg perspective
-// tilt (+1.25 scale) used to kick in at the old max zoom of 19, and Leaflet's
-// pinch fires continuous fractional `zoom` events, so mid-pinch the class
-// toggled on/off with a 0.45s transition - the whole map AND the hero inside
-// it visibly skewed/distorted. Capping zoom under it removes that state; the
-// tilt code stays dormant.
-const CLOSE_IN_TILT_ZOOM = 19
 // Hard top of the whole game map (every mode: free, follow, run). Vector
 // tiles overzoom cleanly to here, the hero sprite stays crisp, no tilt.
 const MAX_MAP_ZOOM = 18
 
-// The map stays flat/top-down until the player zooms in close, at which
-// point it settles into a standing 3D tilt so building-3d extrusions in the
-// basemap actually read as buildings instead of flat footprints. Only that
-// close-in state tilts — mid-zoom gestures at any other level stay flat, so
-// scrolling/pinching through the rest of the range doesn't wobble the whole
-// map. Explicitly suppressed while isFollowing (a tracked run) even though
-// FOLLOW_ZOOM below now sits AT this same threshold - a steep tilt during a
-// run would reintroduce the "no 3D tilt" glitch surface the run view was
-// deliberately simplified away from, and fights the run view for screen
-// space anyway. Free/manual zooming in this close still gets the tilt as
-// before. The map never rotates at all (the run view's old bearing-rotation
-// and this independent, zoom-only tilt were the two things that combined
-// into a past "flattened, sideways-looking landscape" glitch), so there's
-// nothing left here to guard against stacking with.
+// The map never tilts: the camera is flat/top-down (RUN_PITCH in
+// game/mapCamera.js, never animated). It used to settle into a CSS rotateX at
+// the closest zoom; that animated tilt is gone.
 // Runs `fn` at most once per animation frame, however often it is called:
 // Leaflet fires 'zoom'/'move' on every touchmove of a pinch (faster than the
 // screen refreshes), and each handler below writes DOM/CSS variables that
@@ -1170,17 +1150,15 @@ function rafCoalesce(fn) {
   return call
 }
 
-function ZoomTiltEffect({ tiltRef, isFollowing }) {
-  const tiltOn = useDebugFlag('tilt')
+// The hero/avatar marker has a fixed size in MAP terms, not screen terms:
+// full size at the furthest-in zoom (MAX_MAP_ZOOM), shrinking by half per zoom
+// level as you zoom out, like the map itself. Read by the CSS as
+// --marker-zoom-scale.
+function MarkerZoomScaleEffect() {
   const syncFrame = useMemo(
-    () =>
-      rafCoalesce(() => {
-        syncCloseInTiltRef.current()
-        syncMarkerZoomScaleRef.current()
-      }),
+    () => rafCoalesce(() => syncMarkerZoomScaleRef.current()),
     []
   )
-  const syncCloseInTiltRef = useRef(() => {})
   const syncMarkerZoomScaleRef = useRef(() => {})
   useEffect(() => () => syncFrame.cancel(), [syncFrame])
   const map = useMapEvents({
@@ -1198,34 +1176,18 @@ function ZoomTiltEffect({ tiltRef, isFollowing }) {
     }),
   })
 
-  // The hero/avatar marker has a fixed size in MAP terms, not screen terms:
-  // full size at the furthest-in zoom (MAX_MAP_ZOOM), shrinking by half per
-  // zoom level as you zoom out, like the map itself. Read by the CSS as
-  // --marker-zoom-scale.
   function syncMarkerZoomScale(zoom = map.getZoom()) {
     const scale = Math.min(1, Math.pow(2, zoom - MAX_MAP_ZOOM))
     map
       .getContainer()
       .style.setProperty('--marker-zoom-scale', scale.toFixed(4))
   }
-
-  function syncCloseInTilt() {
-    tiltRef.current?.classList.toggle(
-      'is-close-in',
-      tiltOn &&
-        !isFollowing &&
-        !isZooming() &&
-        map.getZoom() >= CLOSE_IN_TILT_ZOOM
-    )
-  }
-  syncCloseInTiltRef.current = syncCloseInTilt
   syncMarkerZoomScaleRef.current = () => syncMarkerZoomScale()
 
   useEffect(() => {
-    syncCloseInTilt()
     syncMarkerZoomScale()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isFollowing])
+  }, [])
 
   return null
 }
@@ -1265,6 +1227,7 @@ function NavigationCameraEffect({
   playerLocation,
   programmaticMoveRef,
   zoomLockedRef = null,
+  recenterTick = 0,
 }) {
   const map = useMap()
   const followOn = useDebugFlag('followCamera')
@@ -1303,6 +1266,18 @@ function NavigationCameraEffect({
     [move]
   )
   useEffect(() => () => move.cancel(), [move])
+  // The recenter button: jump (no animation, no zoom change) to the newest fix
+  // of the running GPS watcher. Waits out a zoom in flight instead of fighting it.
+  const tickRef = useRef(recenterTick)
+  useEffect(() => {
+    if (tickRef.current === recenterTick) return undefined
+    tickRef.current = recenterTick
+    return afterZoomSettled(() => {
+      const target = latestRunPosition(latestRef.current, gpsFeedStats().last)
+      programmaticMoveRef.current = true
+      if (!jumpToPlayer(map, target)) programmaticMoveRef.current = false
+    })
+  }, [map, recenterTick, programmaticMoveRef])
   return null
 }
 
@@ -1546,6 +1521,21 @@ function RunStartSequencer({
     }, SEQ_FAILSAFE_MS)
   }
 
+  // The camera (centre + zoom) is set ONCE, with no animation, as soon as the
+  // 3-2-1 starts, so the map is already in place under the overlay when GO ends.
+  useEffect(() => {
+    if (startPhase !== 'count' || run.current.presetDone) return
+    run.current.presetDone = true
+    step('camera preset (countdown)', () => {
+      const loc = locRef.current
+      if (!loc) return
+      map.setView([loc.lat, loc.lng], Math.max(map.getZoom(), FOLLOW_ZOOM), {
+        animate: false,
+      })
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startPhase])
+
   // GO (countdown) or, with no countdown (restored run, blocked-location
   // start), the first tracking frame.
   useEffect(() => {
@@ -1563,6 +1553,7 @@ function RunStartSequencer({
       r.timers.forEach(clearTimeout)
       r.timers = []
       r.started = false
+      r.presetDone = false
       r.rotated = false
       r.followAt = null
       stageRef.current = NO_STAGE
@@ -1580,6 +1571,7 @@ function RunStartSequencer({
       r.timers.forEach(clearTimeout)
       r.timers = []
       r.started = false
+      r.presetDone = false
       r.rotated = false
       r.followAt = null
     },
@@ -2838,7 +2830,6 @@ function CaptureMapInstance({ onReady }) {
 // Floating "locate me" FAB, styled after Pokémon GO's compass button.
 // Rendered as a sibling of the tilted map div (not a MapContainer child) so
 // the persistent close-in tilt (see ZoomTiltEffect) never warps it.
-const LOCATE_FLY_MS = 350
 const LOCATE_DEBOUNCE_MS = 300
 
 // Uses the latest fix from the already-running watcher (no new GPS request
@@ -2858,10 +2849,14 @@ function LocateButton({ map, location, hasFix, onLocated, keepZoom = false }) {
   const goTo = useCallback(
     (loc) => {
       onLocated?.()
-      map.setView([loc.lat, loc.lng], keepZoom ? map.getZoom() : MAX_MAP_ZOOM, {
-        animate: true,
-        duration: LOCATE_FLY_MS / 1000,
-      })
+      // Newest fix of the running watcher, no animation. Zoom only changes
+      // outside a run (home map), and then in one step, not a flight.
+      const target = latestRunPosition(loc, gpsFeedStats().last) || loc
+      map.setView(
+        [target.lat, target.lng],
+        keepZoom ? map.getZoom() : MAX_MAP_ZOOM,
+        { animate: false }
+      )
     },
     [map, onLocated, keepZoom]
   )
@@ -2974,6 +2969,7 @@ export default function TerritoryMap({
   runReady = false,
   onMapReady,
   headingUp = false, // follow mode: true = heading-up, false = north-up
+  recenterTick = 0, // bumped by the run's recenter button
 }) {
   const routeAnchorIcon = useMemo(() => buildRouteAnchorIcon(), [])
   // The dashed closing preview only makes sense for a territory-conquer loop
@@ -3245,9 +3241,8 @@ export default function TerritoryMap({
         ambience?.filter ? { '--ambience-filter': ambience.filter } : undefined
       }
     >
-      {/* The map never rotates and never tilts except for this one,
-          independent, zoom-triggered close-in building tilt (see
-          ZoomTiltEffect/CLOSE_IN_TILT_ZOOM) - north is always up. */}
+      {/* Flat, top-down (RUN_PITCH). This div is also the heading-up rotor
+          (see MapRotation.jsx). */}
       <div className="territory-map-tilt" ref={tiltRef}>
         <MapContainer
           center={[center.lat, center.lng]}
@@ -3471,12 +3466,13 @@ export default function TerritoryMap({
             onRevealGlobe={() => setGlobeVisible(true)}
             globeMountedRef={globeMountedRef}
           />
-          <ZoomTiltEffect tiltRef={tiltRef} isFollowing={isFollowing} />
+          <MarkerZoomScaleEffect />
           <NavigationCameraEffect
             isFollowing={isFollowing && stage.follow}
             playerLocation={playerLocation}
             programmaticMoveRef={programmaticMoveRef}
             zoomLockedRef={zoomLockedRef}
+            recenterTick={recenterTick}
           />
           <UserPanDetector
             isFollowing={isFollowing}
