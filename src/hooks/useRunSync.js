@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isOnline, subscribeConnectivity } from '../utils/connectivity'
+import { isOnline, probe, subscribeConnectivity } from '../utils/connectivity'
 import { onAppActivityChange } from '../utils/appActivity'
 import { flushOutbox } from '../utils/runSync'
 import { listOutbox, subscribeOutbox } from '../utils/runOutbox'
@@ -20,21 +20,28 @@ export function useRunSync({ userId, send, onSynced }) {
     setRuns(userId ? await listOutbox(userId) : [])
   }, [userId])
 
-  const flush = useCallback(async () => {
-    if (!userId || !isOnline()) return
-    const out = await flushOutbox({
-      userId,
-      send: (payload, id) => sendRef.current(payload, id),
-      onSynced: (rec, res) => syncedRef.current?.(rec, res),
-    })
-    clearTimeout(timerRef.current)
-    if (out.nextDueAt) {
-      timerRef.current = setTimeout(
-        flush,
-        Math.max(500, out.nextDueAt - Date.now())
-      )
-    }
-  }, [userId])
+  // `force` = the player's Sync now: re-check the connection instead of
+  // trusting a stale "offline", and skip any backoff wait.
+  const flush = useCallback(
+    async ({ force = false } = {}) => {
+      if (!userId) return
+      if (!isOnline() && !(force && (await probe().catch(() => false)))) return
+      const out = await flushOutbox({
+        userId,
+        force: force === true,
+        send: (payload, id) => sendRef.current(payload, id),
+        onSynced: (rec, res) => syncedRef.current?.(rec, res),
+      })
+      clearTimeout(timerRef.current)
+      if (out.nextDueAt) {
+        timerRef.current = setTimeout(
+          flush,
+          Math.max(500, out.nextDueAt - Date.now())
+        )
+      }
+    },
+    [userId]
+  )
 
   useEffect(() => {
     refresh()

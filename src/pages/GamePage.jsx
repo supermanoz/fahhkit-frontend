@@ -8347,7 +8347,7 @@ function GamePageInner() {
                               runSync.flush()
                             }}
                             onDelete={(id) => removeOutboxRun(id)}
-                            onSync={() => runSync.flush()}
+                            onSync={() => runSync.flush({ force: true })}
                           />
 
                           <section

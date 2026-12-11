@@ -47,16 +47,16 @@ setProbeUrlProvider(() => `${getActiveApiBaseUrl()}/v1/ping`)
 const REQUEST_TIMEOUT_MS = 45_000
 
 // AbortSignal.timeout is missing on older WebViews - then no timeout (as before).
-function timeoutSignal() {
+function timeoutSignal(ms = REQUEST_TIMEOUT_MS) {
   return typeof AbortSignal !== 'undefined' && AbortSignal.timeout
-    ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    ? AbortSignal.timeout(ms)
     : undefined
 }
 
 // A caller's AbortSignal (map requests cancelled by the next one) plus the
 // usual timeout, so a cancellable request can still not hang forever.
-function withTimeout(signal) {
-  const timeout = timeoutSignal()
+function withTimeout(signal, ms) {
+  const timeout = timeoutSignal(ms)
   if (!signal) return timeout
   if (timeout && typeof AbortSignal.any === 'function') {
     return AbortSignal.any([signal, timeout])
@@ -118,7 +118,9 @@ function getCandidateBaseUrls() {
 // only on a network-level failure (server unreachable), not on HTTP error
 // responses. Remembers whichever one last worked so subsequent calls don't
 // re-probe a dead server every time.
-async function fetchWithFallback(path, options) {
+// `noFallbackOnTimeout`: a big upload that timed out is not re-sent to the
+// fallback host (it would only time out again, after another full upload).
+async function fetchWithFallback(path, { noFallbackOnTimeout, ...options }) {
   const candidates = getCandidateBaseUrls()
   let lastError
   for (const baseUrl of candidates) {
@@ -140,6 +142,7 @@ async function fetchWithFallback(path, options) {
       // fallback host, no offline probe.
       if (err?.name === 'AbortError') throw err
       lastError = err
+      if (noFallbackOnTimeout && err?.name === 'TimeoutError') break
     }
   }
   reportNetworkFailure() // asks the connectivity store to confirm with a probe
@@ -185,10 +188,24 @@ export function toClubRoleWords(text) {
   )
 }
 
+// Why a request got no HTTP answer (status 0): 'timeout' (our own timer),
+// 'offline' (the device says it has no connection) or 'network' (the device
+// is online but the request failed: DNS, TLS, reset, or a proxy answer the
+// WebView hides - e.g. nginx's CORS-less 413 for a too-large body).
+export function networkErrorKind(err) {
+  if (err?.name === 'TimeoutError') return 'timeout'
+  if (typeof navigator !== 'undefined' && navigator.onLine === false)
+    return 'offline'
+  return 'network'
+}
+
 export class ApiError extends Error {
-  constructor(message, status, errorCode = null) {
+  // `kind`: 'http' for a real HTTP answer, else see networkErrorKind (null =
+  // unknown, treated as offline).
+  constructor(message, status, errorCode = null, kind = null) {
     super(toClubRoleWords(message))
     this.status = status
+    this.kind = kind ?? (status > 0 ? 'http' : null)
     // The backend's stable machine code (body.errorCode, e.g. NONCE_MISMATCH),
     // when it sent one. Never shown to players; callers map it to a message.
     this.errorCode = typeof errorCode === 'string' ? errorCode : null
@@ -622,6 +639,8 @@ async function requestInner(
     cache,
     signal,
     background = false,
+    timeoutMs,
+    noFallbackOnTimeout = false,
   }
 ) {
   const sent = getToken()
@@ -633,12 +652,13 @@ async function requestInner(
           headers: { ...headers, ...authHeaders(token) },
           ...(cache ? { cache } : {}),
           ...(body === undefined ? {} : { body }),
-          signal: withTimeout(signal),
+          signal: withTimeout(signal, timeoutMs),
+          noFallbackOnTimeout,
         }),
       signal
     ).catch((err) => {
       if (err?.name === 'AbortError') throw err
-      throw new ApiError(unreachable, 0)
+      throw new ApiError(unreachable, 0, null, networkErrorKind(err))
     })
   // Reads and map lookups are "background": see doVerify.
   const isBackground =
@@ -703,6 +723,20 @@ export async function postForm(path, rawFormData) {
       fileBytes > 0
         ? 'Could not upload — the server may have rejected the image size. Try a smaller photo.'
         : UNREACHABLE,
+  })
+}
+
+// POST with a body that is already serialised (a JSON string, or a gzip Blob
+// with its Content-Encoding header) - for uploads that measure their size.
+// opts: { timeoutMs, noFallbackOnTimeout }.
+export function postJsonBody(path, body, extraHeaders = {}, opts = {}) {
+  return request(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
+    body,
+    unreachable: UNREACHABLE,
+    timeoutMs: opts.timeoutMs,
+    noFallbackOnTimeout: Boolean(opts.noFallbackOnTimeout),
   })
 }
 
