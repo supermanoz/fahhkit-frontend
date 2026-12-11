@@ -395,18 +395,120 @@
   text-shadow: none;
 }
 
-/* Profile picture card (top of Settings) */
-.set-photo-row {
+/* Personal information card (top of Settings) */
+.set-person {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 12px 16px 14px;
+  padding: 14px 16px 16px;
 }
-.set-photo-actions {
+.set-person-avatar {
+  position: relative;
+  flex: none;
+  width: 130px;
+  height: 130px;
+}
+.set-person-camera {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 3px solid var(--white);
+  border-radius: 50%;
+  background: var(--gold-700);
+  color: #fff;
+  cursor: pointer;
+}
+.set-person-camera:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+.set-person-camera:focus-visible {
+  outline: 3px solid var(--gold-700);
+  outline-offset: 2px;
+}
+.set-person-camera-wait {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: set-person-spin 0.8s linear infinite;
+}
+@keyframes set-person-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.set-person-fields {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  text-align: left;
+  font-family: var(--font-body);
+  color: var(--text-body-dark);
+}
+.set-person-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted-dark, #6b6759);
+}
+.set-person-nick {
+  max-width: 100%;
+  margin-top: 2px;
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-person-rule {
+  align-self: stretch;
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--divider);
+}
+.set-person-email {
+  display: flex;
+  align-items: center;
   gap: 6px;
+  max-width: 100%;
+  margin-top: 2px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.set-person-email-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-person-lock {
+  flex: none;
+  color: var(--gold-text);
+}
+.set-person-help {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-muted-dark, #6b6759);
+}
+.game-root .set-person-fields,
+.game-root .set-person-fields * {
+  font-family: var(--font-body);
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
 }
 
 .set-apple-link {
