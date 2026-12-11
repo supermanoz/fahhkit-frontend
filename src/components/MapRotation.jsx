@@ -36,6 +36,9 @@ import {
 const ROTOR_STEP_MS = 150 // gap between the staged steps of turning rotation on
 const STEP_MS = 250 // one heading step
 const MODE_MS = RECENTER_MAX_MS // switching heading-up <-> north-up (never the run start or end)
+// Flat = no rotateX at all: even rotateX(0deg) makes the rotor a 3D layer
+// (under .territory-map's perspective), and WebKit can then drop the hero sprite.
+const PITCH_CSS = RUN_PITCH ? `rotateX(${RUN_PITCH}deg) ` : ''
 const REVEAL_MS = 180 // fade-in of the map after the instant reset at the end of a run
 const GL_MAX_PIXEL_RATIO = 1.5 // the bigger canvas must not blow memory
 const PLAYER_ROW = 2 / 3 // heading-up: player sits this far down the visible map
@@ -119,7 +122,7 @@ export function MapRotationController({
       return
     }
     // Pitch is a constant (RUN_PITCH, 0 = flat) and is never animated.
-    rotor.style.transform = `translateY(${s.shiftNow}px) rotateX(${RUN_PITCH}deg) rotate(${s.rot}deg)`
+    rotor.style.transform = `translateY(${s.shiftNow}px) ${PITCH_CSS}rotate(${s.rot}deg)`
     root.style.setProperty('--map-counter', `${-s.rot}deg`)
     if (!s.needle?.isConnected) {
       s.needle = root.querySelector('.territory-map-compass-needle')
@@ -236,7 +239,7 @@ export function MapRotationController({
     // Straight onto the node: write() would wait out a zoom in flight.
     const root = rootRef.current
     if (rotor)
-      rotor.style.transform = `translateY(0px) rotateX(${RUN_PITCH}deg) rotate(0deg)`
+      rotor.style.transform = `translateY(0px) ${PITCH_CSS}rotate(0deg)`
     root?.style.setProperty('--map-counter', '0deg')
     if (s.needle) s.needle.style.rotate = '0deg'
     shrinkRotor()
