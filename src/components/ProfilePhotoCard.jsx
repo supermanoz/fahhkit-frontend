@@ -11,6 +11,9 @@ import { getDisplayName } from '../utils/playerName'
 import { IconLock } from './GameIcons'
 import { SettingsCard } from './SettingsParts'
 
+// The border art overflows the avatar box by ~1/3 each side; the column below
+// reserves that room so the ring never sits on the text.
+const AVATAR = 72
 const MAX_BYTES = 8 * 1024 * 1024
 
 // Settings > Personal information: the same POST /v1/user/upload-profile-picture
@@ -71,7 +74,7 @@ export default function ProfilePhotoCard({ user, onUserUpdated, toast }) {
         <div className="set-person-avatar">
           <AvatarWithBorder
             mine
-            size={130}
+            size={AVATAR}
             src={resolveFileUrl(user.profilePictureUrl)}
             name={nickname}
           />
@@ -88,8 +91,8 @@ export default function ProfilePhotoCard({ user, onUserUpdated, toast }) {
             ) : (
               <svg
                 viewBox="0 0 24 24"
-                width="18"
-                height="18"
+                width="14"
+                height="14"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2.2"
