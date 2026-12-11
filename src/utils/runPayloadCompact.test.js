@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   COMPACT_BUDGET_BYTES,
   MAX_GAP_M,
+  MAX_DISTANCE_LOSS,
   MAX_GAP_MS,
   compactPoint,
   compactRunPayload,
+  pathLengthM,
   simplifyPoints,
 } from './runPayloadCompact'
 
@@ -95,5 +97,30 @@ describe('compactRunPayload', () => {
   it('a payload without points is passed through', () => {
     const p = { mode: 'TRAINING', distance: 1 }
     expect(compactRunPayload(p).payload).toBe(p)
+  })
+
+  it('distance guard: a thinned clean track keeps its length within 0.5 %', () => {
+    const pts = lShape(28_000)
+    const { payload, stats } = compactRunPayload({ points: pts })
+    expect(stats.distanceGuard).toBe('ok')
+    const full = pathLengthM(pts.map(compactPoint))
+    expect(pathLengthM(payload.points)).toBeGreaterThanOrEqual(
+      full * (1 - MAX_DISTANCE_LOSS)
+    )
+  })
+
+  it('distance guard: a jittery track that thinning would shorten keeps every point', () => {
+    // Zig-zag of +-3 m across a straight line: thinning would cut ~half the length.
+    const pts = lShape(28_000).map((p, i) => ({
+      ...p,
+      lng: p.lng + ((i % 2 ? 3 : -3) / 111_320) * 1.13,
+    }))
+    const { payload, stats } = compactRunPayload({ points: pts })
+    expect(stats.distanceGuard).toBe('kept-all')
+    expect(payload.points).toHaveLength(28_000)
+    expect(pathLengthM(payload.points)).toBeCloseTo(
+      pathLengthM(pts.map(compactPoint)),
+      0
+    )
   })
 })

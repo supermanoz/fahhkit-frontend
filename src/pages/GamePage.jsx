@@ -239,6 +239,8 @@ import HeroSprite from '../components/HeroSprite'
 import GuruMonk from '../components/mascot/GuruMonk'
 import HeroPodium from '../components/HeroPodium'
 import LevelBar from '../components/LevelBar'
+import { isSeasonActive } from '../theme/season'
+import { HollyRing, MenuHeaderArt } from '../theme/seasonArt'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import ClubPanel from '../components/ClubPanel'
 import { useClubChat } from '../hooks/useClubChat'
@@ -423,7 +425,6 @@ import {
   buildRunSummary,
   stepsForPayload,
 } from '../utils/runPayload'
-import { moveRunSplits, rememberRunSplits } from '../utils/runSplits'
 import OfflineRunSavedModal from '../components/OfflineRunSavedModal'
 import IndoorRunScreen from '../components/IndoorRunScreen'
 import TrainingStartSheet from '../components/TrainingStartSheet'
@@ -4551,8 +4552,6 @@ function GamePageInner() {
     // The server has the run: tombstone it before anything else so a kill
     // before the stores are cleared can never resume it.
     markRunClosed(run.clientRunId)
-    // The server keeps no splits: keep this phone's, by run id, for the detail.
-    rememberRunSplits(created.id, run)
     // The History list's every page shifts by one with a new run saved -
     // next time the Me tab is open, it re-fetches from page 1 instead of
     // showing the now-stale cache.
@@ -4616,9 +4615,6 @@ function GamePageInner() {
       distance: run.distance,
       duration: run.duration,
       avgPace: created.avgPace,
-      // From this phone's own run curve (the server stores none).
-      splits: run.splits ?? [],
-      splitsPartial: Boolean(run.splitsPartial),
       // Server-measured extras (null when unknown -> hidden everywhere). The
       // phone's own count fills in until the server returns steps.
       steps: created.steps ?? stepsForPayload(run) ?? null,
@@ -4630,6 +4626,20 @@ function GamePageInner() {
       heroId: run.heroId ?? null,
       loadout: created.loadout ?? null,
     })
+    // The upload response carries no splits: fetch the run once in the
+    // background so the share carousel can offer the KM Splits slide.
+    // Best effort - without it that slide just stays hidden until History.
+    const savedId = created.id
+    getRun(savedId)
+      .then((detail) => {
+        if (!Array.isArray(detail?.splits)) return
+        setCompletedRun((prev) =>
+          prev && prev.id === savedId
+            ? { ...prev, splits: detail.splits }
+            : prev
+        )
+      })
+      .catch(() => {})
     if (!fromQueue) {
       discardDraft()
       setSaving(false)
@@ -4680,7 +4690,6 @@ function GamePageInner() {
     if (!user?.id) return
     // offline: true - queued because the upload could not go out now.
     const payload = buildRunPayload(run, { offline: true })
-    rememberRunSplits(payload.clientRunId, run)
     const record = await enqueueRun({
       clientRunId: payload.clientRunId,
       userId: user.id,
@@ -4716,7 +4725,6 @@ function GamePageInner() {
   // for a moment, then ONE summary toast is shown and only the newest run gets
   // the full result flow.
   function handleSyncedRun(record, created) {
-    moveRunSplits(record.clientRunId, created?.id)
     const batch = syncedBatchRef.current
     batch.items.push({ record, created })
     clearTimeout(batch.timer)
@@ -6661,6 +6669,7 @@ function GamePageInner() {
             aria-label={radialOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={radialOpen}
           >
+            {isSeasonActive() && <HollyRing open={radialOpen} />}
             {dailyReward.dot && !radialOpen && (
               <span
                 className="game-menu-btn-dot"
@@ -7581,6 +7590,7 @@ function GamePageInner() {
                 </button>
                 <div className="game-menu-picker is-static">
                   <div className="game-menu-picker-current is-static">
+                    {isSeasonActive() && <MenuHeaderArt />}
                     <TabMedal tab={activeMenuTab} />
                     <h1 className="game-menu-picker-label">PvP</h1>
                     <span
@@ -7656,6 +7666,7 @@ function GamePageInner() {
                     aria-haspopup="listbox"
                     aria-expanded={tabPickerOpen}
                   >
+                    {isSeasonActive() && <MenuHeaderArt />}
                     <TabMedal tab={activeMenuTab} />
                     <span className="game-menu-picker-label">
                       {activeMenuTab.label}

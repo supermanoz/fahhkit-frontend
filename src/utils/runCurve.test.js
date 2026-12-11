@@ -17,24 +17,6 @@ describe('createRunCurve', () => {
     expect(m.avgPaceMinPerKm()).toBeCloseTo(600 / 60 / (m.distance() / 1000), 0)
   })
 
-  it('splits sum to the total distance and moving time', () => {
-    const m = createRunCurve()
-    m.addFix(0, 0)
-    let t = feed(m, 0, 400, 3) // 1200 m
-    t = feed(m, t, 30, 0) // stopped: not moving time
-    t = feed(m, t, 300, 2.7) // 810 m
-    feed(m, t, 77, 3.3)
-    const splits = m.splits()
-    const sumM = splits.reduce((s, x) => s + x.meters, 0)
-    const sumS = splits.reduce((s, x) => s + x.seconds, 0)
-    expect(sumM).toBeCloseTo(m.distance(), 6)
-    expect(sumS).toBeCloseTo(m.movingSeconds(), 6)
-    expect(
-      splits.slice(0, -1).every((s) => Math.abs(s.meters - 1000) < 1e-6)
-    ).toBe(true)
-    expect(splits[splits.length - 1].partial).toBe(true)
-  })
-
   it('excludes standing time from moving time and pace', () => {
     const m = createRunCurve()
     m.addFix(0, 0)
@@ -56,12 +38,6 @@ describe('createRunCurve', () => {
     feed(m, t, 60, 3)
     expect(m.movingSeconds()).toBeLessThanOrEqual(121)
     expect(m.movingSeconds()).toBeGreaterThanOrEqual(115)
-    const s = m.splits()
-    expect(s.reduce((a, x) => a + x.meters, 0)).toBeCloseTo(m.distance(), 6)
-    expect(s.reduce((a, x) => a + x.seconds, 0)).toBeCloseTo(
-      m.movingSeconds(),
-      6
-    )
   })
 
   it('stays consistent after a reclaim', () => {
@@ -70,18 +46,6 @@ describe('createRunCurve', () => {
     feed(m, 0, 500, 3) // 1500 m
     m.reclaim(600)
     expect(m.distance()).toBeCloseTo(900, 6)
-    const splits = m.splits()
-    expect(splits.reduce((s, x) => s + x.meters, 0)).toBeCloseTo(900, 6)
-    expect(splits).toHaveLength(1)
-  })
-
-  it('exact multiple of the split length leaves no partial split', () => {
-    const m = createRunCurve()
-    m.addFix(0, 0)
-    feed(m, 0, 500, 2) // 1000 m
-    const s = m.splits()
-    expect(s).toHaveLength(1)
-    expect(s[0].partial).toBe(false)
   })
 
   it('observe() follows a running total, reclaims, and amends the last point', () => {
@@ -94,8 +58,6 @@ describe('createRunCurve', () => {
     expect(m.distance()).toBe(66)
     m.observe(30_000, 50) // vehicle reclaim: the total went down
     expect(m.distance()).toBe(50)
-    const sum = m.splits().reduce((s, x) => s + x.meters, 0)
-    expect(sum).toBeCloseTo(m.distance(), 6)
   })
 
   it('seed() carries moving time over a reload', () => {

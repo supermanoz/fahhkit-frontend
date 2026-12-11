@@ -74,7 +74,10 @@ export async function createRun(data) {
   }
   const timeoutMs = runUploadTimeoutMs(bytes)
   const n = ++attemptSeq
-  const pts = `pts ${stats.pointsIn}->${stats.pointsOut}${stats.toleranceM ? ` tol${stats.toleranceM}m` : ''}`
+  const pts =
+    `pts ${stats.pointsIn}->${stats.pointsOut}` +
+    `${stats.toleranceM ? ` tol${stats.toleranceM}m` : ''}` +
+    `${stats.distanceGuard === 'kept-all' ? ' guard:kept-all' : ''}`
   const started = Date.now()
   try {
     const created = await postJsonBody('/v1/run', gz || text, headers, {

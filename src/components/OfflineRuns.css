@@ -1,33 +1,9 @@
-.offline-saved-stats,
-.offline-saved-stats *,
 .offline-saved-status,
 .offline-saved-pending,
 .offline-saved-pending * {
   -webkit-text-stroke-width: 0;
   text-shadow: none;
   letter-spacing: normal;
-}
-.offline-saved-stats {
-  display: flex;
-  justify-content: space-around;
-  gap: 8px;
-  margin: 4px 0 10px;
-  text-align: center;
-}
-.offline-saved-stats span {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.offline-saved-stats b {
-  font-family: var(--font-display, 'Lilita One', sans-serif);
-  font-size: 20px;
-  color: var(--game-ink, #0a0e28);
-}
-.offline-saved-stats i {
-  font-style: normal;
-  font-size: 12px;
-  opacity: 0.7;
 }
 .offline-saved-status {
   display: flex;

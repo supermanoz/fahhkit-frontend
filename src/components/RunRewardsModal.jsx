@@ -5,7 +5,6 @@ import { levelProgress } from '../utils/territoryGame'
 import HeroFigure from './HeroFigure'
 import ShareRunCarousel from './ShareRunCarousel'
 import { CompletedRunStats } from './RunResultCard'
-import RunSplits from './RunSplits'
 import { TitleRibbon } from '../game/ui/GameModal'
 import { IconClose } from './GameIcons'
 import './RunRewardsModal.css'
@@ -350,7 +349,6 @@ export default function RunRewardsModal({
           </TitleRibbon>
           <div className="gm-panel-inner has-ribbon run-rewards-main">
             <CompletedRunStats run={stats} />
-            <RunSplits run={stats} />
 
             {streakOf(streakUp?.count) > 0 && (
               <motion.p

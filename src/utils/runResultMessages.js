@@ -194,7 +194,18 @@ function describeLoopReason(reason, breakdown, rules, loop) {
           ? `Your loop covered ${formatArea(area)}; ${formatArea(rules.minEnclosedAreaSqMeters)} needed.`
           : `Loops need ${formatArea(rules.minEnclosedAreaSqMeters)} to count.`,
         'Run a bigger loop.',
-        reason
+        reason,
+        OK,
+        // Real numbers for the Run Report Card's meter (null = no meter).
+        {
+          meter:
+            area != null
+              ? {
+                  gotSqMeters: area,
+                  neededSqMeters: num(rules.minEnclosedAreaSqMeters),
+                }
+              : null,
+        }
       )
     }
     case 'INVALID_GEOMETRY_AFTER_REPAIR':

@@ -176,7 +176,7 @@ export function useRunTracker() {
   const distanceFilterRef = useRef(null)
   // Debug only (isAntiCheatDebugEnabled): every raw fix + why it was dropped.
   const rawTraceRef = useRef(null)
-  // The single source for distance / moving time / avg pace / splits: one
+  // The single source for distance / moving time / avg pace: one
   // curve fed once per accepted fix (utils/runCurve.js).
   const metricsRef = useRef(createRunCurve())
   // Timestamp of the first fix seen this run (the first-fix wait is measured from it).
@@ -817,8 +817,6 @@ export function useRunTracker() {
         duration: saved.duration ?? 0,
         elapsedSeconds: saved.elapsedSeconds ?? null,
         avgPaceMinPerKm: saved.avgPaceMinPerKm ?? null,
-        splits: saved.splits ?? [],
-        splitsPartial: saved.splitsPartial ?? false,
         startedAt: savedStartedAt,
         endedAt: savedEndedAt,
         fixCount: saved.fixCount ?? saved.points.length,
@@ -1041,8 +1039,6 @@ export function useRunTracker() {
       duration: result.duration,
       elapsedSeconds: result.elapsedSeconds ?? null,
       avgPaceMinPerKm: result.avgPaceMinPerKm ?? null,
-      splits: result.splits ?? [],
-      splitsPartial: result.splitsPartial ?? false,
       fixCount: result.fixCount,
       lowAccuracyFixCount: result.lowAccuracyFixCount,
       lastAccuracy: result.lastAccuracy,
@@ -1099,7 +1095,7 @@ export function useRunTracker() {
           metricsRef.current.observe(lastTs, distanceRef.current)
       }
       const finalDistance = distanceRef.current
-      // Moving time / avg pace / splits all come from the one metrics curve, the
+      // Moving time / avg pace all come from the one metrics curve, the
       // same stream the distance is. (No GPS curve - e.g. a run that never got a
       // second fix - falls back to wall clock minus manual pauses.)
       const metrics = metricsRef.current
@@ -1134,9 +1130,6 @@ export function useRunTracker() {
           totalPausedMs
         ),
         avgPaceMinPerKm: hasCurve ? metrics.avgPaceMinPerKm() : null,
-        splits: hasCurve ? metrics.splits() : [],
-        // Restored after a reload: the splits only cover what came after it.
-        splitsPartial: hasCurve && metrics.isPartial(),
         startedAt,
         endedAt,
         fixCount: fixCountRef.current,

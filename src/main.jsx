@@ -21,6 +21,7 @@ import { installGlobalErrorHandlers } from './utils/globalErrors.js'
 import { logEvent, mergeNativeLog } from './utils/crashLog.js'
 import { resetStaleStorage } from './utils/storageVersion.js'
 import { installMemoryPressure } from './utils/memoryPressure.js'
+import { initSeason } from './theme/season.js'
 import { installDevicePerf } from './utils/devicePerf.js'
 import {
   describePreviousSession,
@@ -36,6 +37,7 @@ resetStaleStorage()
 // Read before anything of this session overwrites it.
 const previousSession = describePreviousSession() || 'no snapshot'
 installDevicePerf()
+initSeason()
 installMemoryPressure()
 logEvent('boot', 'app start')
 reportPreviousMapBreadcrumb()

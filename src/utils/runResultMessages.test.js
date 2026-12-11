@@ -69,6 +69,22 @@ describe('describeRunOutcome (scoring, READY)', () => {
       }).why
     ).toMatch(/0\.0008 km²/)
   })
+  it('AREA_TOO_SMALL carries the real numbers for the meter', () => {
+    const m = describeRunOutcome({
+      outcome: 'LOOP_NOT_CLOSED',
+      rejectionReason: 'AREA_TOO_SMALL',
+      enclosedAreaSqMeters: 800,
+    })
+    expect(m.meter.gotSqMeters).toBe(800)
+    expect(m.meter.neededSqMeters).toBeGreaterThan(800)
+    // No measured area -> no meter (the card falls back to the sentence).
+    expect(
+      describeRunOutcome({
+        outcome: 'LOOP_NOT_CLOSED',
+        rejectionReason: 'AREA_TOO_SMALL',
+      }).meter
+    ).toBeNull()
+  })
   it('CHEAT_DETECTED: not accusing', () => {
     const m = describeRunOutcome({ outcome: 'CHEAT_DETECTED' })
     expect(m.title).toBe("Run couldn't be counted")

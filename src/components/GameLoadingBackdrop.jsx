@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { isSeasonActive } from '../theme/season'
 import loadingBgWebp from '../assets/ui/loading/loading_bg.webp'
 import loadingBgFallback from '../assets/ui/loading/loading_bg-fallback.jpg'
 import './GameLoadingBackdrop.css'
@@ -7,7 +8,8 @@ import './GameLoadingBackdrop.css'
 // eager, non-lazy import - see App.jsx - so that's effectively as early as
 // any of the game's own JS runs) rather than waiting for the component to
 // mount and its <img> to be parsed.
-if (typeof document !== 'undefined') {
+// Season on: the winter image is preloaded below instead (original untouched).
+if (typeof document !== 'undefined' && !isSeasonActive()) {
   const link = document.createElement('link')
   link.rel = 'preload'
   link.as = 'image'
@@ -24,23 +26,49 @@ if (typeof document !== 'undefined') {
 // stacking rule).
 export default function GameLoadingBackdrop() {
   const [loaded, setLoaded] = useState(false)
+  // Winter image, only fetched while the season is on. If it fails to load we
+  // keep showing the regular loading screen.
+  const [seasonUrl, setSeasonUrl] = useState(null)
+  useEffect(() => {
+    if (!isSeasonActive()) return undefined
+    let dead = false
+    import('../assets/season/loading-winter.webp').then(({ default: url }) => {
+      const img = new Image()
+      img.onload = () => !dead && setSeasonUrl(url)
+      img.src = url // preload; onerror = stay on the regular screen
+    })
+    return () => {
+      dead = true
+    }
+  }, [])
 
   return (
     <div className="game-loading-bg">
-      <picture>
-        <source srcSet={loadingBgWebp} type="image/webp" />
-        <img
-          src={loadingBgFallback}
-          alt=""
-          className={`game-loading-bg-img${loaded ? ' is-loaded' : ''}`}
-          // React 18 only knows the lowercase DOM attribute (camelCase logs a
-          // console.error); drop this disable if the app moves to React 19.
-          // eslint-disable-next-line react/no-unknown-property
-          fetchpriority="high"
-          decoding="async"
-          onLoad={() => setLoaded(true)}
-        />
-      </picture>
+      {seasonUrl ? (
+        <picture>
+          <img
+            src={seasonUrl}
+            alt=""
+            className="game-loading-bg-img is-loaded"
+            decoding="async"
+          />
+        </picture>
+      ) : (
+        <picture>
+          <source srcSet={loadingBgWebp} type="image/webp" />
+          <img
+            src={loadingBgFallback}
+            alt=""
+            className={`game-loading-bg-img${loaded ? ' is-loaded' : ''}`}
+            // React 18 only knows the lowercase DOM attribute (camelCase logs a
+            // console.error); drop this disable if the app moves to React 19.
+            // eslint-disable-next-line react/no-unknown-property
+            fetchpriority="high"
+            decoding="async"
+            onLoad={() => setLoaded(true)}
+          />
+        </picture>
+      )}
       <div className="game-loading-bg-scrim" />
     </div>
   )

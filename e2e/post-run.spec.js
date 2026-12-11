@@ -57,7 +57,7 @@ async function noSpill(page) {
         r.left < card.left - 1 ||
         r.right > card.right + 1 ||
         // The title ribbon overlaps the panel's top edge on purpose.
-        (!el.closest('.gm-ribbon') && r.top < card.top - 1) ||
+        (!el.closest('.rrc-ribbon') && r.top < card.top - 1) ||
         r.bottom > card.bottom + 1
       )
         bad.push(
@@ -105,19 +105,19 @@ test('wording per mode: Training saves, only Conquer checks territory', async ({
 }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await result(page, { runResult: { phase: 'submitted' }, run: training })
-  await expect(page.locator('.gm-ribbon')).toHaveText('Run submitted!')
+  await expect(page.locator('.rrc-ribbon')).toHaveText('Run submitted!')
   expect(await text(page)).not.toMatch(/territor|loop|checking/i)
   await page.screenshot({ path: `${OUT}/1-training-saved-360.png` })
 
   await page.setViewportSize({ width: 390, height: 844 })
   await result(page, { runResult: { phase: 'processing' }, run: conquer })
-  await expect(page.locator('.gm-ribbon')).toHaveText('Scoring your run…')
+  await expect(page.locator('.rrc-ribbon')).toHaveText('Scoring your run…')
   await expect(page.getByRole('button', { name: 'OK' })).toHaveCount(0) // nothing to dismiss while scoring
   await page.screenshot({ path: `${OUT}/2-conquer-scoring-390.png` })
 
   await page.setViewportSize({ width: 360, height: 740 })
   await result(page, { runResult: { phase: 'submitted' }, run: pvp })
-  await expect(page.locator('.gm-ribbon')).toHaveText('Run submitted!')
+  await expect(page.locator('.rrc-ribbon')).toHaveText('Run submitted!')
   await expect(page.locator('.run-result-card')).toContainText(
     'Waiting for your rival'
   )
@@ -144,7 +144,7 @@ test('wording per mode: Training saves, only Conquer checks territory', async ({
     run: conquer,
     summary: { title: 'Territory claimed!', areas: [42_000] },
   })
-  await expect(page.locator('.gm-ribbon')).toHaveText('Territory claimed!')
+  await expect(page.locator('.rrc-ribbon')).toHaveText('Territory claimed!')
   await expect(page.locator('.run-result-card')).toContainText(
     '0.042 km² affected across 1 update'
   )

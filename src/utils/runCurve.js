@@ -1,24 +1,19 @@
 // Single source for a run's numbers. The tracker feeds this ONCE per accepted,
 // filtered fix (the metres the distance filter credited for that hop); distance,
-// moving time, average pace and splits are all derived from the one cumulative
+// moving time and average pace are all derived from the one cumulative
 // curve kept here, so they cannot disagree. Pure - no React/DOM.
 //
 //   const m = createRunCurve()
 //   m.addFix(ts, creditedMeters)   // first call anchors the curve (metres ignored)
 //   m.reclaim(meters)              // vehicle detector takes the tail back
-//   m.distance(), m.movingSeconds(), m.avgPaceMinPerKm(), m.splits()
+//   m.distance(), m.movingSeconds(), m.avgPaceMinPerKm()
 //
 // Moving time = the hops whose own speed is >= MOVING_SPEED_MS (auto-pause);
 // wall-clock elapsed is the caller's, kept separately.
 //
-// Splits are cut from the same curve: the crossing time of each boundary is
-// interpolated inside the hop that crosses it, and each split's time is the
-// MOVING time inside it. So  sum(split.meters) === distance()  and
-// sum(split.seconds) === movingSeconds()  by construction (tested).
 import { GAP_SECONDS } from '../constants/antiCheat'
 
 export const MOVING_SPEED_MS = 0.5
-export const SPLIT_METERS = 1000
 // "Moving" is judged over a centred window, not per hop: the filter credits
 // distance in lumps (decimated vertex hops), so single hops can be 0 m while
 // the runner is plainly running.
@@ -29,7 +24,7 @@ export const MAX_MOVING_HOP_S = GAP_SECONDS
 
 // One boolean per hop (samples[i] -> samples[i+1]): was the runner moving?
 // A hop is moving when the average speed over the MOVING_WINDOW_S centred on
-// it is >= speedMs. Shared by moving time, splits and the live pace window so
+// it is >= speedMs. Shared by moving time and the live pace window so
 // they all agree.
 export function movingFlags(
   samples,
@@ -70,13 +65,9 @@ export function movingFlags(
   return flags
 }
 
-export function createRunCurve({
-  movingSpeedMs = MOVING_SPEED_MS,
-  splitMeters = SPLIT_METERS,
-} = {}) {
+export function createRunCurve({ movingSpeedMs = MOVING_SPEED_MS } = {}) {
   let samples = [] // {t, d}: cumulative credited metres at fix time t (ms)
   let baseMovingMs = 0 // moving time from before a seed() (a reloaded run)
-  let seeded = false // true once seed() restarted the curve after a reload
 
   return {
     addFix(tMs, meters = 0) {
@@ -110,19 +101,13 @@ export function createRunCurve({
 
     // A reloaded run: the points before the reload are gone, so the curve
     // restarts at the saved total with the saved moving time carried over.
-    // (Splits then cover only what is tracked after the reload.)
     seed(tMs, totalMeters, movingMs = 0) {
       samples = [{ t: tMs, d: Math.max(0, totalMeters) }]
       baseMovingMs = Math.max(0, movingMs)
-      seeded = true
     },
 
-    // True when the curve was restarted from a reload (seed()): its splits only
-    // cover what was tracked afterwards, so the UI must label them as partial.
-    isPartial: () => seeded,
-
     // Takes `meters` back off the end of the curve (never below 0), so every
-    // derived number - splits included - stays consistent with the total.
+    // derived number stays consistent with the total.
     reclaim(meters) {
       if (!(meters > 0) || samples.length === 0) return
       const target = Math.max(0, samples[samples.length - 1].d - meters)
@@ -146,63 +131,12 @@ export function createRunCurve({
       return d > 0 && s > 0 ? s / 60 / (d / 1000) : null
     },
 
-    // [{index, meters, seconds, paceMinPerKm, partial}] - the last one is the
-    // partial remainder (omitted when the total is an exact multiple).
-    splits() {
-      const out = []
-      let curM = 0
-      let curS = 0
-      const push = (partial) => {
-        out.push({
-          index: out.length + 1,
-          meters: curM,
-          seconds: curS,
-          paceMinPerKm: curM > 0 && curS > 0 ? curS / 60 / (curM / 1000) : null,
-          partial,
-        })
-        curM = 0
-        curS = 0
-      }
-      const flags = movingFlags(samples, movingSpeedMs)
-      for (let i = 1; i < samples.length; i++) {
-        const a = samples[i - 1]
-        const b = samples[i]
-        const dd = b.d - a.d
-        const dt = (b.t - a.t) / 1000
-        const moving = flags[i - 1]
-        if (dd <= 0) {
-          if (moving) curS += dt // moving time with no credited metres
-          continue
-        }
-        let remaining = dd
-        while (curM + remaining >= splitMeters - 1e-9) {
-          const part = splitMeters - curM
-          if (moving) curS += dt * (part / dd)
-          curM += part
-          remaining -= part
-          push(false)
-        }
-        if (remaining > 0) {
-          curM += remaining
-          if (moving) curS += dt * (remaining / dd)
-        }
-      }
-      if (curM > 1e-9) push(true)
-      else if (curS > 0) {
-        // Moving seconds after the last metre: keep sum(seconds) = movingSeconds.
-        if (out.length) out[out.length - 1].seconds += curS
-        else push(true)
-      }
-      return out
-    },
-
     // The cumulative curve, for the live-pace window (same stream, no copy of
     // the data elsewhere).
     samples: () => samples,
     reset() {
       samples = []
       baseMovingMs = 0
-      seeded = false
     },
   }
 }

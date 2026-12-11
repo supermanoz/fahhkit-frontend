@@ -12,11 +12,36 @@
 //     point are kept, and kept points are never further apart than
 //     MAX_GAP_MS / MAX_GAP_M, so loop detection and the server's speed checks
 //     still see a continuous track. The tolerance grows until it fits.
+//  4. Distance guard: the server recomputes distance and pace from these
+//     points, so a thinned track is only used if its length stays within
+//     MAX_DISTANCE_LOSS of the full one. Thinning a jittery GPS track would
+//     shorten it (lower distance, slower pace), so then every point is sent
+//     (rounded only) and the longer upload timeout has to cover it.
 
 export const COMPACT_BUDGET_BYTES = 700_000
 export const SIMPLIFY_TOLERANCES_M = [2, 3, 5, 8, 12]
 export const MAX_GAP_MS = 15_000
 export const MAX_GAP_M = 50
+export const MAX_DISTANCE_LOSS = 0.005 // 0.5 %
+const DP_WINDOW = 500
+
+const RAD = Math.PI / 180
+// Track length in metres (haversine), as the server measures it.
+export function pathLengthM(points) {
+  let total = 0
+  for (let i = 1; i < (points?.length ?? 0); i++) {
+    const a = points[i - 1]
+    const b = points[i]
+    const dLat = (b.lat - a.lat) * RAD
+    const dLng = (b.lng - a.lng) * RAD
+    const h =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLng / 2) ** 2
+    const d = 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)))
+    if (Number.isFinite(d)) total += d
+  }
+  return total
+}
 
 const round = (v, d) => {
   const n = Number(v)
@@ -62,9 +87,16 @@ export function simplifyPoints(points, toleranceM) {
   if (n <= 2) return points ?? []
   const xy = project(points)
   const keep = new Uint8Array(n)
-  keep[0] = 1
-  keep[n - 1] = 1
-  const stack = [[0, n - 1]]
+  // Windows of DP_WINDOW points with fixed ends: caps the worst case (a
+  // zig-zag track, where every split keeps a point) at O(n * DP_WINDOW)
+  // instead of O(n^2), so a long run never freezes the phone.
+  const stack = []
+  for (let a = 0; a < n - 1; a += DP_WINDOW) {
+    const b = Math.min(a + DP_WINDOW, n - 1)
+    keep[a] = 1
+    keep[b] = 1
+    stack.push([a, b])
+  }
   while (stack.length) {
     const [a, b] = stack.pop()
     let maxD = -1
@@ -104,7 +136,8 @@ export function simplifyPoints(points, toleranceM) {
 
 const jsonBytes = (v) => JSON.stringify(v).length // the body is ASCII
 
-// -> { payload, stats: { pointsIn, pointsOut, toleranceM, pointBytes } }
+// -> { payload, stats: { pointsIn, pointsOut, toleranceM, pointBytes,
+//      distanceGuard: 'n/a' | 'ok' | 'kept-all' } }
 export function compactRunPayload(
   payload,
   { budgetBytes = COMPACT_BUDGET_BYTES } = {}
@@ -113,18 +146,32 @@ export function compactRunPayload(
   if (!src) {
     return {
       payload,
-      stats: { pointsIn: 0, pointsOut: 0, toleranceM: 0, pointBytes: 0 },
+      stats: {
+        pointsIn: 0,
+        pointsOut: 0,
+        toleranceM: 0,
+        pointBytes: 0,
+        distanceGuard: 'n/a',
+      },
     }
   }
   let points = src.map(compactPoint)
   let bytes = jsonBytes(points)
   let toleranceM = 0
+  let distanceGuard = 'n/a'
   if (bytes > budgetBytes && points.length > 2) {
     const base = points
+    const minLength = pathLengthM(base) * (1 - MAX_DISTANCE_LOSS)
+    distanceGuard = 'kept-all'
+    // Tolerances only grow, so a longer one never keeps more distance:
+    // stop at the first that fits the budget or breaks the guard.
     for (const tol of SIMPLIFY_TOLERANCES_M) {
-      points = simplifyPoints(base, tol)
+      const candidate = simplifyPoints(base, tol)
+      if (pathLengthM(candidate) < minLength) break
+      points = candidate
       bytes = jsonBytes(points)
       toleranceM = tol
+      distanceGuard = 'ok'
       if (bytes <= budgetBytes) break
     }
   }
@@ -135,6 +182,7 @@ export function compactRunPayload(
       pointsOut: points.length,
       toleranceM,
       pointBytes: bytes,
+      distanceGuard,
     },
   }
 }

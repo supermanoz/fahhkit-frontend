@@ -1,23 +1,16 @@
-import { runExtraStats } from '../utils/runMetrics'
+import { RunStatsBlock } from '../components/RunReportCard'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { FaMapMarkerAlt } from 'react-icons/fa'
 import { ApiError } from '../api/client'
 import { getRun } from '../api/runs'
 import RunMap from '../components/RunMap'
-import RunSplits from '../components/RunSplits'
-import { loadRunSplits } from '../utils/runSplits'
 import { isIndoorRun } from '../utils/indoorRuns'
 import ShareRunCarousel from '../components/ShareRunCarousel'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
-import RunModeIcon from '../components/RunModeIcon'
-import {
-  formatDistance,
-  formatDuration,
-  formatPace,
-  formatRunDate,
-} from '../utils/run'
+import { formatRunDate } from '../utils/run'
+import { modeChipLabel } from '../utils/runReport'
 import './RunDetailPage.css'
 
 export default function RunDetailPage() {
@@ -61,32 +54,12 @@ export default function RunDetailPage() {
 
             <ShareRunCarousel run={run} />
 
-            <dl className="run-detail-stats glass-card">
-              <div>
-                <dt>Distance</dt>
-                <dd>
-                  <RunModeIcon mode={run.mode} />
-                  {formatDistance(run.distance)}
-                </dd>
-              </div>
-              <div>
-                <dt>Duration</dt>
-                <dd>{formatDuration(run.duration)}</dd>
-              </div>
-              <div>
-                <dt>Avg Pace</dt>
-                <dd>{formatPace(run.avgPace)}</dd>
-              </div>
-              {runExtraStats(run).map((row) => (
-                <div key={row.key} data-testid={`run-stat-${row.key}`}>
-                  <dt>{row.label}</dt>
-                  <dd>{row.value}</dd>
-                </div>
-              ))}
-            </dl>
-
-            {/* Only for runs recorded on this phone: the server stores none. */}
-            <RunSplits {...(loadRunSplits(run.id) ?? {})} />
+            <div className="run-detail-stats glass-card">
+              {modeChipLabel(run) && (
+                <span className="rrc-chip">{modeChipLabel(run)}</span>
+              )}
+              <RunStatsBlock run={run} />
+            </div>
 
             {/* An indoor (treadmill) run has no route: no map, no button. */}
             {!isIndoorRun(run) && (
