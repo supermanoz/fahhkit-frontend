@@ -113,6 +113,22 @@ describe('Link Apple ID', () => {
     expect(document.querySelector('.set-apple-link .set-error')).toBeNull()
   })
 
+  it('shows only the Linked badge once linked (no explainer, no button)', () => {
+    localStorage.setItem('fahhkit_apple_linked_7', '1')
+    render(<GameSettings {...props()} />)
+    expect(screen.getByTestId('apple-linked').textContent).toBe('Linked')
+    expect(screen.getByText('Apple ID')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Link Apple ID' })).toBeNull()
+    expect(screen.queryByText(/Link it to sign in/)).toBeNull()
+  })
+
+  it('shows a loading state, not a guess, while the user is unknown', () => {
+    render(<GameSettings {...props()} user={undefined} />)
+    expect(screen.getByTestId('apple-loading')).toBeTruthy()
+    expect(screen.queryByTestId('apple-linked')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Link Apple ID' })).toBeNull()
+  })
+
   it('hides the row where Apple sign-in is unavailable', () => {
     vi.stubEnv('VITE_IOS_APPLE_SIGNIN', 'false')
     render(<GameSettings {...props()} />)

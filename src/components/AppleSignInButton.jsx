@@ -104,6 +104,7 @@ function AppleSignInButtonNative({
 function AppleSignInButtonWeb({
   onCredential,
   onError,
+  variant = 'black',
   label = 'Sign in with Apple',
 }) {
   const handlersRef = useRef({ onCredential, onError })
@@ -163,7 +164,7 @@ function AppleSignInButtonWeb({
   return (
     <button
       type="button"
-      className="apple-signin-button"
+      className={`apple-signin-button is-${variant}`}
       onClick={handleClick}
       disabled={!ready || busy}
     >

@@ -36,6 +36,8 @@ import { playSfx } from '../utils/gameSound'
 import {
   IconBook,
   IconChevronRight,
+  IconApple,
+  IconCheck,
   IconCompassNeedle,
   IconCopy,
   IconCrosshairs,
@@ -205,9 +207,15 @@ export default function GameSettings({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  // The link flag is read from this device's record for the signed-in user.
+  // null = not known yet (no user loaded): show a loading row, never a guess.
   const [appleLinked, setAppleLinked] = useState(() =>
-    isAppleLinkedLocally(user?.id)
+    user?.id == null ? null : isAppleLinkedLocally(user.id)
   )
+  useEffect(() => {
+    if (user?.id == null) return
+    setAppleLinked((cur) => cur || isAppleLinkedLocally(user.id))
+  }, [user?.id])
   const [appleLinkError, setAppleLinkError] = useState('')
   // Link (not sign in): the session and tokens are left untouched.
   async function handleAppleCredential(identityToken, fullName, extra = {}) {
@@ -390,17 +398,36 @@ export default function GameSettings({
           onClick={onEditProfile}
         />
         {isAppleSignInAvailable() && (
-          <div className="set-apple-link" data-testid="apple-link-row">
-            <span className="game-settings-row-title">Link Apple ID</span>
-            <span className="game-settings-row-sub">
-              {APPLE_LINK_COPY.explain}
-            </span>
-            {appleLinked ? (
-              <span className="set-apple-linked" data-testid="apple-linked">
-                Linked
-              </span>
-            ) : (
+          <div
+            className="game-settings-row set-apple-row"
+            data-testid="apple-link-row"
+          >
+            <div className="set-apple-head">
+              <RowLabel
+                Icon={IconApple}
+                title="Apple ID"
+                sub={
+                  appleLinked === false ? APPLE_LINK_COPY.explain : undefined
+                }
+              />
+              {appleLinked === true && (
+                <span className="set-apple-linked" data-testid="apple-linked">
+                  <IconCheck aria-hidden="true" />
+                  Linked
+                </span>
+              )}
+              {appleLinked === null && (
+                <span
+                  className="set-apple-loading"
+                  data-testid="apple-loading"
+                  role="status"
+                  aria-label="Checking Apple ID link"
+                />
+              )}
+            </div>
+            {appleLinked === false && (
               <AppleSignInButton
+                variant="outline"
                 label="Link Apple ID"
                 onCredential={handleAppleCredential}
                 onError={(msg) => setAppleLinkError(msg)}
