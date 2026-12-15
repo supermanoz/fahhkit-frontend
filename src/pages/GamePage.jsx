@@ -1,3 +1,4 @@
+import { useSmoothedNumber } from '../hooks/useSmoothedNumber'
 import {
   Suspense,
   lazy,
@@ -756,6 +757,15 @@ function GamePageInner() {
   // one snapshot (useRunTracker's liveDistance/livePace). Time stays live.
   const displayedDistance =
     tracker.status === 'tracking' ? tracker.liveDistance : 0
+  // Display-only easing (~400 ms) of the 5 s steps; distance never goes down
+  // within a run. Credited / uploaded distance is untouched.
+  const smoothedDistance = useSmoothedNumber(displayedDistance, {
+    monotonic: true,
+    resetKey: tracker.status,
+  })
+  const smoothedPace = useSmoothedNumber(tracker.livePace ?? null, {
+    resetKey: tracker.status,
+  })
   // Google Maps' own run-mode location control. Three modes:
   //   'heading' centred on the player, turned to the way they face
   //             (hooks/useHeading). The default when a run starts.
@@ -6797,13 +6807,13 @@ function GamePageInner() {
                 <span className="game-run-card-metrics">
                   <span className="game-stat">
                     <span className="game-stat-value">
-                      {formatDistance(displayedDistance).replace(' km', '')}
+                      {formatDistance(smoothedDistance).replace(' km', '')}
                     </span>
                     <span className="game-stat-label">km</span>
                   </span>
                   <span className="game-stat">
                     <span className="game-stat-value">
-                      {formatPace(tracker.livePace).replace(' /km', '')}
+                      {formatPace(smoothedPace).replace(' /km', '')}
                     </span>
                     <span className="game-stat-label">min/km</span>
                   </span>
