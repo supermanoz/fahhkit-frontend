@@ -370,6 +370,14 @@ export function IconCheck(props) {
   )
 }
 
+export function IconWarning(props) {
+  return (
+    <GameIcon {...props}>
+      <path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17.2v.1" />
+    </GameIcon>
+  )
+}
+
 export function IconEdit(props) {
   return (
     <GameIcon {...props}>

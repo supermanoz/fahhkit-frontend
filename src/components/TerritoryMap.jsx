@@ -1085,6 +1085,19 @@ const TerritoryLayers = memo(function TerritoryLayers({
   lite,
   hidden,
 }) {
+  // Parcels wholly inside the highlighted one, computed ONCE per highlight /
+  // territory list. A fresh array every render would re-project and redraw the
+  // highlighted polygon each time (flicker), see TerritoryPolygon's note.
+  const nestedById = useMemo(() => {
+    const m = new Map()
+    for (const t of territories) {
+      const hl = highlightParcelId
+        ? t.sourceIds.includes(highlightParcelId)
+        : highlightOwnerId === t.ownerId
+      if (hl) m.set(t.id, nestedRings(t, territories))
+    }
+    return m
+  }, [territories, highlightParcelId, highlightOwnerId])
   if (hidden) return null
   return (
     <>
@@ -1099,7 +1112,7 @@ const TerritoryLayers = memo(function TerritoryLayers({
             t={t}
             isMine={isMine}
             isHighlighted={isHighlighted}
-            nested={isHighlighted ? nestedRings(t, territories) : null}
+            nested={nestedById.get(t.id) ?? null}
             playerColor={playerColor}
             shielded={shieldedIds.has(t.id)}
             night={night}

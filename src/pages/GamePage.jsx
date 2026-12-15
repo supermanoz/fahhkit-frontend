@@ -21,7 +21,6 @@ import {
   IconCheck,
   IconChevronDown,
   IconClose,
-  IconTicket,
   IconCrosshairs,
   IconNavArrow,
   IconEnvelope,
@@ -352,7 +351,7 @@ import { getDisplayName, playerNameOf } from '../utils/playerName'
 import { findPlayerByNickname } from '../api/user'
 import { formatCoins, formatNumber } from '../utils/format'
 import CoinAmount from '../components/CoinAmount'
-import RedeemCodeModal from '../components/RedeemCodeModal'
+import RedeemFooter from '../components/RedeemFooter'
 import { formatPrice, getHeroUnlockItem } from '../utils/price'
 import Price from '../components/Price'
 import {
@@ -1031,7 +1030,6 @@ function GamePageInner() {
   const [storeError, setStoreError] = useState(null)
   const [storeActionError, setStoreActionError] = useState(null)
   const [coinShopOpen, setCoinShopOpen] = useState(false)
-  const [redeemOpen, setRedeemOpen] = useState(false)
   const [coinBundles, setCoinBundles] = useState([])
   const [coinBundlesError, setCoinBundlesError] = useState(null)
   // The bundle a Buy tap picked, driving the "Open the Shop" redirect
@@ -9115,16 +9113,6 @@ function GamePageInner() {
                 <IconClose />
               </button>
               <p className="game-menu-avatars-title">Buy Fahhcoin</p>
-              <GameButton
-                variant="gold"
-                size="md"
-                fullWidth
-                icon={<IconTicket />}
-                data-testid="redeem-open"
-                onClick={() => setRedeemOpen(true)}
-              >
-                Redeem code
-              </GameButton>
               {coinBundlesError ? (
                 <p className="game-menu-empty">{coinBundlesError}</p>
               ) : coinBundles.length === 0 ? (
@@ -9153,12 +9141,11 @@ function GamePageInner() {
                   ))}
                 </ul>
               )}
+              <RedeemFooter />
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
-
-      <RedeemCodeModal open={redeemOpen} onClose={() => setRedeemOpen(false)} />
 
       <AnimatePresence>
         {buyRedirectBundle && (

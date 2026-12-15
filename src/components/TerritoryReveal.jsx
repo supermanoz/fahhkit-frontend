@@ -126,7 +126,13 @@ export default function TerritoryReveal({
       function addHexes() {
         if (cancelled) return
         const waves = Array.from({ length: WAVES }, () => [])
-        for (const cell of buildHexCells(points, holes, origin)) {
+        let cells = []
+        try {
+          cells = buildHexCells(points, holes, origin)
+        } catch {
+          // Awkward hole geometry: skip the hex grid, the outline still draws.
+        }
+        for (const cell of cells) {
           waves[Math.min(WAVES - 1, Math.floor(cell.d * WAVES))].push(
             ...cell.polygons
           )

@@ -1901,6 +1901,11 @@
   max-width: 380px;
   width: 100%;
   text-align: left;
+  /* Column: title, scrolling pack list, pinned redeem footer. Capped to the
+     visible area (dvh follows the keyboard where the webview resizes). */
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 40px);
 }
 
 .game-coin-shop-card .game-menu-avatars-title {
@@ -1909,8 +1914,10 @@
 }
 
 .game-coin-bundle-list {
-  max-height: 50vh;
+  flex: 1 1 auto;
+  min-height: 72px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* The pack rows' Buy button: the game's own green slab (it was the website's
