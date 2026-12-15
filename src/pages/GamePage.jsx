@@ -4283,6 +4283,9 @@ function GamePageInner() {
       // A shield is applied to ONE parcel; the backend merges touching loops
       // itself, so a shape is normally exactly one.
       parcelIds: parcel.sourceIds || [],
+      // The ONE parcel to highlight on the map. Without it the map fell back
+      // to highlighting everything the same owner holds (by owner id).
+      parcelId: parcel.sourceIds?.[0] ?? null,
       shieldedUntilMs: parcel.shieldedUntilMs ?? null,
     }
     // A tap opens the territory view first (fly + neon reveal on the visible
@@ -4300,6 +4303,7 @@ function GamePageInner() {
       {
         id: parcel.sourceIds?.[0] ?? null,
         outline: parcel.points.map((p) => [p.lng, p.lat]),
+        holes: (parcel.holes || []).map((r) => r.map((p) => [p.lng, p.lat])),
         areaSqMeters: parcel.area,
         currentScore: runScore,
       },

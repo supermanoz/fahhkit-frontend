@@ -117,6 +117,7 @@ import { visibleInterval } from '../utils/visibleInterval'
 import {
   buildPickIndex,
   choosePick,
+  containsPoint,
   metersPerPixel,
   pickTerritories,
 } from '../utils/territoryPicker'
@@ -788,6 +789,10 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
   const active = Boolean(focus)
   const rings = useMemo(() => (focus ? focusRings(focus) : []), [focus])
   const drawRings = useMemo(() => unwrapRings(rings), [rings])
+  const holeRings = useMemo(
+    () => (focus?.holes || []).filter((h) => h.length >= 3),
+    [focus]
+  )
   const signature = rings.length ? ringsSignature(rings) : ''
   const ringsRef = useRef(rings)
   ringsRef.current = rings
@@ -904,6 +909,21 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
   const color = focus.color || '#FFFFFF'
   return (
     <>
+      {holeRings.length > 0 && drawRings.length === 1 && (
+        // Fill with the holes cut out (even-odd); the outline below is the
+        // outer ring only, so a territory inside a hole is neither tinted nor
+        // traced.
+        <Polygon
+          key={`${focus.key}-fill`}
+          positions={[toLatLngs(drawRings[0]), ...holeRings.map(toLatLngs)]}
+          interactive={false}
+          pathOptions={{
+            stroke: false,
+            fillColor: color,
+            fillOpacity: focus.ghost ? 0.12 : pulsing ? 0.45 : 0.25,
+          }}
+        />
+      )}
       {drawRings.map((ring, i) => (
         <Polygon
           key={`${focus.key}-${i}`}
@@ -914,6 +934,7 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
             weight: pulsing ? 4 : 3,
             dashArray: focus.ghost ? '8 8' : undefined,
             fillColor: color,
+            fill: !(holeRings.length > 0 && drawRings.length === 1),
             fillOpacity: focus.ghost ? 0.12 : pulsing ? 0.45 : 0.25,
             className: pulsing
               ? 'territory-poly-focus'
@@ -968,6 +989,16 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
   lite = false,
 }) {
   const positions = useMemo(() => toLatLngs(t.points), [t.points])
+  // [outer, ...holes]: Leaflet fills with the even-odd rule, so a hole (ground
+  // that belongs to another territory) stays unfilled and never tints it.
+  const fillPositions = useMemo(
+    () =>
+      t.holes?.length
+        ? [positions, ...t.holes.filter((h) => h.length >= 3).map(toLatLngs)]
+        : positions,
+    [positions, t.holes]
+  )
+  const hasHoles = fillPositions !== positions
   const pathOptions = useMemo(
     () => ({
       color: isHighlighted
@@ -994,9 +1025,35 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
     }),
     [isHighlighted, shielded, night, lite, isMine, playerColor, t.color]
   )
+  // A highlighted parcel with holes: fill (holes excluded) and outline (outer
+  // ring only) are separate paths, so the highlight never traces a hole's edge.
+  const fillOnlyOptions = useMemo(
+    () => ({ ...pathOptions, stroke: false, className: undefined }),
+    [pathOptions]
+  )
+  const outlineOnlyOptions = useMemo(
+    () => ({ ...pathOptions, fill: false }),
+    [pathOptions]
+  )
+  if (isHighlighted && hasHoles) {
+    return (
+      <>
+        <Polygon
+          positions={fillPositions}
+          interactive={false}
+          pathOptions={fillOnlyOptions}
+        />
+        <Polygon
+          positions={positions}
+          interactive={false}
+          pathOptions={outlineOnlyOptions}
+        />
+      </>
+    )
+  }
   return (
     <Polygon
-      positions={positions}
+      positions={fillPositions}
       // Purely visual (a direct prop: react-leaflet applies pathOptions via
       // setStyle, which ignores `interactive`). Taps are resolved once, by
       // point, in TerritoryHitLayer - an interactive filled path would swallow
@@ -1059,6 +1116,43 @@ const TerritoryLayers = memo(function TerritoryLayers({
   )
 })
 
+// Dev-only (window.__territoryDebug = true): what a tap resolved to, plus a
+// check for parcels whose OUTER rings genuinely overlap (data, not rendering).
+function logTapDiagnostics(latlng, hits, hit, index) {
+  const sel = hit?.territory
+  const overlaps = []
+  if (sel) {
+    for (const e of index) {
+      const o = e.t
+      if (o.id === sel.id) continue
+      const inSel = (pt) => containsPoint(pt, sel.points, sel.holes || [])
+      const inOther = (pt) => containsPoint(pt, o.points, o.holes || [])
+      const a = o.points.filter(inSel).length
+      const b = sel.points.filter(inOther).length
+      if (a || b) {
+        overlaps.push({
+          id: o.id,
+          ownerId: o.ownerId,
+          vertsOfOtherInsideSelected: a,
+          vertsOfSelectedInsideOther: b,
+        })
+      }
+    }
+  }
+  console.log('[territory-tap]', {
+    tap: { lat: latlng.lat, lng: latlng.lng },
+    queryHits: hits.map((h) => ({
+      id: h.territory.id,
+      ownerId: h.territory.ownerId,
+      exact: h.exact,
+      rings: 1 + (h.territory.holes?.length || 0),
+    })),
+    selectedId: sel?.id ?? null,
+    selectedRings: sel ? 1 + (sel.holes?.length || 0) : 0,
+    overlaps,
+  })
+}
+
 // The ONE place a tap on the map becomes "which territory". Every territory
 // polygon is non-interactive (above), so a tap reaches the map and we resolve
 // it by point: every territory containing it (holes respected, small ones
@@ -1093,6 +1187,9 @@ function TerritoryHitLayer({
         now: Date.now(),
       })
       lastPickRef.current = state
+      if (import.meta.env.DEV && window.__territoryDebug) {
+        logTapDiagnostics(e.latlng, hits, hit, index)
+      }
       if (!hit) return
       onParcelClick?.(hit.territory)
     },

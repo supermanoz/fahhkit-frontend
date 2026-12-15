@@ -164,6 +164,12 @@ export function focusFromRow(row, { name, color } = {}) {
             .filter((r) => r.length >= 3)
             .map((r) => r.map(([lng, lat]) => ({ lat, lng })))
         : null,
+    // Inner rings (holes) of the shape, unfilled by the map overlay.
+    holes: Array.isArray(row.holes)
+      ? row.holes
+          .filter((r) => r?.length >= 3)
+          .map((r) => r.map(([lng, lat]) => ({ lat, lng })))
+      : [],
     bounds: outlineBounds(pts),
     color: color || null,
     ghost,
