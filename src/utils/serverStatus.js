@@ -206,6 +206,10 @@ export function start() {
   onAppActivityChange((active) => {
     if (active && state.down) checkHealth()
   })
+  // Game start: ask the server right away, so a dead server shows the
+  // maintenance screen at once instead of after a spinning loading screen.
+  // (Skipped offline - checkHealth() ignores a device with no connection.)
+  checkHealth()
 }
 
 export function __resetForTests() {

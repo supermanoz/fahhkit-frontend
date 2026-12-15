@@ -106,6 +106,27 @@ describe('server status', () => {
     expect(getServerStatus().down).toBe(false)
   })
 
+  it('checks the server at game start and shows down immediately', async () => {
+    __setFetchForTests(() => res(522))
+    start()
+    await flush()
+    expect(getServerStatus().down).toBe(true)
+  })
+
+  it('start while offline does not mark the server down', async () => {
+    setOnLine(false)
+    __setFetchForTests(netFail)
+    start()
+    await flush()
+    expect(getServerStatus().down).toBe(false)
+  })
+
+  it('start with a healthy server stays up', async () => {
+    start()
+    await flush()
+    expect(getServerStatus().down).toBe(false)
+  })
+
   it('going offline while down hands over to the offline path', () => {
     start()
     for (let i = 0; i < FAILURES_TO_DOWN; i++) reportApiFailure()
