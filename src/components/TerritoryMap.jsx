@@ -3540,6 +3540,7 @@ export default function TerritoryMap({
             <TerritoryReveal
               key={`focus-${focusTerritory.key}`}
               points={focusTerritory.points}
+              holes={focusTerritory.holes}
               color={focusTerritory.color || '#FFFFFF'}
               origin={null}
               onDone={() => {}}
