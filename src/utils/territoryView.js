@@ -3,6 +3,8 @@
 // within 15 km; drawing all of it (every vertex) at zoom 11-13 is the heaviest
 // thing a zoom-out used to ask of the SVG renderer.
 
+import { boundsOfPolygons } from './parcelGeometry'
+
 export const MAX_VISIBLE_TERRITORIES = 300
 // In a run, below this zoom only the player's own territory is drawn.
 export const RUN_OWN_ONLY_BELOW_ZOOM = 14
@@ -34,13 +36,11 @@ const bboxCache = new WeakMap()
 export function territoryBBox(t) {
   let b = bboxCache.get(t)
   if (!b) {
-    b = { s: Infinity, w: Infinity, n: -Infinity, e: -Infinity }
-    for (const p of t.points) {
-      if (p.lat < b.s) b.s = p.lat
-      if (p.lat > b.n) b.n = p.lat
-      if (p.lng < b.w) b.w = p.lng
-      if (p.lng > b.e) b.e = p.lng
-    }
+    // Every piece of a multi-part territory, so panning to a far piece still
+    // draws it (a bbox of the main piece alone culled the rest).
+    b = boundsOfPolygons(
+      t.polygons?.length ? t.polygons : [{ outer: t.points }]
+    )
     bboxCache.set(t, b)
   }
   return b

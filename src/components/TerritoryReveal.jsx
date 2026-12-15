@@ -95,6 +95,7 @@ function prefersReducedMotion() {
 export default function TerritoryReveal({
   points,
   holes,
+  polygons,
   color,
   origin,
   onDone,
@@ -107,7 +108,10 @@ export default function TerritoryReveal({
       return
     }
 
-    const latlngs = points.map((p) => [p.lat, p.lng])
+    // Outline of EVERY piece (one ring each), not only the first.
+    const latlngs = (polygons?.length ? polygons.map((q) => q.outer) : [points])
+      .filter((r) => r?.length >= 3)
+      .map((r) => r.map((p) => [p.lat, p.lng]))
     const common = { interactive: false, color, lineJoin: 'round' }
     const layers = []
     let frame = 0
@@ -128,7 +132,14 @@ export default function TerritoryReveal({
         const waves = Array.from({ length: WAVES }, () => [])
         let cells = []
         try {
-          cells = buildHexCells(points, holes, origin)
+          // Every piece of a multi-part territory gets its own grid (holes
+          // clipped per piece), so the reveal covers the whole shape.
+          const pieces = polygons?.length
+            ? polygons
+            : [{ outer: points, holes }]
+          cells = pieces.flatMap((pc) =>
+            buildHexCells(pc.outer, pc.holes || [], origin)
+          )
         } catch {
           // Awkward hole geometry: skip the hex grid, the outline still draws.
         }

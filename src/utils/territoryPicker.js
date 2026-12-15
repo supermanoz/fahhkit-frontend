@@ -9,6 +9,7 @@
 //    when the tap lands within PAD_PX of its edge - a fingertip is not a pixel;
 //  - tapping the same spot again cycles outward through everything stacked there.
 import { polygonAreaSqMeters } from './territoryGame'
+import { drawPolygons } from './parcelGeometry'
 
 export const TAP_PAD_PX = 12 // forgiving radius around a small territory
 export const SMALL_TERRITORY_PX = 44 // smaller than this on screen = padded
@@ -87,26 +88,33 @@ export function containsPoint(p, outer, holes = []) {
 export function buildPickIndex(territories) {
   const out = []
   for (const t of territories || []) {
-    const outer = t.points
-    if (!outer || outer.length < 3) continue
-    let minLat = Infinity
-    let maxLat = -Infinity
-    let minLng = Infinity
-    let maxLng = -Infinity
-    for (const p of outer) {
-      minLat = Math.min(minLat, p.lat)
-      maxLat = Math.max(maxLat, p.lat)
-      minLng = Math.min(minLng, p.lng)
-      maxLng = Math.max(maxLng, p.lng)
+    // Every piece of a multi-part parcel is tappable (one index entry each, all
+    // resolving to the same territory); `points`/`holes` alone for a single one.
+    const pieces = t.polygons?.length
+      ? drawPolygons(t)
+      : [{ outer: t.points, holes: t.holes || [] }]
+    const area = t.area > 0 ? t.area : polygonAreaSqMeters(t.points)
+    for (const piece of pieces) {
+      const outer = piece.outer
+      if (!outer || outer.length < 3) continue
+      let minLat = Infinity
+      let maxLat = -Infinity
+      let minLng = Infinity
+      let maxLng = -Infinity
+      for (const p of outer) {
+        minLat = Math.min(minLat, p.lat)
+        maxLat = Math.max(maxLat, p.lat)
+        minLng = Math.min(minLng, p.lng)
+        maxLng = Math.max(maxLng, p.lng)
+      }
+      out.push({
+        t,
+        outer,
+        holes: piece.holes || [],
+        area,
+        bbox: { minLat, maxLat, minLng, maxLng },
+      })
     }
-    const area = t.area > 0 ? t.area : polygonAreaSqMeters(outer)
-    out.push({
-      t,
-      outer,
-      holes: t.holes || [],
-      area,
-      bbox: { minLat, maxLat, minLng, maxLng },
-    })
   }
   return out
 }
@@ -191,10 +199,15 @@ export function pickTerritories(point, index, { mpp = 0 } = {}) {
       (n.area < best.area && (!best.small || bboxInside(n.bbox, best.bbox)))
   )
   const rest = near.filter((n) => !first.includes(n))
-  return [...first, ...exact, ...rest].map((h) => ({
-    territory: h.territory,
-    exact: h.exact,
-  }))
+  // One entry per territory (a multi-part one can match through several pieces).
+  const seen = new Set()
+  return [...first, ...exact, ...rest]
+    .filter((h) => {
+      if (seen.has(h.territory.id)) return false
+      seen.add(h.territory.id)
+      return true
+    })
+    .map((h) => ({ territory: h.territory, exact: h.exact }))
 }
 
 // Which of the stacked hits to open. First tap = innermost; tapping the SAME
@@ -215,20 +228,31 @@ export function choosePick(hits, prev, { x, y, now }) {
   return { hit: hits[index], state: { ids, index, x, y, time: now } }
 }
 
-// Other territories that lie ENTIRELY inside `parcel` (every vertex of their
-// outer ring is within its outer ring and outside its holes). When the data
-// has no hole there, drawing the parcel's fill would tint them; the map cuts
-// their outer rings out of the parcel's highlight fill. Display only: the
-// data itself is untouched. Returns rings of {lat,lng}.
-export function nestedRings(parcel, all) {
+// Other territories that lie ENTIRELY inside one piece of `parcel` (every vertex
+// of their outer ring is within that piece's outer ring and outside its holes).
+// When the data has no hole there, drawing the parcel's fill would tint them; the
+// map cuts their outer rings out. Display only: the data is untouched. Returns
+// the parcel's pieces with those rings added to the matching piece's holes.
+export function polygonsWithNested(parcel, all) {
   const idOf = (t) => t.sourceIds?.[0] ?? t.id
   const me = idOf(parcel)
-  const out = []
+  const pieces = drawPolygons(parcel)
+  const extra = pieces.map(() => [])
   for (const o of all || []) {
     if (!o?.points || o.points.length < 3 || idOf(o) === me) continue
-    if (o.points.every((p) => containsPoint(p, parcel.points, parcel.holes))) {
-      out.push(o.points)
-    }
+    pieces.forEach((piece, i) => {
+      if (o.points.every((p) => containsPoint(p, piece.outer, piece.holes))) {
+        extra[i].push(o.points)
+      }
+    })
   }
-  return out
+  return pieces.map((p, i) => ({ ...p, holes: [...p.holes, ...extra[i]] }))
+}
+
+// Just the added rings (flat), for the base map's highlight fill.
+export function nestedRings(parcel, all) {
+  const base = drawPolygons(parcel)
+  return polygonsWithNested(parcel, all).flatMap((p, i) =>
+    p.holes.slice(base[i].holes.length)
+  )
 }

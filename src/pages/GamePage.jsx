@@ -195,7 +195,7 @@ import {
   smoothAngle,
   toDisplayParcel,
 } from '../utils/territoryGame'
-import { nestedRings } from '../utils/territoryPicker'
+import { focusShapeOf } from '../utils/focusShape'
 import {
   checkLoopBeforeSubmit,
   preSubmitCopy,
@@ -1107,6 +1107,8 @@ function GamePageInner() {
   }, [menuOpen, tabPickerOpen, colorPreview])
 
   const [highlightedEntry, setHighlightedEntry] = useState(null)
+  // Popup toggle: light up every parcel of the owner, not just the tapped one.
+  const [showAllOwnerParcels, setShowAllOwnerParcels] = useState(false)
   // Size/distance warning shown inline on the territory popup before
   // actually starting a generated "Run/Defend this territory" loop (see
   // handleRunTerritory) - null the rest of the time. A string, not a
@@ -4301,13 +4303,7 @@ function GamePageInner() {
     handleShowTerritoryOnMap(
       {
         id: parcel.sourceIds?.[0] ?? null,
-        outline: parcel.points.map((p) => [p.lng, p.lat]),
-        // Real holes plus parcels sitting wholly inside this one (so the
-        // territory view's fill never tints them).
-        holes: [
-          ...(parcel.holes || []),
-          ...nestedRings(parcel, nearbyParcels),
-        ].map((r) => r.map((p) => [p.lng, p.lat])),
+        ...focusShapeOf(parcel, nearbyParcels),
         areaSqMeters: parcel.area,
         currentScore: runScore,
       },
@@ -4550,7 +4546,7 @@ function GamePageInner() {
     handleShowTerritoryOnMap(
       {
         id: territory.sourceIds[0],
-        outline: territory.points.map((p) => [p.lng, p.lat]),
+        ...focusShapeOf(territory, nearbyParcels),
         areaSqMeters: territory.area,
         currentScore: territory.currentScore,
       },
@@ -5299,6 +5295,19 @@ function GamePageInner() {
 
   const isMyEntry = (entry) => entry.userId === user?.id
   const highlightedOwnerId = highlightedEntry?.userId ?? null
+  // The owner's parcels the map has loaded (the tapped one is one of them).
+  const ownerTotal = useMemo(() => {
+    const own = highlightedEntry
+      ? nearbyParcels.filter((p) => p.ownerId === highlightedEntry.userId)
+      : []
+    return {
+      count: own.length,
+      area: own.reduce((a, p) => a + (p.areaSqMeters || 0), 0),
+    }
+  }, [highlightedEntry, nearbyParcels])
+  useEffect(() => {
+    if (!highlightedEntry) setShowAllOwnerParcels(false)
+  }, [highlightedEntry])
   const highlightHasVisibleParcels =
     highlightedEntry &&
     (highlightedEntry.parcelId
@@ -5946,7 +5955,9 @@ function GamePageInner() {
           livePath={tracker.path}
           currentUserId={user?.id}
           highlightOwnerId={highlightedOwnerId}
-          highlightParcelId={highlightedEntry?.parcelId ?? null}
+          highlightParcelId={
+            showAllOwnerParcels ? null : (highlightedEntry?.parcelId ?? null)
+          }
           focusTerritory={territoryFocus?.focus ?? null}
           onFocusDismiss={closeTerritoryFocus}
           avatarSrc={avatarSrc}
@@ -7462,6 +7473,12 @@ function GamePageInner() {
                     level={isMine ? profileLevel : null}
                     clubTag={isMine ? profile?.clubName || null : null}
                     areaSqMeters={highlightedEntry.areaSqMeters}
+                    ownerTotalSqMeters={ownerTotal.area}
+                    ownerParcelCount={ownerTotal.count}
+                    showAllOwnerParcels={showAllOwnerParcels}
+                    onToggleOwnerParcels={() =>
+                      setShowAllOwnerParcels((v) => !v)
+                    }
                     runScore={highlightedEntry.runScore}
                     // playerLocation can be the map's fallback centre; only a real fix
                     // makes the distance meaningful.

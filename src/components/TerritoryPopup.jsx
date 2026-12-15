@@ -56,6 +56,10 @@ export default function TerritoryPopup({
   level, // only passed when known (own territory)
   clubTag, // only passed when known
   areaSqMeters,
+  ownerTotalSqMeters, // owner's total across parcels (only when > 1 parcel)
+  ownerParcelCount,
+  showAllOwnerParcels,
+  onToggleOwnerParcels,
   runScore,
   startDistanceText, // "267 m", or null when unknown (no GPS)
   startDistanceMeters,
@@ -187,6 +191,25 @@ export default function TerritoryPopup({
                 </>
               )}
             </div>
+
+            {status === 'ready' && ownerParcelCount > 1 && (
+              <div className="tp-owner-total" data-testid="tp-owner-total">
+                <span>
+                  Owner total: <AreaText value={ownerTotalSqMeters} /> across{' '}
+                  {ownerParcelCount} territories
+                </span>
+                <button
+                  type="button"
+                  className="tp-link"
+                  data-testid="tp-show-all"
+                  onClick={onToggleOwnerParcels}
+                >
+                  {showAllOwnerParcels
+                    ? 'Highlight only this one'
+                    : 'Highlight all of their territories'}
+                </button>
+              </div>
+            )}
 
             {status === 'ready' && shielded && (
               <div className="tp-shield-row">

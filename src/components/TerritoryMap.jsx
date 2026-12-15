@@ -62,7 +62,11 @@ import {
   cachedTransformRequest,
   registerMapCache,
 } from '../utils/mapCache'
-import { PLAYER_COLOR, mergeTouchingParcels } from '../utils/territoryGame'
+import {
+  PLAYER_COLOR,
+  mergeTouchingParcels,
+  polygonAreaSqMeters,
+} from '../utils/territoryGame'
 import { haversineDistance } from '../utils/run'
 import {
   GLOBE_ENTER_ZOOM,
@@ -108,6 +112,7 @@ import { useMinuteNow } from '../hooks/useShieldClock'
 import defaultAvatarImage from '../assets/avatars/blaze.png'
 import { getHero } from '../utils/heroManifest'
 import TerritoryReveal from './TerritoryReveal'
+import { drawPolygons } from '../utils/parcelGeometry'
 import AnimatedSprite from './AnimatedSprite'
 import 'leaflet/dist/leaflet.css'
 import 'maplibre-gl/dist/maplibre-gl.css'
@@ -910,13 +915,13 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
   const color = focus.color || '#FFFFFF'
   return (
     <>
-      {holeRings.length > 0 && drawRings.length === 1 && (
+      {holeRings.length > 0 && (
         // Fill with the holes cut out (even-odd); the outline below is the
         // outer ring only, so a territory inside a hole is neither tinted nor
         // traced.
         <Polygon
           key={`${focus.key}-fill`}
-          positions={[toLatLngs(drawRings[0]), ...holeRings.map(toLatLngs)]}
+          positions={[...drawRings.map(toLatLngs), ...holeRings.map(toLatLngs)]}
           interactive={false}
           pathOptions={{
             stroke: false,
@@ -935,7 +940,7 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
             weight: pulsing ? 4 : 3,
             dashArray: focus.ghost ? '8 8' : undefined,
             fillColor: color,
-            fill: !(holeRings.length > 0 && drawRings.length === 1),
+            fill: holeRings.length === 0,
             fillOpacity: focus.ghost ? 0.12 : pulsing ? 0.45 : 0.25,
             className: pulsing
               ? 'territory-poly-focus'
@@ -990,21 +995,26 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
   night = false,
   lite = false,
 }) {
-  const positions = useMemo(() => toLatLngs(t.points), [t.points])
-  // [outer, ...holes]: Leaflet fills with the even-odd rule, so a hole (ground
-  // that belongs to another territory) stays unfilled and never tints it.
-  const fillPositions = useMemo(
-    () =>
-      t.holes?.length || nested?.length
-        ? [
-            positions,
-            ...(t.holes || []).filter((h) => h.length >= 3).map(toLatLngs),
-            ...(nested || []).map(toLatLngs),
-          ]
-        : positions,
-    [positions, t.holes, nested]
+  // EVERY piece of the parcel (a MultiPolygon has several) with its holes, as
+  // one set of rings: Leaflet fills it even-odd, so holes stay empty and
+  // separate pieces all fill. The fill, the outline and the hex reveal all
+  // read the same polygons (utils/parcelGeometry.js).
+  const pieces = useMemo(() => drawPolygons(t), [t])
+  const outlinePositions = useMemo(
+    () => pieces.map((p) => toLatLngs(p.outer)),
+    [pieces]
   )
-  const hasHoles = fillPositions !== positions
+  const fillPositions = useMemo(
+    () => [
+      ...outlinePositions,
+      ...pieces.flatMap((p) =>
+        p.holes.filter((h) => h.length >= 3).map(toLatLngs)
+      ),
+      ...(nested || []).map(toLatLngs),
+    ],
+    [outlinePositions, pieces, nested]
+  )
+  const hasHoles = fillPositions.length > outlinePositions.length
   const pathOptions = useMemo(
     () => ({
       color: isHighlighted
@@ -1050,7 +1060,7 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
           pathOptions={fillOnlyOptions}
         />
         <Polygon
-          positions={positions}
+          positions={outlinePositions}
           interactive={false}
           pathOptions={outlineOnlyOptions}
         />
@@ -1159,6 +1169,36 @@ function logTapDiagnostics(latlng, hits, hit, index) {
       }
     }
   }
+  const polys = sel?.polygons || []
+  const sameOwner = sel
+    ? index
+        .filter((e) => e.t.ownerId === sel.ownerId && e.t.id !== sel.id)
+        .map((e) => ({ id: e.t.id, areaKm2: +(e.area / 1e6).toFixed(3) }))
+    : []
+  console.log(
+    '[territory-geometry]',
+    sel && {
+      id: sel.id,
+      sourceIds: sel.sourceIds,
+      geometryKind: sel.geometryKind,
+      polygons: polys.length,
+      ringsPerPolygon: polys.map((p) => 1 + p.holes.length),
+      selfIntersecting: sel.geometryRepaired,
+      backendAreaKm2: +(sel.area / 1e6).toFixed(3),
+      geometryAreaKm2: +(
+        polys.reduce(
+          (a, p) =>
+            a +
+            polygonAreaSqMeters(p.outer) -
+            p.holes.reduce((h, r) => h + polygonAreaSqMeters(r), 0),
+          0
+        ) / 1e6
+      ).toFixed(3),
+      // Other parcels of the SAME owner: if the "missing" red pieces are here,
+      // they are separate parcels, not lost geometry.
+      sameOwnerOtherParcels: sameOwner,
+    }
+  )
   console.log('[territory-tap]', {
     tap: { lat: latlng.lat, lng: latlng.lng },
     queryHits: hits.map((h) => ({
@@ -3554,6 +3594,7 @@ export default function TerritoryMap({
               key={`focus-${focusTerritory.key}`}
               points={focusTerritory.points}
               holes={focusTerritory.holes}
+              polygons={focusTerritory.polygons}
               color={focusTerritory.color || '#FFFFFF'}
               origin={null}
               onDone={() => {}}

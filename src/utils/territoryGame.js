@@ -4,6 +4,7 @@
 // owner colors) and the live in-progress-loop preview math shown while a
 // GPS run is still being tracked, before it's ever submitted.
 import { parseShieldedUntil } from './shield'
+import { geometryKind, parsePolygons, repairPolygons } from './parcelGeometry'
 import { haversineDistance } from './run'
 
 // Naxal, Kathmandu — matches the address already shown on the Contact page,
@@ -81,7 +82,12 @@ function findEquippedAsset(equippedItems, category, field) {
 // map. Falls back to the existing hashed color/default badge emoji when the
 // owner has nothing equipped in that category.
 export function toDisplayParcel(parcel, currentUserId) {
-  const exteriorRing = parcel.geometry?.[0] || []
+  // Polygon OR MultiPolygon: every piece is kept (`polygons`, largest first);
+  // `points`/`holes` stay the largest piece's, for the callers that want one
+  // ring (popup route, tap padding). A self-crossing shape is unkinked.
+  const rawPolygons = parsePolygons(parcel.geometry)
+  const polygons = repairPolygons(rawPolygons)
+  const primary = polygons[0] || { outer: [], holes: [] }
   const isMine = Boolean(currentUserId) && parcel.ownerId === currentUserId
   const equippedShade = findEquippedAsset(
     parcel.ownerEquippedItems,
@@ -114,10 +120,11 @@ export function toDisplayParcel(parcel, currentUserId) {
     // response), and falls back to null (TerritoryAvatar's own
     // colored-initial fallback) until then.
     ownerProfilePictureUrl: parcel.ownerProfilePictureUrl || null,
-    points: exteriorRing.map(([lng, lat]) => ({ lat, lng })),
-    holes: (parcel.geometry || [])
-      .slice(1)
-      .map((ring) => ring.map(([lng, lat]) => ({ lat, lng }))),
+    points: primary.outer,
+    holes: primary.holes,
+    polygons,
+    geometryKind: geometryKind(parcel.geometry),
+    geometryRepaired: polygons !== rawPolygons,
     area: parcel.areaSqMeters || 0,
     // TerritoryParcelResponse.currentScore, exactly as sent (null when
     // missing - never defaulted to 0, see parcelRunScore).
