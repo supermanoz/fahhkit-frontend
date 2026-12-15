@@ -26,7 +26,7 @@ export default function ServerStatusGate() {
 
   return createPortal(
     <div className="server-down" role="alert" aria-live="assertive">
-      <GameLoadingBackdrop />
+      <GameLoadingBackdrop ignoreSeason />
       <div className="server-down-dim" />
       <div className="server-down-content">
         <img

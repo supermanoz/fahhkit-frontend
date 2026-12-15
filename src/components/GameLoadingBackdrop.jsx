@@ -24,13 +24,16 @@ if (typeof document !== 'undefined' && !isSeasonActive()) {
 // DOM order to paint behind them (flex items paint in DOM order for
 // z-index:auto, per the flexbox spec's "treat as position: relative"
 // stacking rule).
-export default function GameLoadingBackdrop() {
+// `ignoreSeason`: always the regular artwork, never the seasonal one (the
+// maintenance screen uses it).
+// eslint-disable-next-line react/prop-types -- no prop-types dependency in this project
+export default function GameLoadingBackdrop({ ignoreSeason = false }) {
   const [loaded, setLoaded] = useState(false)
   // Winter image, only fetched while the season is on. If it fails to load we
   // keep showing the regular loading screen.
   const [seasonUrl, setSeasonUrl] = useState(null)
   useEffect(() => {
-    if (!isSeasonActive()) return undefined
+    if (ignoreSeason || !isSeasonActive()) return undefined
     let dead = false
     import('../assets/season/loading-winter.webp').then(({ default: url }) => {
       const img = new Image()
@@ -40,7 +43,7 @@ export default function GameLoadingBackdrop() {
     return () => {
       dead = true
     }
-  }, [])
+  }, [ignoreSeason])
 
   return (
     <div className="game-loading-bg">
