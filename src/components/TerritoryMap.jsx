@@ -119,6 +119,7 @@ import {
   choosePick,
   containsPoint,
   metersPerPixel,
+  nestedRings,
   pickTerritories,
 } from '../utils/territoryPicker'
 
@@ -983,6 +984,7 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
   t,
   isMine,
   isHighlighted,
+  nested = null,
   playerColor,
   shielded = false,
   night = false,
@@ -993,10 +995,14 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
   // that belongs to another territory) stays unfilled and never tints it.
   const fillPositions = useMemo(
     () =>
-      t.holes?.length
-        ? [positions, ...t.holes.filter((h) => h.length >= 3).map(toLatLngs)]
+      t.holes?.length || nested?.length
+        ? [
+            positions,
+            ...(t.holes || []).filter((h) => h.length >= 3).map(toLatLngs),
+            ...(nested || []).map(toLatLngs),
+          ]
         : positions,
-    [positions, t.holes]
+    [positions, t.holes, nested]
   )
   const hasHoles = fillPositions !== positions
   const pathOptions = useMemo(
@@ -1093,6 +1099,7 @@ const TerritoryLayers = memo(function TerritoryLayers({
             t={t}
             isMine={isMine}
             isHighlighted={isHighlighted}
+            nested={isHighlighted ? nestedRings(t, territories) : null}
             playerColor={playerColor}
             shielded={shieldedIds.has(t.id)}
             night={night}

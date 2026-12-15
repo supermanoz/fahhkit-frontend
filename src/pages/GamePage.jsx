@@ -196,6 +196,7 @@ import {
   smoothAngle,
   toDisplayParcel,
 } from '../utils/territoryGame'
+import { nestedRings } from '../utils/territoryPicker'
 import {
   checkLoopBeforeSubmit,
   preSubmitCopy,
@@ -4303,7 +4304,12 @@ function GamePageInner() {
       {
         id: parcel.sourceIds?.[0] ?? null,
         outline: parcel.points.map((p) => [p.lng, p.lat]),
-        holes: (parcel.holes || []).map((r) => r.map((p) => [p.lng, p.lat])),
+        // Real holes plus parcels sitting wholly inside this one (so the
+        // territory view's fill never tints them).
+        holes: [
+          ...(parcel.holes || []),
+          ...nestedRings(parcel, nearbyParcels),
+        ].map((r) => r.map((p) => [p.lng, p.lat])),
         areaSqMeters: parcel.area,
         currentScore: runScore,
       },

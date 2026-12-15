@@ -214,3 +214,21 @@ export function choosePick(hits, prev, { x, y, now }) {
   }
   return { hit: hits[index], state: { ids, index, x, y, time: now } }
 }
+
+// Other territories that lie ENTIRELY inside `parcel` (every vertex of their
+// outer ring is within its outer ring and outside its holes). When the data
+// has no hole there, drawing the parcel's fill would tint them; the map cuts
+// their outer rings out of the parcel's highlight fill. Display only: the
+// data itself is untouched. Returns rings of {lat,lng}.
+export function nestedRings(parcel, all) {
+  const idOf = (t) => t.sourceIds?.[0] ?? t.id
+  const me = idOf(parcel)
+  const out = []
+  for (const o of all || []) {
+    if (!o?.points || o.points.length < 3 || idOf(o) === me) continue
+    if (o.points.every((p) => containsPoint(p, parcel.points, parcel.holes))) {
+      out.push(o.points)
+    }
+  }
+  return out
+}
