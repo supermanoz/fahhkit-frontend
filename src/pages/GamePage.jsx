@@ -415,6 +415,10 @@ import { useIsOnline } from '../utils/connectivity'
 import { useOldestStaleAt } from '../utils/offlineCache'
 import { useRunSync } from '../hooks/useRunSync'
 import {
+  useOnServerRecovered,
+  useReportRunActive,
+} from '../hooks/useServerStatus'
+import {
   enqueueRun,
   pendingCount,
   oldestPendingEndedAt,
@@ -728,6 +732,8 @@ function GamePageInner() {
   const tracker = useRunTracker()
   // Indoor (treadmill) Training: no GPS, no map - see hooks/useIndoorRun.js.
   const indoor = useIndoorRun()
+  // A run being recorded is never covered by the maintenance screen.
+  useReportRunActive(tracker.status === 'tracking' || indoor.active)
   const [trainingSheetOpen, setTrainingSheetOpen] = useState(false)
   const [stepsPromptOpen, setStepsPromptOpen] = useState(false)
   const stepsPromptNextRef = useRef(null)
@@ -3093,6 +3099,17 @@ function GamePageInner() {
     quests.refetch?.({ fresh: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offline, locating, isAuthed])
+
+  // The server came back after downtime: replace what failed to load meanwhile.
+  // (Queued runs are uploaded by useRunSync, which listens to the same event.)
+  useOnServerRecovered(() => {
+    if (locating || !isAuthed) return
+    refreshProfile()
+    refreshNearbyParcels({ force: true })
+    refreshOwnedItems()
+    mailbox.refresh()
+    quests.refetch?.({ fresh: true })
+  })
 
   // Background music, looped for as long as the game is open - starts the
   // instant loading finishes (gameReady), not on first user input, and

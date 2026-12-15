@@ -10,6 +10,8 @@ import { initNativeShell } from './utils/nativeShell.js'
 import { removeLegacyReminders } from './utils/legacyReminderCleanup.js'
 import { hydrateAuthStorage } from './utils/authStorage.js'
 import { start as startConnectivity } from './utils/connectivity.js'
+import { start as startServerStatus } from './utils/serverStatus.js'
+import ServerStatusGate from './components/ServerStatusGate.jsx'
 import { recoverActiveRun } from './utils/run.js'
 import { getToken } from './api/client.js'
 import { startSessionKeeper } from './utils/sessionKeeper.js'
@@ -78,6 +80,7 @@ hydrateAuthStorage()
   .finally(() => {
     startSessionKeeper()
     startConnectivity()
+    startServerStatus()
     createRoot(document.getElementById('root')).render(
       <StrictMode>
         <ErrorBoundary name="app">
@@ -85,6 +88,7 @@ hydrateAuthStorage()
             <BrowserRouter>
               <App />
             </BrowserRouter>
+            <ServerStatusGate />
           </ThemeProvider>
         </ErrorBoundary>
       </StrictMode>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isOnline, probe, subscribeConnectivity } from '../utils/connectivity'
 import { onAppActivityChange } from '../utils/appActivity'
+import { RECOVERED_EVENT } from '../utils/serverStatus'
 import { flushOutbox } from '../utils/runSync'
 import { listOutbox, subscribeOutbox } from '../utils/runOutbox'
 
@@ -52,9 +53,14 @@ export function useRunSync({ userId, send, onSynced }) {
     flush()
     const offConn = subscribeConnectivity((s) => s.online && flush())
     const offApp = onAppActivityChange((active) => active && flush())
+    // The server came back after downtime (the device never went offline, so
+    // connectivity saw nothing): upload what was queued meanwhile.
+    const onRecovered = () => flush()
+    window.addEventListener(RECOVERED_EVENT, onRecovered)
     return () => {
       offConn()
       offApp()
+      window.removeEventListener(RECOVERED_EVENT, onRecovered)
       clearTimeout(timerRef.current)
     }
   }, [flush])

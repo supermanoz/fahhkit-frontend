@@ -34,6 +34,11 @@ import {
   reportNetworkSuccess,
   setProbeUrlProvider,
 } from '../utils/connectivity'
+import {
+  reportApiFailure,
+  reportApiResponse,
+  setHealthUrlProvider,
+} from '../utils/serverStatus'
 
 // All backend URLs come from config/backend.js (per-mode env files).
 const PRIMARY_API_BASE_URL = API_BASE_URL
@@ -43,6 +48,14 @@ const ACTIVE_BASE_URL_KEY = 'fahhkit_active_api_base_url'
 // The connectivity store probes the API host we actually talk to.
 // (/v1/ping needn't exist - any HTTP answer, even a 404, proves we're online.)
 setProbeUrlProvider(() => `${getActiveApiBaseUrl()}/v1/ping`)
+
+// "Is our server down?" asks a cheap public GET whose real status it can read
+// (the /v1/ping probe above is no-cors, so a Cloudflare 522 looks like success
+// to it). Any answer that isn't 502/503/504/520-524 - even a 401/404 - means up.
+setHealthUrlProvider(
+  () =>
+    `${getActiveApiBaseUrl()}${import.meta.env.VITE_HEALTH_PATH || '/v1/season/current'}`
+)
 
 const REQUEST_TIMEOUT_MS = 45_000
 
@@ -136,6 +149,7 @@ async function fetchWithFallback(path, { noFallbackOnTimeout, ...options }) {
         // storage blocked
       }
       reportNetworkSuccess() // any HTTP answer = the server is reachable
+      reportApiResponse(response.status) // 502-504 / 520-524 count as down
       return response
     } catch (err) {
       // The caller cancelled it (map moved on): not a dead server - no
@@ -146,6 +160,7 @@ async function fetchWithFallback(path, { noFallbackOnTimeout, ...options }) {
     }
   }
   reportNetworkFailure() // asks the connectivity store to confirm with a probe
+  reportApiFailure() // no answer at all: counts toward "server down"
   throw lastError
 }
 
