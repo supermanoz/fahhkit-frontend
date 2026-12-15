@@ -196,6 +196,7 @@ import {
   toDisplayParcel,
 } from '../utils/territoryGame'
 import { focusShapeOf } from '../utils/focusShape'
+import { markTap } from '../utils/focusTiming'
 import {
   checkLoopBeforeSubmit,
   preSubmitCopy,
@@ -4371,6 +4372,8 @@ function GamePageInner() {
     }
     const focus = focusFromRow(row, { name, color })
     if (!focus) return
+    markTap()
+    logEvent('focus', `${Math.round(performance.now())}ms focus tap`)
     setTerritoryFocus({
       focus,
       name,

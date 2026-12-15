@@ -2,7 +2,9 @@
 import { useEffect } from 'react'
 import { useMap } from 'react-leaflet'
 import L from 'leaflet'
-import { buildHexCells } from '../utils/territoryHexReveal'
+import { buildRevealCells } from '../utils/territoryHexReveal'
+import { sinceTap as sinceTapMs } from '../utils/focusTiming'
+import { logEvent } from '../utils/crashLog'
 
 // Territory reveal: the tapped territory's outline traces around the polygon,
 // then a hex grid fades in cell by cell, spreading out from the tap point, and
@@ -117,69 +119,91 @@ export default function TerritoryReveal({
     let frame = 0
     let cancelled = false
 
-    let hexTimer = 0
     function start() {
       if (cancelled) return
+      const mountedAt = performance.now()
       // "Neon" without an SVG filter (a blur per frame is slow on Android
       // WebViews): a wide faint stroke under a thin bright one reads as a glow.
       const { glow, core } = neonColors(color)
-      // The hex grid is built AFTER the first frame (a few tens of ms on a big
-      // polygon): the outline starts instantly on the tap, and the grid's first
-      // wave isn't due for ~0.5 s anyway. Waves are added to waveEls as built.
+
+      // 1. COMPUTE EVERYTHING FIRST (cached per geometry), before any layer is
+      // added and before the clock exists: the animation timeline starts at
+      // the first painted frame, so a slow build can't eat the 1.7 s and make
+      // the reveal jump to its end state.
+      const pieces = polygons?.length ? polygons : [{ outer: points, holes }]
+      let built = { cells: [], failed: [], perPiece: [], ms: 0, cached: false }
+      try {
+        built = buildRevealCells(pieces, origin)
+      } catch (error) {
+        // Not swallowed: logged, and every piece falls back to a plain fill.
+        built.failed = pieces.map((_, piece) => ({ piece, error }))
+      }
+      for (const f of built.failed) {
+        const msg = `hex build failed piece=${f.piece}: ${f.error?.message || f.error}`
+        logEvent('focus', msg)
+        console.error('[focus]', msg, f.error)
+      }
+      // A piece with no cells (failed, or too small for any) still plays: a
+      // plain fill of that piece fades in with the first wave.
+      const plain = pieces.filter(
+        (_, i) => built.failed.some((f) => f.piece === i) || !built.perPiece[i]
+      )
+      const waves = Array.from({ length: WAVES }, () => [])
+      for (const cell of built.cells)
+        waves[Math.min(WAVES - 1, Math.floor(cell.d * WAVES))].push(
+          ...cell.polygons
+        )
       const waveEls = []
-      function addHexes() {
-        if (cancelled) return
-        const waves = Array.from({ length: WAVES }, () => [])
-        let cells = []
-        try {
-          // Every piece of a multi-part territory gets its own grid (holes
-          // clipped per piece), so the reveal covers the whole shape.
-          const pieces = polygons?.length
-            ? polygons
-            : [{ outer: points, holes }]
-          cells = pieces.flatMap((pc) =>
-            buildHexCells(pc.outer, pc.holes || [], origin)
-          )
-        } catch {
-          // Awkward hole geometry: skip the hex grid, the outline still draws.
+      waves.forEach((polys, i) => {
+        if (!polys.length) return
+        const start = i / (WAVES - 1)
+        const halo = L.polygon(polys, {
+          ...common,
+          color: glow,
+          weight: 5,
+          opacity: 0.22,
+          fill: false,
+          className: 'territory-reveal-glow',
+        }).addTo(map)
+        const layer = L.polygon(polys, {
+          ...common,
+          color: core,
+          weight: 1.2,
+          opacity: 0.95,
+          fillColor: color,
+          fillOpacity: 0.2,
+          className: 'territory-reveal-hex',
+        }).addTo(map)
+        for (const [lyr, st] of [
+          [halo, start],
+          [layer, start],
+        ]) {
+          layers.push(lyr)
+          const el = lyr.getElement()
+          if (el) el.style.opacity = '0'
+          waveEls.push({ el, start: st })
         }
-        for (const cell of cells) {
-          waves[Math.min(WAVES - 1, Math.floor(cell.d * WAVES))].push(
-            ...cell.polygons
-          )
-        }
-        waves.forEach((polys, i) => {
-          if (!polys.length) return
-          const start = i / (WAVES - 1)
-          const halo = L.polygon(polys, {
-            ...common,
-            color: glow,
-            weight: 5,
-            opacity: 0.22,
-            fill: false,
-            className: 'territory-reveal-glow',
-          }).addTo(map)
-          const layer = L.polygon(polys, {
+      })
+      if (plain.length) {
+        const layer = L.polygon(
+          plain.map((pc) => [
+            pc.outer.map((p) => [p.lat, p.lng]),
+            ...(pc.holes || []).map((h) => h.map((p) => [p.lat, p.lng])),
+          ]),
+          {
             ...common,
             color: core,
-            weight: 1.2,
-            opacity: 0.95,
+            weight: 1,
+            opacity: 0.6,
             fillColor: color,
-            fillOpacity: 0.2,
+            fillOpacity: 0.25,
             className: 'territory-reveal-hex',
-          }).addTo(map)
-          // Under the outline (added first) is not needed: hex lines sit
-          // inside it; start hidden before they ever paint.
-          for (const [lyr, st] of [
-            [halo, start],
-            [layer, start],
-          ]) {
-            layers.push(lyr)
-            const el = lyr.getElement()
-            if (el) el.style.opacity = '0'
-            waveEls.push({ el, start: st })
           }
-        })
+        ).addTo(map)
+        layers.push(layer)
+        const el = layer.getElement()
+        if (el) el.style.opacity = '0'
+        waveEls.push({ el, start: 0 })
       }
 
       // Outline: two glow strokes + a bright core, all drawn on together.
@@ -207,9 +231,28 @@ export default function TerritoryReveal({
           outlineEls.push({ el, base: opacity })
         }
       }
-      const t0 = performance.now()
+      const readyAt = performance.now()
+
+      // 2. THE CLOCK STARTS AT THE FIRST FRAME (t0 = that frame's timestamp).
+      let t0 = null
       function tick(now) {
         if (cancelled) return
+        if (t0 === null) {
+          t0 = now
+          const sinceTap = sinceTapMs()
+          // A second rAF runs after the first frame has been painted.
+          requestAnimationFrame(() => {
+            const parts = [
+              `reveal first frame painted +${Math.round(performance.now() - mountedAt)}ms after mount`,
+              sinceTap === null ? null : `+${sinceTapMs()}ms after tap`,
+              `hexBuild=${built.ms.toFixed(1)}ms${built.cached ? '(cached)' : ''}`,
+              `layers=${(readyAt - mountedAt - built.ms).toFixed(1)}ms`,
+              `pieces=${pieces.length} cells/piece=${built.perPiece.join('+') || 0}`,
+              `plainFill=${plain.length} failed=${built.failed.length}`,
+            ].filter(Boolean)
+            logEvent('focus', parts.join(' '))
+          })
+        }
         const t = clamp01((now - t0) / DURATION_MS)
         const overlay =
           1 - clamp01((t - OVERLAY_FADE_FROM) / (1 - OVERLAY_FADE_FROM))
@@ -232,18 +275,20 @@ export default function TerritoryReveal({
         else {
           // Finished: drop the layers now - a parent that keeps this mounted
           // (the territory view) must not be left holding invisible paths.
+          logEvent(
+            'focus',
+            `reveal end after ${Math.round(now - t0)}ms (timeline)`
+          )
           cleanup()
           onDone?.()
         }
       }
       frame = requestAnimationFrame(tick)
-      hexTimer = setTimeout(addHexes, 0)
     }
 
     function cleanup() {
       cancelled = true
       cancelAnimationFrame(frame)
-      clearTimeout(hexTimer)
       for (const layer of layers) {
         try {
           layer.remove()

@@ -161,6 +161,10 @@ export function selectTerritories(
     currentUserId = null,
     max = MAX_VISIBLE_TERRITORIES,
     onSkip = null,
+    // Always drawn (never culled by the viewport or the cap): the parcel the
+    // territory view is flying to. `view` is the OLD viewport until the fly
+    // ends and the zoom settles (~0.8 s), so it would otherwise be culled.
+    keep = null,
   }
 ) {
   // Bad territories (no / short / NaN geometry) are skipped, never thrown on:
@@ -170,6 +174,8 @@ export function selectTerritories(
     : []
   if (onSkip && Array.isArray(territories) && list.length < territories.length)
     onSkip(territories.length - list.length)
+  const kept = keep ? list.filter(keep) : []
+  if (kept.length) list = list.filter((t) => !keep(t))
   if (view) {
     const zoom = view.zoom
     const ownOnly = runActive && zoom < RUN_OWN_ONLY_BELOW_ZOOM
@@ -198,6 +204,10 @@ export function selectTerritories(
       .slice(0, max)
     // Keep the largest-first paint order (a small one must stay on top).
     list.sort((a, b) => finiteArea(b) - finiteArea(a))
+  }
+  if (kept.length) {
+    // Back into the largest-first paint order.
+    list = [...list, ...kept].sort((a, b) => finiteArea(b) - finiteArea(a))
   }
   return view ? list.map((t) => territoryForZoom(t, view.zoom)) : list
 }

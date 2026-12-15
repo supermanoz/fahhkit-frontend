@@ -112,7 +112,7 @@ import { useMinuteNow } from '../hooks/useShieldClock'
 import defaultAvatarImage from '../assets/avatars/blaze.png'
 import { getHero } from '../utils/heroManifest'
 import TerritoryReveal from './TerritoryReveal'
-import { drawPolygons } from '../utils/parcelGeometry'
+import { dedupeRings, drawPolygons } from '../utils/parcelGeometry'
 import AnimatedSprite from './AnimatedSprite'
 import 'leaflet/dist/leaflet.css'
 import 'maplibre-gl/dist/maplibre-gl.css'
@@ -780,6 +780,10 @@ function FocusHighlight({
 // back to where it was when the focus is cleared. No per-frame React work:
 // the pulse is a CSS animation and the 3 s switch is one timeout.
 // focus: { key, points: [{lat,lng}], color, label|null, ghost }
+// Timeline for the territory view (tap -> fly -> paint -> reveal), in the
+// crash log; same clock as GamePage's 'focus tap' line.
+const focusLog = (m) =>
+  logEvent('focus', `${Math.round(performance.now())}ms ${m}`)
 const FOCUS_PULSE_MS = 3000
 function TerritoryFocusLayer({ focus, onDismiss }) {
   const map = useMap()
@@ -792,13 +796,21 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
   const previousViewRef = useRef(null)
   const [pulsing, setPulsing] = useState(false)
   const key = focus?.key ?? null
+  useEffect(() => {
+    if (!active) return undefined
+    const on = (n) => () => focusLog(n)
+    const fns = ['movestart', 'moveend', 'zoomstart', 'zoomend'].map((n) => [
+      n,
+      on(n),
+    ])
+    fns.forEach(([n, f]) => map.on(n, f))
+    focusLog('focus layer mounted')
+    return () => fns.forEach(([n, f]) => map.off(n, f))
+  }, [map, active, key])
   const active = Boolean(focus)
   const rings = useMemo(() => (focus ? focusRings(focus) : []), [focus])
   const drawRings = useMemo(() => unwrapRings(rings), [rings])
-  const holeRings = useMemo(
-    () => (focus?.holes || []).filter((h) => h.length >= 3),
-    [focus]
-  )
+  const holeRings = useMemo(() => dedupeRings(focus?.holes || []), [focus])
   const signature = rings.length ? ringsSignature(rings) : ''
   const ringsRef = useRef(rings)
   ringsRef.current = rings
@@ -873,7 +885,12 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
         maxZoom: FIT_MAX_ZOOM,
       }
       const b = L.latLngBounds(bounds)
-      if (animate) {
+      // The SVG renderer only covers ~3 viewports around where it last drew
+      // (padding 1) and re-centres on moveend, so a territory beyond that is
+      // clipped for the whole fly. Far targets jump instead of flying.
+      const far = !map.getBounds().pad(0.9).contains(b.getCenter())
+      focusLog(`fit animate=${animate} far=${far}`)
+      if (animate && !far) {
         map.flyToBounds(b, { ...opts, duration: TERRITORY_FOCUS_FLY_SECONDS })
       } else {
         map.fitBounds(b, { ...opts, animate: false })
@@ -1007,10 +1024,11 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
   const fillPositions = useMemo(
     () => [
       ...outlinePositions,
-      ...pieces.flatMap((p) =>
-        p.holes.filter((h) => h.length >= 3).map(toLatLngs)
-      ),
-      ...(nested || []).map(toLatLngs),
+      // Same final holes as the territory view (dedupeRings on both sides).
+      ...dedupeRings([
+        ...pieces.flatMap((p) => p.holes),
+        ...(nested || []),
+      ]).map(toLatLngs),
     ],
     [outlinePositions, pieces, nested]
   )

@@ -89,9 +89,9 @@ function bounds(ring) {
 
 // Hex side for a territory of `areaSqM`: aims for area / cell-area cells,
 // clamped to [MIN_CELLS, MAX_CELLS].
-export function hexSideFor(areaSqM) {
+export function hexSideFor(areaSqM, maxCells = MAX_CELLS) {
   const target = Math.min(
-    MAX_CELLS,
+    maxCells,
     Math.max(
       MIN_CELLS,
       Math.round(areaSqM / (HEX_AREA_FACTOR * MIN_SIDE_M ** 2))
@@ -136,6 +136,7 @@ function simplifyRing(ring, tol) {
 // Cells that touch the polygon, before any (expensive) clipping.
 function candidates(rings, side) {
   const outer = bounds(rings[0])
+  const holeBoxes = rings.slice(1).map(bounds)
   const w = Math.sqrt(3) * side
   const rowH = 1.5 * side
   const out = []
@@ -152,20 +153,33 @@ function candidates(rings, side) {
       const inside = verts.map(([x, y]) => inPolygon(x, y, rings))
       const centerIn = inPolygon(cx, cy, rings)
       if (!centerIn && !inside.some(Boolean)) continue
-      // (with holes every cell is clipped: a small hole can hide inside one)
-      const allIn = rings.length === 1 && inside.every(Boolean)
+      // A cell is taken whole only when every corner is inside AND no hole's
+      // box touches it (a small hole can hide inside one).
+      const cb = bounds(verts)
+      const allIn =
+        inside.every(Boolean) &&
+        holeBoxes.every(
+          (h) =>
+            h.maxX < cb.minX ||
+            h.minX > cb.maxX ||
+            h.maxY < cb.minY ||
+            h.minY > cb.maxY
+        )
       out.push({ cx, cy, verts, allIn })
     }
   }
   return out
 }
 
-function clipCells(rings, cands) {
+// `region` is the polygon with every hole subtracted ONE AT A TIME
+// (difference(outer, hole1, hole2, ...)), so touching, overlapping or
+// duplicate holes can't confuse it the way one polygon with many rings can.
+function clipCells(region, cands) {
   const cells = []
   for (const c of cands) {
     const pieces = c.allIn
       ? [[[...c.verts, c.verts[0]]]]
-      : polygonClipping.intersection([c.verts], rings)
+      : polygonClipping.intersection([c.verts], region)
     if (pieces.length) cells.push({ cx: c.cx, cy: c.cy, pieces })
   }
   return cells
@@ -174,7 +188,15 @@ function clipCells(rings, cands) {
 // points/holes: [{lat,lng}] rings (as on a territory). origin: {lat,lng} or
 // null (-> the polygon's centroid). Returns [{ polygons, d }], where polygons
 // is a Leaflet multi-polygon ([[ring, ...holes], ...], rings of [lat,lng]).
-export function buildHexCells(points, holes = [], origin = null) {
+// `maxCells` caps the grid (the caller splits a budget between pieces by
+// area). THROWS if the clipping fails: the caller decides how to degrade, it is
+// never swallowed here.
+export function buildHexCells(
+  points,
+  holes = [],
+  origin = null,
+  { maxCells = MAX_CELLS } = {}
+) {
   if (!points || points.length < 3) return []
   const { toXY, toLatLng } = makeProjector(points)
   let rings = [
@@ -184,16 +206,24 @@ export function buildHexCells(points, holes = [], origin = null) {
   const area = ringArea(rings[0])
   if (!(area > 0)) return []
 
-  let side = hexSideFor(area)
+  let side = hexSideFor(area, maxCells)
   rings = rings.map((r, i) => (i === 0 ? simplifyRing(r, side * 0.15) : r))
   let cands = candidates(rings, side)
   // Partial edge cells push the count past the target; grow the cell until
   // the cap holds. Counting candidates is cheap - clipping happens once, after.
-  for (let i = 0; cands.length > MAX_CELLS && i < 12; i++) {
-    side *= Math.sqrt(cands.length / MAX_CELLS) * 1.02
+  for (let i = 0; cands.length > maxCells && i < 12; i++) {
+    side *= Math.sqrt(cands.length / maxCells) * 1.02
     cands = candidates(rings, side)
   }
-  const cells = clipCells(rings, cands)
+  const region =
+    rings.length > 1
+      ? polygonClipping.difference(
+          [rings[0]],
+          ...rings.slice(1).map((h) => [h])
+        )
+      : [[rings[0]]]
+  if (!region.length) return []
+  const cells = clipCells(region, cands)
   if (!cells.length) return []
 
   let ox = 0
@@ -224,4 +254,108 @@ export function buildHexCells(points, holes = [], origin = null) {
       poly.map((ring) => ring.slice(0, -1).map(toLatLng))
     ),
   }))
+}
+
+// ---- whole-territory reveal cells: budget, cache, timing -------------------
+
+// Planar area proxy (deg^2) - pieces of one parcel share a latitude, so the
+// ratio between them is what matters.
+function ringAreaDeg(ring) {
+  let a = 0
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i]
+    const q = ring[(i + 1) % ring.length]
+    a += p.lng * q.lat - q.lng * p.lat
+  }
+  return Math.abs(a) / 2
+}
+
+// Split the cell budget between pieces by area. A piece too small for even
+// MIN_PIECE_CELLS gets none (its outline and fill still play).
+export const MIN_PIECE_CELLS = 4
+export function cellBudgets(polygons, total = MAX_CELLS) {
+  const areas = polygons.map((p) => ringAreaDeg(p.outer))
+  const sum = areas.reduce((a, b) => a + b, 0)
+  return areas.map((a) => {
+    const n = sum > 0 ? Math.round((total * a) / sum) : 0
+    return n >= MIN_PIECE_CELLS ? n : 0
+  })
+}
+
+// 32-bit hash of the snapped geometry (+ origin): the cache key.
+export function geometryHash(polygons, origin = null) {
+  let h = 2166136261
+  const mix = (v) => {
+    h = Math.imul(h ^ (Math.round(v * 1e7) | 0), 16777619)
+  }
+  for (const p of polygons) {
+    mix(p.outer.length)
+    for (const q of p.outer) {
+      mix(q.lat)
+      mix(q.lng)
+    }
+    mix(p.holes.length)
+    for (const hole of p.holes) {
+      mix(hole.length)
+      for (const q of hole) {
+        mix(q.lat)
+        mix(q.lng)
+      }
+    }
+  }
+  if (origin) {
+    mix(origin.lat)
+    mix(origin.lng)
+  }
+  return (h >>> 0).toString(36)
+}
+
+const CACHE_MAX = 24
+const cache = new Map()
+
+// Cells for every piece of a territory. Returns
+//   { cells: [{ d, polygons, piece }], failed: [{ piece, error }],
+//     perPiece: [n], ms, cached }
+// A piece that throws is reported in `failed` (never swallowed here) so the
+// caller can still play a plain fill for it; the others keep their hexes.
+// Only fully successful results are cached (by geometry hash).
+export function buildRevealCells(polygons, origin = null) {
+  const key = geometryHash(polygons, origin)
+  const hit = cache.get(key)
+  if (hit) {
+    cache.delete(key)
+    cache.set(key, hit)
+    return { ...hit, ms: 0, cached: true }
+  }
+  const t0 = performance.now()
+  const budgets = cellBudgets(polygons)
+  const cells = []
+  const failed = []
+  const perPiece = []
+  polygons.forEach((pc, piece) => {
+    if (!budgets[piece]) {
+      perPiece.push(0)
+      return
+    }
+    try {
+      const built = buildHexCells(pc.outer, pc.holes || [], origin, {
+        maxCells: budgets[piece],
+      })
+      perPiece.push(built.length)
+      for (const c of built) cells.push({ ...c, piece })
+    } catch (error) {
+      perPiece.push(0)
+      failed.push({ piece, error })
+    }
+  })
+  const result = { cells, failed, perPiece, ms: performance.now() - t0 }
+  if (!failed.length) {
+    cache.set(key, result)
+    if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value)
+  }
+  return { ...result, cached: false }
+}
+
+export function clearRevealCache() {
+  cache.clear()
 }

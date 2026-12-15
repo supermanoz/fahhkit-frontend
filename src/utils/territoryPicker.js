@@ -9,7 +9,7 @@
 //    when the tap lands within PAD_PX of its edge - a fingertip is not a pixel;
 //  - tapping the same spot again cycles outward through everything stacked there.
 import { polygonAreaSqMeters } from './territoryGame'
-import { drawPolygons } from './parcelGeometry'
+import { drawPolygons, ringCoveredBy, snapRing } from './parcelGeometry'
 
 export const TAP_PAD_PX = 12 // forgiving radius around a small territory
 export const SMALL_TERRITORY_PX = 44 // smaller than this on screen = padded
@@ -230,23 +230,43 @@ export function choosePick(hits, prev, { x, y, now }) {
 
 // Other territories that lie ENTIRELY inside one piece of `parcel` (every vertex
 // of their outer ring is within that piece's outer ring and outside its holes).
-// When the data has no hole there, drawing the parcel's fill would tint them; the
-// map cuts their outer rings out. Display only: the data is untouched. Returns
-// the parcel's pieces with those rings added to the matching piece's holes.
-export function polygonsWithNested(parcel, all) {
+// The backend already cuts a hole where another parcel sits, so normally every
+// one of them is ALREADY a hole: a ring is added only when no existing hole (or
+// earlier added ring) covers it by area (ringCoveredBy) - an extra ring on top
+// of a hole would flip the even-odd fill back ON there. Anything added is legacy
+// overlapping data, and is counted so the log can show it. Display only.
+// Returns { polygons, added, skipped, ms }; `skipped` = rings the previous
+// (vertex-only) rule would have added on top of an existing hole.
+export function scanNested(parcel, all) {
+  const t0 = performance.now()
   const idOf = (t) => t.sourceIds?.[0] ?? t.id
   const me = idOf(parcel)
   const pieces = drawPolygons(parcel)
   const extra = pieces.map(() => [])
+  let skipped = 0
   for (const o of all || []) {
     if (!o?.points || o.points.length < 3 || idOf(o) === me) continue
+    const ring = snapRing(o.points)
+    if (ring.length < 3) continue
     pieces.forEach((piece, i) => {
-      if (o.points.every((p) => containsPoint(p, piece.outer, piece.holes))) {
-        extra[i].push(o.points)
-      }
+      if (!ring.every((p) => containsPoint(p, piece.outer, piece.holes))) return
+      if (ringCoveredBy(ring, [...piece.holes, ...extra[i]])) skipped++
+      else extra[i].push(ring)
     })
   }
-  return pieces.map((p, i) => ({ ...p, holes: [...p.holes, ...extra[i]] }))
+  return {
+    polygons: pieces.map((p, i) => ({
+      ...p,
+      holes: [...p.holes, ...extra[i]],
+    })),
+    added: extra.reduce((n, e) => n + e.length, 0),
+    skipped,
+    ms: performance.now() - t0,
+  }
+}
+
+export function polygonsWithNested(parcel, all) {
+  return scanNested(parcel, all).polygons
 }
 
 // Just the added rings (flat), for the base map's highlight fill.
