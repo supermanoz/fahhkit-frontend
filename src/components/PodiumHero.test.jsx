@@ -97,9 +97,9 @@ describe('podium with heroes', () => {
         n.getAttribute('aria-label')
       )
     ).toEqual(['2nd: R2', '1st: R1', '3rd: R3'])
-    // Info stacks on the stage, in 2nd, 1st, 3rd order.
+    // Names sit on the page below the stage artwork, in 2nd, 1st, 3rd order.
     expect(
-      [...container.querySelectorAll('.lb-podium-stage .lb-stage-name')].map(
+      [...container.querySelectorAll('.lb-stage-names .lb-stage-name')].map(
         (n) => n.textContent
       )
     ).toEqual(['R2', 'R1', 'R3'])
