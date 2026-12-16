@@ -1,0 +1,604 @@
+/* Boss raid: the main-screen chip and the raid screen. Tokens come from
+   game/styles/tokens.css (ink, red, gold, panel, Lilita One / Nunito); the
+   winter look is in theme/season-winter.css like every other season rule.
+   Motion is transform/opacity only - no filters, no canvas, no blend modes. */
+
+.raid-chip,
+.raid-screen {
+  --raid-cream: #f3ecdc;
+  --raid-night-a: #4a2f78;
+  --raid-night-b: #1f1533;
+  --raid-hp-track: #3a2d4a;
+}
+
+/* ---- chip (main screen, under the level bar) ---- */
+.raid-chip {
+  position: absolute;
+  top: calc(var(--hud-top) + 62px);
+  left: max(16px, env(safe-area-inset-left, 0px));
+  /* Under the level bar / HUD (600) so any popup or menu covers it. */
+  z-index: 590;
+  display: flex;
+  align-items: center;
+  max-width: min(230px, calc(100% - 96px));
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: transform 0.1s ease;
+}
+.raid-chip:active {
+  transform: translateY(2px);
+}
+.raid-chip-face {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 3px solid var(--ink);
+  background: radial-gradient(circle at 50% 35%, #6a4aa8, var(--raid-night-b));
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.raid-chip-art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.raid-chip-crown {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 22px;
+  height: 22px;
+  color: #ffc21a;
+}
+.raid-chip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-left: -16px;
+  padding: 5px 12px 6px 22px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: var(--raid-cream);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+}
+.raid-chip-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 1.05;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+.raid-chip-sub {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--text-muted-dark);
+  white-space: nowrap;
+}
+.raid-chip-check {
+  width: 14px;
+  height: 14px;
+  color: var(--green-700);
+}
+.raid-chip-bar {
+  position: relative;
+  display: block;
+  height: 9px;
+  margin-top: 2px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--raid-hp-track);
+  overflow: hidden;
+}
+.raid-chip-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(180deg, var(--red-300), var(--red-500));
+  transform-origin: left center;
+  transition: transform 0.6s ease;
+}
+.raid-chip.is-over .raid-chip-fill {
+  background: #9a96a8;
+}
+.raid-chip.is-defeated .raid-chip-body {
+  background: #fff6d6;
+}
+
+/* ---- raid screen ---- */
+.raid-screen {
+  position: absolute;
+  inset: 0;
+  /* Above the HUD and chip, below modals (1400) and toasts. */
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: var(--raid-night-b);
+  color: var(--ink);
+  font-family: var(--font-body);
+}
+.raid-hero {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  height: clamp(250px, 40%, 340px);
+  padding: calc(var(--safe-top, 0px) + 10px) 16px 22px;
+  background:
+    radial-gradient(
+      ellipse at 50% 38%,
+      rgba(160, 120, 230, 0.45),
+      transparent 62%
+    ),
+    linear-gradient(180deg, var(--raid-night-a), var(--raid-night-b));
+}
+.raid-back {
+  position: absolute;
+  top: calc(var(--safe-top, 0px) + 12px);
+  left: max(14px, env(safe-area-inset-left, 0px));
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--raid-cream);
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+.raid-back svg {
+  width: 22px;
+  height: 22px;
+}
+.raid-hero-art {
+  position: absolute;
+  top: calc(var(--safe-top, 0px) + 18px);
+  left: 50%;
+  translate: -50% 0;
+  height: calc(100% - var(--safe-top, 0px) - 70px);
+  width: auto;
+  max-width: 78%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+.raid-name {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 34px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-align: center;
+  color: #fff;
+  -webkit-text-stroke: 5px var(--ink);
+  paint-order: stroke fill;
+}
+.raid-tagline {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  max-width: 90%;
+  padding: 3px 14px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--ink);
+}
+.raid-snow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  width: 100%;
+  height: 22px;
+  pointer-events: none;
+}
+
+.raid-body {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: -14px;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-radius: 24px 24px 0 0;
+  background: var(--raid-cream);
+}
+
+.raid-hp-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.raid-hp-label {
+  font-family: var(--font-display);
+  font-size: 15px;
+  letter-spacing: 0.03em;
+}
+.raid-hp-num {
+  font-family: var(--font-display);
+  font-size: 16px;
+}
+.raid-hp-bar {
+  height: 24px;
+  margin: 4px 0 6px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: var(--raid-hp-track);
+  overflow: hidden;
+}
+.raid-hp-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    180deg,
+    var(--red-300),
+    var(--red-500) 55%,
+    var(--red-700)
+  );
+  transform-origin: left center;
+  transition: transform 0.8s ease;
+}
+.raid-hp-sub {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-muted-dark);
+}
+
+.raid-top {
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  background: #faf6ea;
+  overflow: hidden;
+}
+.raid-top-title {
+  margin: 0;
+  padding: 8px 14px 4px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  letter-spacing: 0.03em;
+}
+.raid-top-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 14px;
+  max-height: 178px;
+  overflow-y: auto;
+}
+.raid-fighter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  border-bottom: 2px dashed var(--border-soft);
+  font-weight: 800;
+  font-size: 14px;
+}
+.raid-fighter:last-child {
+  border-bottom: none;
+}
+.raid-fighter.is-me {
+  color: var(--gold-text);
+}
+.raid-rank {
+  width: 18px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  text-align: center;
+  color: var(--text-muted-dark);
+}
+.raid-rank-1 {
+  color: #c99a00;
+}
+.raid-rank-2 {
+  color: #8a8a96;
+}
+.raid-rank-3 {
+  color: #a8672c;
+}
+.raid-fighter-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.raid-fighter-dmg {
+  flex-shrink: 0;
+  font-family: var(--font-body);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.raid-top-empty {
+  padding: 14px 0;
+  text-align: center;
+  font-weight: 800;
+  color: var(--text-muted-dark);
+}
+.raid-you {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  border-top: 3px solid var(--ink);
+  background: var(--gold-tint);
+  font-weight: 900;
+  font-size: 14px;
+}
+
+.raid-note,
+.raid-error {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--text-muted-dark);
+}
+.raid-error {
+  color: var(--red-text);
+}
+.raid-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 900;
+  color: var(--red-text);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.raid-action {
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .raid-chip,
+  .raid-chip-fill,
+  .raid-hp-fill {
+    transition: none;
+  }
+}
+
+/* ---- fight result (inside the run-rewards card) ---- */
+.raid-result {
+  margin-top: 8px;
+  text-align: center;
+}
+.raid-result-rank {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  color: var(--ink);
+}
+.raid-result-note {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-muted-dark);
+}
+
+/* ---- in-run boss view ----
+   Sits over the live map (which stays mounted underneath). Everything that
+   moves is transform / opacity, started from JS with element.animate(): no
+   filters, no blend modes, no canvas. pointer-events are off so the map and the
+   run controls underneath stay usable. */
+.raid-fight {
+  --rf-hp: #e8452f;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--hud-top, 0px) + 8px);
+  z-index: 560;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0 max(12px, env(safe-area-inset-left, 0px));
+  pointer-events: none;
+  font-family: var(--font-body, 'Nunito', sans-serif);
+}
+.raid-fight[data-phase='hurt'] {
+  --rf-hp: #f2a325;
+}
+.raid-fight[data-phase='critical'] {
+  --rf-hp: #ff3b30;
+}
+.rf-hp {
+  width: min(420px, 100%);
+}
+.rf-hp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(31, 21, 51, 0.85);
+}
+.rf-hp-name {
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 18px;
+}
+.rf-hp-num {
+  font-size: 13px;
+  font-weight: 800;
+}
+.rf-hp-bar {
+  position: relative;
+  height: 16px;
+  overflow: hidden;
+  border: 3px solid var(--ink, #2b2a24);
+  border-radius: 999px;
+  background: var(--raid-hp-track, #3a2d4a);
+}
+.rf-hp-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--rf-hp);
+  transform-origin: left center;
+  transition: transform 0.6s ease-out;
+  will-change: transform;
+}
+.rf-hp-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(255, 255, 255, 0.7);
+}
+.rf-lost {
+  min-height: 0;
+  margin: 3px 0 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  text-align: center;
+  text-shadow: 0 1px 0 rgba(31, 21, 51, 0.85);
+}
+.rf-lost:empty {
+  display: none;
+}
+.rf-stage {
+  position: relative;
+  width: min(62vw, 300px);
+  aspect-ratio: 1 / 1;
+}
+.rf-boss {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.rf-boss-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.rf-flash,
+.rf-tint,
+.rf-cracks {
+  position: absolute;
+  inset: 8%;
+  border-radius: 40%;
+  pointer-events: none;
+}
+.rf-flash {
+  background: rgba(255, 255, 255, 0.9);
+  opacity: 0;
+}
+/* Red tint: a plain translucent layer, not a filter. */
+.rf-tint {
+  background: rgba(232, 48, 31, 0.28);
+}
+/* Cracks: one small inline drawing, shown only below 25% HP. */
+.rf-cracks {
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='%231f1533' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M50 8 L44 28 L54 40 L42 58 L50 70'/><path d='M54 40 L72 46 L80 62'/><path d='M42 58 L26 56 L18 70'/><path d='M44 28 L30 22'/></g></svg>")
+    center / contain no-repeat;
+}
+.rf-dmg {
+  position: absolute;
+  left: 50%;
+  top: 28%;
+  margin-left: -40px;
+  width: 80px;
+  text-align: center;
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 28px;
+  color: #ffd84a;
+  -webkit-text-stroke: 1px var(--ink, #2b2a24);
+  text-shadow: 0 2px 0 var(--ink, #2b2a24);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.rf-dmg[data-kind='km'] {
+  font-size: 22px;
+  color: #fff;
+}
+.rf-hero {
+  position: absolute;
+  left: 50%;
+  bottom: -4%;
+  margin-left: -64px;
+  background-repeat: no-repeat;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.rf-card {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 4px 14px;
+  padding: 8px 14px;
+  border: 3px solid var(--ink, #2b2a24);
+  border-radius: 14px;
+  background: var(--raid-cream, #f3ecdc);
+  box-shadow: 0 3px 0 var(--ink, #2b2a24);
+}
+.rf-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+.rf-stat-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: #6a5f4e;
+}
+.rf-stat-value {
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 18px;
+  color: var(--ink, #2b2a24);
+  white-space: nowrap;
+}
+.rf-stat-main .rf-stat-value {
+  color: #c4241a;
+  font-size: 22px;
+}
+@media (max-width: 360px) {
+  .rf-card {
+    gap: 4px 8px;
+    padding: 8px 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rf-hp-fill {
+    transition: none;
+  }
+}

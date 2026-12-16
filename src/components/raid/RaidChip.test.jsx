@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import RaidChip from './RaidChip'
+
+afterEach(cleanup)
+
+const NOW = Date.parse('2026-12-16T10:00:00Z')
+const raid = (o = {}) => ({
+  eventId: 'e1',
+  boss: { id: 'b1', name: 'Frost Wyrm', portraitUrl: null },
+  targetScore: 5000,
+  currentScore: 2000,
+  endsAt: '2026-12-18T15:00:00Z', // 2d 5h
+  defeated: false,
+  iAmRegistered: true,
+  iHaveFought: false,
+  ...o,
+})
+const chip = () => screen.getByTestId('raid-chip')
+const fill = () => chip().querySelector('.raid-chip-fill')
+
+describe('RaidChip', () => {
+  it('live, not fought: title, time left and the HP bar', () => {
+    render(<RaidChip raid={raid()} now={NOW} onOpen={() => {}} />)
+    expect(screen.getByText('BOSS RAID')).toBeTruthy()
+    expect(screen.getByText('Ends in 2d 5h')).toBeTruthy()
+    // 3000 of 5000 HP left
+    expect(fill().style.transform).toBe('scaleX(0.6)')
+    expect(screen.queryByText('Fought')).toBeNull()
+  })
+
+  it('tapping it opens the raid screen', () => {
+    const onOpen = vi.fn()
+    render(<RaidChip raid={raid()} now={NOW} onOpen={onOpen} />)
+    fireEvent.click(chip())
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('after the fight it says "Fought" with a tick (no crown while the boss lives)', () => {
+    render(
+      <RaidChip
+        raid={raid({ iHaveFought: true })}
+        now={NOW}
+        onOpen={() => {}}
+      />
+    )
+    expect(screen.getByText('Fought')).toBeTruthy()
+    expect(chip().querySelector('.raid-chip-check')).toBeTruthy()
+    expect(chip().querySelector('.raid-chip-crown')).toBeNull()
+    expect(screen.queryByText(/Ends in/)).toBeNull()
+  })
+
+  it('defeated and fought: gold crown, "Fought", empty HP bar', () => {
+    render(
+      <RaidChip
+        raid={raid({ defeated: true, currentScore: 5000, iHaveFought: true })}
+        now={NOW}
+        onOpen={() => {}}
+      />
+    )
+    expect(chip().classList.contains('is-defeated')).toBe(true)
+    expect(chip().querySelector('.raid-chip-crown')).toBeTruthy()
+    expect(screen.getByText('Fought')).toBeTruthy()
+    expect(fill().style.transform).toBe('scaleX(0)')
+  })
+
+  it('an ended raid that I fought still shows, with no countdown', () => {
+    render(
+      <RaidChip
+        raid={raid({ endsAt: '2026-12-15T10:00:00Z', iHaveFought: true })}
+        now={NOW}
+        onOpen={() => {}}
+      />
+    )
+    expect(screen.getByText('Fought')).toBeTruthy()
+    // The raid is over, so the bar is greyed - but the label is still "Fought".
+    expect(chip().classList.contains('is-over')).toBe(true)
+  })
+
+  it('has an accessible name with the boss and its state', () => {
+    render(<RaidChip raid={raid()} now={NOW} onOpen={() => {}} />)
+    expect(chip().getAttribute('aria-label')).toMatch(
+      /Frost Wyrm.*Ends in 2d 5h/
+    )
+  })
+
+  it('no portrait: the built-in placeholder; a real url: one <img> that falls back if it breaks', () => {
+    const { rerender } = render(
+      <RaidChip raid={raid()} now={NOW} onOpen={() => {}} />
+    )
+    expect(chip().querySelector('img')).toBeNull()
+    expect(chip().querySelector('svg.raid-chip-art')).toBeTruthy()
+    rerender(
+      <RaidChip
+        raid={raid({
+          boss: { name: 'W', portraitUrl: 'https://x.test/w.webp' },
+        })}
+        now={NOW}
+        onOpen={() => {}}
+      />
+    )
+    const img = chip().querySelector('img')
+    expect(img.getAttribute('src')).toBe('https://x.test/w.webp')
+    fireEvent.error(img)
+    expect(chip().querySelector('img')).toBeNull()
+    expect(chip().querySelector('svg.raid-chip-art')).toBeTruthy()
+  })
+})

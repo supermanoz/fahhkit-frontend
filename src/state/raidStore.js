@@ -1,0 +1,90 @@
+import { getLatestRaid } from '../api/raid'
+import { mergeLiveRaid } from '../utils/raidState'
+
+// THE one place the current boss raid lives, so the chip, the raid screen, the
+// fight view and the popups all read the same thing (see utils/raidState.js
+// for the rules). hooks/useRaid.js feeds it; the live socket push merges into
+// it; nothing else writes to it.
+//
+// In memory only, on purpose: a fresh app open asks the server again.
+//   raid    the /v1/raid/latest answer (null = no raid, or not loaded yet)
+//   loaded  the first answer (even "no raid") has arrived
+//   userId  whose answer it is - a different account never sees it
+
+const EMPTY = Object.freeze({
+  raid: null,
+  loaded: false,
+  userId: null,
+  fetchedAt: 0,
+})
+
+let snapshot = EMPTY
+let seq = 0
+const listeners = new Set()
+
+function emit() {
+  listeners.forEach((l) => l())
+}
+
+export function getRaidSnapshot() {
+  return snapshot
+}
+
+export function subscribeRaid(listener) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+// Ask the server. Resolves the raid (or null). Never throws: a failed read
+// keeps what we already hold. A slower, older answer can never overwrite a
+// newer one, and an answer for a signed-out / switched account is dropped.
+// `fresh`: skip request sharing (the Fight tap needs THIS moment's answer).
+export async function refreshRaid(userId, { fresh = false } = {}) {
+  if (!userId) return null
+  const mine = ++seq
+  try {
+    const raid = (await getLatestRaid({ fresh })) || null
+    if (mine !== seq) return snapshot.userId === userId ? snapshot.raid : null
+    snapshot = { raid, loaded: true, userId, fetchedAt: Date.now() }
+    emit()
+    return raid
+  } catch {
+    return snapshot.userId === userId ? snapshot.raid : null
+  }
+}
+
+// A push on /all/raid/{eventId}. Ignored when it is for another raid.
+export function applyLiveRaid(live) {
+  const raid = snapshot.raid
+  if (!raid || !live) return
+  if (live.eventId != null && live.eventId !== raid.eventId) return
+  const next = mergeLiveRaid(raid, live)
+  if (next === raid) return
+  snapshot = { ...snapshot, raid: next }
+  emit()
+}
+
+// The player was sent to pay for the raid's entry fee outside the game. The
+// payment happens where this app can't see it, so coming back is the only
+// moment to ask again (hooks/useRaid.js does, and takes this flag).
+let paymentStarted = false
+export function markRaidPaymentStarted() {
+  paymentStarted = true
+}
+export function clearRaidPaymentStarted() {
+  paymentStarted = false
+}
+export function takeRaidPaymentReturn() {
+  const was = paymentStarted
+  paymentStarted = false
+  return was
+}
+
+// A different player signed in, or the session ended: nothing carries over.
+export function resetRaid() {
+  seq++
+  paymentStarted = false
+  if (snapshot === EMPTY) return
+  snapshot = EMPTY
+  emit()
+}
