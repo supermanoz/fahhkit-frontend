@@ -12,6 +12,7 @@ import {
   markRaidPaymentStarted,
 } from '../../state/raidStore'
 import { openPaymentExternal } from '../../utils/externalLink'
+import { raidPaymentUiAllowed } from '../../config/raidAccess'
 import { FIGHT_BLOCK_COPY } from '../../utils/raidFight'
 import { formatNumber } from '../../utils/format'
 import {
@@ -54,6 +55,9 @@ export default function RaidScreen({
 }) {
   const now = useRaidClock(true)
   const data = useRaidScreenData(raid, userId)
+  // Android / iOS: no entry fee, no Join / Pay button, no terms link, no
+  // browser payment page - the player got in outside the app.
+  const entryUi = raidPaymentUiAllowed()
   const entryFee = Number(data.event?.entryFee) || 0
   const registration = useEventRegistration({
     eventId: raid.eventId,
@@ -64,7 +68,10 @@ export default function RaidScreen({
   const [payingOutside, setPayingOutside] = useState(false)
 
   const action = raidAction(raid, { entryFee, now })
-  const needsEntry = action === RAID_ACTION.JOIN || action === RAID_ACTION.PAY
+  const hideEntry =
+    !entryUi && (action === RAID_ACTION.JOIN || action === RAID_ACTION.PAY)
+  const needsEntry =
+    entryUi && (action === RAID_ACTION.JOIN || action === RAID_ACTION.PAY)
   // Join vs Pay needs the entry fee; never guess "free".
   const feeKnown = !needsEntry || data.event != null
   // The first registration asks for the event terms (same as the event
@@ -88,7 +95,9 @@ export default function RaidScreen({
   }
 
   let button
-  if (!feeKnown) {
+  if (hideEntry) {
+    button = null
+  } else if (!feeKnown) {
     button = data.eventError ? (
       <GameButton variant="danger" size="lg" fullWidth onClick={data.reload}>
         Couldn&apos;t load · Tap to retry
@@ -140,7 +149,7 @@ export default function RaidScreen({
     )
   }
 
-  let youLabel = 'You · not joined yet'
+  let youLabel = entryUi ? 'You · not joined yet' : 'You'
   if (raid.iHaveFought) {
     youLabel = data.me?.rank
       ? `You · #${data.me.rank}${
@@ -309,7 +318,7 @@ export default function RaidScreen({
             </GameButton>
           </div>
         )}
-        <div className="raid-action">{button}</div>
+        {button && <div className="raid-action">{button}</div>}
       </div>
     </div>
   )

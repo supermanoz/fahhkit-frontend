@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { postJson } from '../../api/client'
 import { getEvent, getMyRaidRank, getRaidTop } from '../../api/raid'
 import { normalizeTopFighters } from '../../utils/raidState'
+import { raidPaymentUiAllowed } from '../../config/raidAccess'
 
 // What the raid screen needs besides the raid itself, each read once when the
 // screen opens (and again when the raid changes under it, e.g. after paying):
@@ -15,7 +16,8 @@ import { normalizeTopFighters } from '../../utils/raidState'
 // Every part fails alone: a missing leaderboard never blocks the button.
 export function useRaidScreenData(raid, userId) {
   const eventId = raid?.eventId ?? null
-  const registered = Boolean(raid?.iAmRegistered)
+  // The apps never read the entry fee or payment history (no payment UI).
+  const registered = Boolean(raid?.iAmRegistered) || !raidPaymentUiAllowed()
   const fought = Boolean(raid?.iHaveFought)
   const [state, setState] = useState({
     top: null,

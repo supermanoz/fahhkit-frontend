@@ -1,5 +1,6 @@
 import { getLatestRaid } from '../api/raid'
 import { mergeLiveRaid } from '../utils/raidState'
+import { gateRaid } from '../config/raidAccess'
 
 // THE one place the current boss raid lives, so the chip, the raid screen, the
 // fight view and the popups all read the same thing (see utils/raidState.js
@@ -43,7 +44,9 @@ export async function refreshRaid(userId, { fresh = false } = {}) {
   if (!userId) return null
   const mine = ++seq
   try {
-    const raid = (await getLatestRaid({ fresh })) || null
+    // gateRaid: in the Android / iOS apps a raid the server has not marked
+    // `entered` for this player is treated as no raid at all.
+    const raid = gateRaid((await getLatestRaid({ fresh })) || null)
     if (mine !== seq) return snapshot.userId === userId ? snapshot.raid : null
     snapshot = { raid, loaded: true, userId, fetchedAt: Date.now() }
     emit()
