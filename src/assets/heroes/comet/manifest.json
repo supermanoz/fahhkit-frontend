@@ -2,13 +2,13 @@
   "hero": "comet",
   "map": {
     "idle": {
-      "file": "map/idle.png",
+      "file": "map/idle.webp",
       "frames": 48,
       "frameWidth": 128,
       "frameHeight": 170
     },
     "run": {
-      "file": "map/run.png",
+      "file": "map/run.webp",
       "frames": 15,
       "frameWidth": 128,
       "frameHeight": 170
