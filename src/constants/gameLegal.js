@@ -6,20 +6,21 @@
 // The privacy text is written from an audit of what this client really does
 // (see the "what we collect" list). If the app starts collecting something new
 // - or adds an SDK - update the text AND ios/App/App/PrivacyInfo.xcprivacy,
-// then bump LEGAL_EFFECTIVE_DATE in constants/legalInfo.js: that date is what
+// then bump EFFECTIVE_DATE in config/legal.js: that date is what
 // the sign-up screen records as "accepted".
 //
-// Operator, contact email and effective date live in constants/legalInfo.js.
+// Operator, contact email, country and effective date live in config/legal.js.
 
 import {
-  LEGAL_CONTACT_EMAIL,
-  LEGAL_EFFECTIVE_DATE,
-  LEGAL_OPERATOR,
-} from './legalInfo'
+  CONTACT_EMAIL,
+  COUNTRY,
+  EFFECTIVE_DATE,
+  OPERATOR,
+} from '../config/legal'
 
-export const GAME_TERMS_VERSION = LEGAL_EFFECTIVE_DATE
-export const GAME_OPERATOR = LEGAL_OPERATOR
-export const GAME_CONTACT_EMAIL = LEGAL_CONTACT_EMAIL
+export const GAME_TERMS_VERSION = EFFECTIVE_DATE
+export const GAME_OPERATOR = OPERATOR
+export const GAME_CONTACT_EMAIL = CONTACT_EMAIL
 // Minimum age to play. Enforced at sign-up (GameSignUpScreen).
 export const GAME_MIN_AGE = 13
 
@@ -37,17 +38,17 @@ const MONTHS = [
   'November',
   'December',
 ]
-// '2026-12-17' -> '17 December 2026'. Anything unparsable (a TODO placeholder)
-// is shown as-is so it is obvious on the page.
+// '2026-12-17' -> '17 December 2026'. Anything unparsable
+// is shown as-is.
 export function formatLegalDate(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso))
   if (!m) return String(iso)
   return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}`
 }
-export const GAME_LEGAL_LAST_UPDATED = formatLegalDate(LEGAL_EFFECTIVE_DATE)
+export const GAME_LEGAL_LAST_UPDATED = formatLegalDate(EFFECTIVE_DATE)
 
 const intro = (what) =>
-  `${what} apply to Run Conquest, a running game made by ${GAME_OPERATOR}, Nepal ("we", "us"). By creating an account or playing, you accept them.`
+  `${what} apply to Run Conquest, a running game made by ${GAME_OPERATOR}, ${COUNTRY} ("we", "us"). By creating an account or playing, you accept them.`
 
 export const GAME_LEGAL_DOCS = {
   terms: {
@@ -98,7 +99,7 @@ export const GAME_LEGAL_DOCS = {
         paras: [
           'Fahhcoin, heroes, cosmetics and other in-game items are virtual. They have no cash value, cannot be exchanged for money or transferred between accounts, and are only licensed to you to use in the game. You do not own them.',
           'Territory is a feature of the game only. Capturing or holding a parcel on the map gives you no legal right, title or claim over any real land or place, and it is not a real-world boundary.',
-          'Where buying Fahhcoin is available (through our website), you pay in NPR through Khalti and the price is shown before you pay. Purchases are final except where the law or Khalti requires a refund.',
+          'Fahhcoin can be earned by playing or added with a redeem code. Where a purchase is offered, you pay in NPR through Khalti and the price is shown before you pay. Purchases are final except where the law or Khalti requires a refund.',
         ],
       },
       {
@@ -148,7 +149,7 @@ export const GAME_LEGAL_DOCS = {
         id: 'changes',
         title: 'Changes, law and contact',
         paras: [
-          `We may change the game or these terms. If a change matters, we will tell you in the app or by email, and the “Last updated” date above changes. Using the game after that means you accept the new terms. These terms follow the laws of Nepal. Questions: ${GAME_CONTACT_EMAIL}.`,
+          `We may change the game or these terms. If a change matters, we will tell you in the app or by email, and the “Last updated” date above changes. Using the game after that means you accept the new terms. These terms follow the laws of ${COUNTRY}. Questions: ${GAME_CONTACT_EMAIL}.`,
         ],
       },
     ],
@@ -170,7 +171,7 @@ export const GAME_LEGAL_DOCS = {
           'Run data: for each run the route (a list of GPS points with time, accuracy, altitude and speed), distance, duration, pace, step count and the territory and rewards it earned. This is to record your run, work out territory and scores, and spot cheating.',
           'Motion data: the phone’s step counter and compass, to count steps and show the direction you face. Step counts are saved with your run.',
           'Club and chat: your club membership and the messages you write in your club chat. Everyone in your club can see them.',
-          'Purchases and rewards: your Fahhcoin balance, items, and a record of each purchase (amount and status). Payment itself happens on Khalti; we never receive your card or wallet details.',
+          'Purchases and rewards: your Fahhcoin balance, items, redeem codes you use, and a record of each purchase (amount and status). Payment itself happens on Khalti; we never receive your card or wallet details.',
           'Push notification token: a code from Apple (APNs) or Google (FCM) for your device so we can send the notifications you allow. You can turn categories off in Settings → Notifications.',
           'Technical data: like any online service, our server receives your IP address and technical details such as the app version with each request.',
         ],
@@ -196,7 +197,7 @@ export const GAME_LEGAL_DOCS = {
         list: [
           'Other players: your nickname, profile photo, level, club, territory and leaderboard standing, and your chat messages to your club. Your phone number and date of birth are not shown on your public profile.',
           'Google (Firebase Cloud Messaging) and Apple (APNs) deliver push notifications. Google and Apple also handle sign-in if you choose “Continue with Google / Apple”.',
-          'Khalti processes payments when you buy Fahhcoin on our website.',
+          'Khalti processes payments where a purchase is offered.',
           'Map and route providers: OpenFreeMap / OpenStreetMap supply the map tiles and walking routes, and Open-Meteo supplies the weather shown on the map. They receive the map area, route end points or an approximate location that your phone asks for, along with your IP address.',
           'Our hosting providers, who store and serve the game’s data for us.',
           'Authorities, when the law requires it, or to protect players and the game.',
@@ -242,7 +243,7 @@ export const GAME_LEGAL_DOCS = {
         id: 'changes',
         title: 'Changes and contact',
         paras: [
-          `We may update this policy. If a change matters, we will tell you in the app or by email, and the “Last updated” date above changes. Contact: ${GAME_OPERATOR}, Nepal, ${GAME_CONTACT_EMAIL}.`,
+          `We may update this policy. If a change matters, we will tell you in the app or by email, and the “Last updated” date above changes. Contact: ${GAME_OPERATOR}, ${COUNTRY}, ${GAME_CONTACT_EMAIL}.`,
         ],
       },
     ],

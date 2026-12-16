@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { useEffect, useRef, useState } from 'react'
 import { IconCheck, IconTicket, IconWarning } from './GameIcons'
 import GameButton from './ui/GameButton'
@@ -15,8 +16,8 @@ const FALLBACK_ERROR = "That code didn't work. Check it and try again."
 // Redeem expands it in place (input + Apply); the result shows in a
 // light, dark-text box under the input. Success sets the balance at once
 // (HUD + popup read the same store) and clears the input.
-export default function RedeemFooter() {
-  const [open, setOpen] = useState(false)
+export default function RedeemFooter({ startOpen = false }) {
+  const [open, setOpen] = useState(startOpen)
   const [code, setCode] = useState('')
   const [sending, setSending] = useState(false)
   const [result, setResult] = useState(null) // { ok, text }
@@ -24,6 +25,10 @@ export default function RedeemFooter() {
   const inputRef = useRef(null)
   const alive = useRef(true)
   const hideTimer = useRef(null)
+
+  useEffect(() => {
+    if (startOpen) requestAnimationFrame(() => inputRef.current?.focus())
+  }, [startOpen])
 
   useEffect(() => {
     alive.current = true

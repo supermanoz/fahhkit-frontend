@@ -358,13 +358,11 @@ import { findPlayerByNickname } from '../api/user'
 import { formatCoins, formatNumber } from '../utils/format'
 import CoinAmount from '../components/CoinAmount'
 import RedeemFooter from '../components/RedeemFooter'
+import CantBuyCoinsPopup from '../components/CantBuyCoinsPopup'
+import { canBuyCoins } from '../config/purchases'
 import { formatPrice, getHeroUnlockItem } from '../utils/price'
 import Price from '../components/Price'
-import {
-  getSiteUrl,
-  iosShopRedirectBlocked,
-  openShopPack,
-} from '../utils/siteUrl'
+import { getSiteUrl, openShopPack } from '../utils/siteUrl'
 import { openExternal } from '../utils/externalLink'
 import { App as CapacitorApp } from '@capacitor/app'
 import { isNative } from '../utils/geo'
@@ -3571,9 +3569,13 @@ function GamePageInner() {
     }
   }
 
+  // Every "buy Fahhcoin" entry point (HUD coin +, Get more, "Get Fahhcoin" on
+  // a short purchase, ...) lands here. On the Android / iOS apps it opens the
+  // "Can't buy Fahhcoins" popup (no prices, no bundles, no link out) - the
+  // bundle list is never even requested there.
   function openCoinShop() {
     setCoinShopOpen(true)
-    if (coinBundles.length === 0) loadCoinBundles()
+    if (canBuyCoins() && coinBundles.length === 0) loadCoinBundles()
   }
 
   // A Buy tap no longer starts the purchase itself - it opens a
@@ -3582,6 +3584,7 @@ function GamePageInner() {
   // instead (handleContinueToShop below). Payment itself happens there,
   // never inside the game.
   function openBuyRedirectConfirm(bundle) {
+    if (!canBuyCoins()) return
     setBuyRedirectError(null)
     setBuyRedirectBundle(bundle)
   }
@@ -3599,13 +3602,13 @@ function GamePageInner() {
   // game's own state (map, live GPS watch, an in-progress run) the way
   // window.location.href = paymentUrl used to, and keeping actual payment
   // for a virtual currency out of the native WebView sidesteps Apple's App
-  // Store guideline 3.1.1 risk entirely on iOS (still gated by
-  // iosShopRedirectBlocked, i.e. VITE_IOS_EXTERNAL_SHOP, as a second layer).
+  // Store guideline 3.1.1 risk entirely on iOS (and on native this whole
+  // path is unreachable: see canBuyCoins / openCoinShop).
   // buyRedirecting is the brief's own "double-tap guard" - set synchronously
   // before the (possibly async, on native) Browser.open/window.open call,
   // so a second tap before either resolves can't open a second tab/popup.
   async function handleContinueToShop() {
-    if (!buyRedirectBundle || buyRedirecting) return
+    if (!canBuyCoins() || !buyRedirectBundle || buyRedirecting) return
     if (offline) {
       setBuyRedirectError(
         "You're offline - buying coins needs an internet connection."
@@ -9495,6 +9498,11 @@ function GamePageInner() {
         )}
       </AnimatePresence>
 
+      <CantBuyCoinsPopup
+        open={coinShopOpen && !canBuyCoins()}
+        onClose={() => setCoinShopOpen(false)}
+      />
+
       <AnimatePresence>
         {/* !buyRedirectBundle - while the redirect confirmation is open,
             this list isn't just hidden behind it visually, it's unmounted
@@ -9507,7 +9515,7 @@ function GamePageInner() {
             the JSX. coinShopOpen itself stays true throughout (not reset
             on Continue/Cancel), so dismissing the confirmation returns to
             this exact list, not an empty/reloading one. */}
-        {coinShopOpen && !buyRedirectBundle && (
+        {coinShopOpen && !buyRedirectBundle && canBuyCoins() && (
           <motion.div
             className="game-confirm-overlay game-coin-shop-overlay"
             initial={{ opacity: 0 }}
@@ -9600,12 +9608,6 @@ function GamePageInner() {
                 You&apos;ll be taken to the Fahhcoin shop page to complete your
                 purchase. Your coins appear in your account after payment.
               </p>
-              {iosShopRedirectBlocked && (
-                <p className="game-buy-redirect-ios-note">
-                  Fahhcoin purchases aren&apos;t available in the iOS app yet -
-                  please use the website instead.
-                </p>
-              )}
               {buyRedirectError && (
                 <p className="game-controls-hint game-controls-hint-error">
                   {buyRedirectError}
@@ -9621,7 +9623,7 @@ function GamePageInner() {
                 </GameButton>
                 <GameButton
                   onClick={handleContinueToShop}
-                  disabled={buyRedirecting || iosShopRedirectBlocked}
+                  disabled={buyRedirecting}
                 >
                   {buyRedirecting ? 'Opening…' : 'Continue to Shop'}
                 </GameButton>
