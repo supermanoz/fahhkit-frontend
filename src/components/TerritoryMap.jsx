@@ -118,7 +118,6 @@ import 'leaflet/dist/leaflet.css'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './TerritoryMap.css'
 import { isAppActive, onAppActivityChange } from '../utils/appActivity'
-import { visibleInterval } from '../utils/visibleInterval'
 import {
   buildPickIndex,
   choosePick,
@@ -780,11 +779,11 @@ function FocusHighlight({
 // back to where it was when the focus is cleared. No per-frame React work:
 // the pulse is a CSS animation and the 3 s switch is one timeout.
 // focus: { key, points: [{lat,lng}], color, label|null, ghost }
+const FOCUS_PULSE_MS = 3000
 // Timeline for the territory view (tap -> fly -> paint -> reveal), in the
 // crash log; same clock as GamePage's 'focus tap' line.
 const focusLog = (m) =>
   logEvent('focus', `${Math.round(performance.now())}ms ${m}`)
-const FOCUS_PULSE_MS = 3000
 function TerritoryFocusLayer({ focus, onDismiss }) {
   const map = useMap()
   // A tap anywhere else on the map leaves the territory view.
@@ -796,6 +795,7 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
   const previousViewRef = useRef(null)
   const [pulsing, setPulsing] = useState(false)
   const key = focus?.key ?? null
+  const active = Boolean(focus)
   useEffect(() => {
     if (!active) return undefined
     const on = (n) => () => focusLog(n)
@@ -807,7 +807,6 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
     focusLog('focus layer mounted')
     return () => fns.forEach(([n, f]) => map.off(n, f))
   }, [map, active, key])
-  const active = Boolean(focus)
   const rings = useMemo(() => (focus ? focusRings(focus) : []), [focus])
   const drawRings = useMemo(() => unwrapRings(rings), [rings])
   const holeRings = useMemo(() => dedupeRings(focus?.holes || []), [focus])
@@ -1001,7 +1000,9 @@ const TERRITORY_BORDER_NIGHT = '#000000'
 // and re-styles a path whenever either prop is a new object, and the run's 1 s
 // timers re-render the whole page - that used to redraw every territory every
 // second, right through a zoom. `lite` (a run is active) drops the dashed
-// shield hatch and the CSS glow class.
+// shield hatch and the CSS glow class and moves the path to the canvas
+// renderer; a run starting/ending does that IN PLACE (see the effect below)
+// instead of remounting every polygon.
 const TerritoryPolygon = memo(function TerritoryPolygon({
   t,
   isMine,
@@ -1033,6 +1034,10 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
     [outlinePositions, pieces, nested]
   )
   const hasHoles = fillPositions.length > outlinePositions.length
+  // The Leaflet paths this parcel draws (one, or fill + outline).
+  const fillRef = useRef(null)
+  const outlineRef = useRef(null)
+  const prevLiteRef = useRef(lite)
   const pathOptions = useMemo(
     () => ({
       color: isHighlighted
@@ -1069,15 +1074,34 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
     () => ({ ...pathOptions, fill: false }),
     [pathOptions]
   )
+  // A run starting or ending flips `lite`. react-leaflet's setStyle (run by the
+  // Polygon's own effect, just before this one) already merged the new options,
+  // but Leaflet picks a path's renderer and CSS class only when the path is
+  // added to the map - so re-add the SAME path objects (no React remount, no
+  // geometry or hole recomputation) and they pick up the canvas / SVG renderer
+  // and class for the new mode.
+  useEffect(() => {
+    if (prevLiteRef.current === lite) return
+    prevLiteRef.current = lite
+    for (const ref of [fillRef, outlineRef]) {
+      const layer = ref.current
+      const map = layer?._map
+      if (!map) continue
+      layer.remove()
+      layer.addTo(map)
+    }
+  }, [lite])
   if (isHighlighted && hasHoles) {
     return (
       <>
         <Polygon
+          ref={fillRef}
           positions={fillPositions}
           interactive={false}
           pathOptions={fillOnlyOptions}
         />
         <Polygon
+          ref={outlineRef}
           positions={outlinePositions}
           interactive={false}
           pathOptions={outlineOnlyOptions}
@@ -1087,6 +1111,7 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
   }
   return (
     <Polygon
+      ref={fillRef}
       positions={fillPositions}
       // Purely visual (a direct prop: react-leaflet applies pathOptions via
       // setStyle, which ignores `interactive`). Taps are resolved once, by
@@ -2262,8 +2287,26 @@ function assetKey(asset) {
   if (!assetKeys.has(asset)) assetKeys.set(asset, nextAssetKey++)
   return assetKeys.get(asset)
 }
+// How long a menu/modal has to keep the map covered before the HUD emote's
+// decoded sheets (~87 MB) are released. Short covers (a quick look at the
+// menu) never free anything; the canvas keeps its last frame either way.
+const HUD_EMOTE_SLEEP_MS = 5000
+
 function HudEmoteLayer({ slot, heroKey, asset, paused }) {
   const [shown, setShown] = useState(null)
+  // `paused` for a full HUD_EMOTE_SLEEP_MS -> dormant (sheets released, last
+  // frame stays on the canvas, so there is never a missing/idle flash).
+  // Un-pausing clears it in the same render, so decoding starts the moment
+  // the menu begins closing, while the sheet is still sliding away.
+  const [dormant, setDormant] = useState(false)
+  useEffect(() => {
+    if (!paused) {
+      setDormant(false)
+      return undefined
+    }
+    const t = setTimeout(() => setDormant(true), HUD_EMOTE_SLEEP_MS)
+    return () => clearTimeout(t)
+  }, [paused])
   const [failed, setFailed] = useState(null)
   const idle = getHero(heroKey).poses?.idle
   // The hero (or emote) changed out from under a shown/failed one.
@@ -2304,6 +2347,7 @@ function HudEmoteLayer({ slot, heroKey, asset, paused }) {
           active
           showStatic={false}
           paused={paused}
+          dormant={dormant}
           onReady={(ready) => {
             if (ready) setShown({ heroKey, asset: a })
             // The sheet stopped drawing (failed draw / teardown): drop back
@@ -2325,13 +2369,13 @@ function HudEmoteLayer({ slot, heroKey, asset, paused }) {
 // is missing/hidden for several checks in a row, or the idle sheet failed to
 // load, put the hero back on the next check and warn (throttled) so it is
 // visible in the console if it ever still happens. Cheap: a few property
-// reads five times a second, none while the app is hidden.
+// reads, run on change events plus a 2 s heartbeat (not a fixed 200 ms poll).
 function useHeroPaintGuard(markerRef) {
   const map = useMap()
   useEffect(() => {
-    let frame = 0
     let lastWarn = -Infinity
     let badStreak = 0
+    let lastProbeAt = 0
     const probes = new Map() // sheet url -> Image
     const warn = (what) => {
       const now = performance.now()
@@ -2339,12 +2383,8 @@ function useHeroPaintGuard(markerRef) {
       lastWarn = now
       console.warn(`[TerritoryMap] hero not painted (${what}) - restoring it`)
     }
-    // One check per tick (200 ms); `frame` counts ticks. This used to be a
-    // requestAnimationFrame loop waking the main thread 60x a second to do
-    // its work on every 6th frame - same checks, a fraction of the wake-ups,
-    // and none at all while the app is hidden.
+    // One check per call (see the scheduling below the function).
     const check = () => {
-      frame += 1
       if (!isAppActive()) return
       const marker = markerRef.current
       if (!marker) return
@@ -2385,7 +2425,8 @@ function useHeroPaintGuard(markerRef) {
         return
       }
       // Every ~2s: did the idle/run sheet itself load?
-      if (frame % 10 === 0) {
+      if (performance.now() - lastProbeAt >= 2000) {
+        lastProbeAt = performance.now()
         const url = cs.backgroundImage.match(/url\("?(.*?)"?\)/)?.[1]
         if (url) {
           let probe = probes.get(url)
@@ -2405,8 +2446,72 @@ function useHeroPaintGuard(markerRef) {
         }
       }
     }
-    const stop = visibleInterval(check, 200, 'hero-paint-guard')
-    return stop
+    // Event-driven instead of a fixed 200 ms poll: a MutationObserver on the
+    // marker (class / style changes inside it - an emote starting or ending,
+    // the sprite being hidden) asks for a check right away, a Leaflet
+    // layerremove does the same, and otherwise a slow heartbeat (every 2 s,
+    // which is also what the sheet-load probe used to run at) catches
+    // anything that never fires an event. While a bad streak is building the
+    // checks run at the old 200 ms so the "3 in a row" rule is unchanged.
+    const FAST_MS = 200
+    const HEARTBEAT_MS = 2000
+    const MIN_EVENT_GAP_MS = 250
+    let timer = null
+    let lastCheckAt = 0
+    let observed = null
+    const observer =
+      typeof MutationObserver === 'function'
+        ? new MutationObserver((records) => {
+            const root = observed
+            // The marker's own transform/position moves with the runner every
+            // frame: that is not a paint problem, only changes inside it are.
+            if (records.every((r) => r.target === root)) return
+            request(0)
+          })
+        : null
+    const watchMarker = () => {
+      const el = markerRef.current?.getElement?.()
+      if (!observer || !el || el === observed) return
+      observer.disconnect()
+      observed = el
+      observer.observe(el, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['class', 'style'],
+      })
+    }
+    const run = () => {
+      timer = null
+      lastCheckAt = performance.now()
+      watchMarker()
+      check()
+      schedule(badStreak > 0 ? FAST_MS : HEARTBEAT_MS)
+    }
+    function schedule(delay) {
+      clearTimeout(timer)
+      timer = setTimeout(run, delay)
+    }
+    function request(delay) {
+      // Coalesce a burst of events into one check, at most 4 a second.
+      const wait = Math.max(
+        delay,
+        MIN_EVENT_GAP_MS - (performance.now() - lastCheckAt)
+      )
+      schedule(Math.max(0, wait))
+    }
+    const onLayerRemove = () => request(0)
+    map.on('layerremove', onLayerRemove)
+    const offActivity = onAppActivityChange((active) => {
+      if (active) request(0)
+    })
+    schedule(HEARTBEAT_MS)
+    return () => {
+      clearTimeout(timer)
+      observer?.disconnect()
+      map.off('layerremove', onLayerRemove)
+      offActivity()
+    }
   }, [map, markerRef])
 }
 
@@ -3367,12 +3472,16 @@ export default function TerritoryMap({
       ),
     [territories]
   )
+  const focusKey = focusTerritory?.key ?? null
   const shownTerritories = useMemo(() => {
     try {
       return selectTerritories(mergedTerritories, {
         view,
         runActive,
         currentUserId,
+        keep: focusKey
+          ? (t) => t.sourceIds?.includes(focusKey) || t.id === focusKey
+          : null,
         onSkip: (n) => {
           if (n !== skippedLoggedRef.current) {
             skippedLoggedRef.current = n
@@ -3385,7 +3494,7 @@ export default function TerritoryMap({
       logEvent('territory', `selection failed: ${e?.name}: ${e?.message}`)
       return []
     }
-  }, [mergedTerritories, view, runActive, currentUserId])
+  }, [mergedTerritories, view, runActive, currentUserId, focusKey])
   statsRef.current = {
     parcels: territories.length,
     merged: mergedTerritories.length,
@@ -3446,7 +3555,6 @@ export default function TerritoryMap({
             resetKey={shownTerritories}
           >
             <TerritoryLayers
-              key={runHeavy ? 'run' : 'idle'}
               territories={shownTerritories}
               shieldedIds={shieldedIds}
               currentUserId={currentUserId}

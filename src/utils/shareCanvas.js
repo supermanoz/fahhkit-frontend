@@ -1,6 +1,6 @@
 import { formatDistance, formatDurationLabel, formatPace } from './run'
 import { formatArea } from './formatArea'
-import brandLogoSrc from '../assets/ui/brand/run_conquest_logo-1200.png'
+import brandLogoSrc from '../assets/ui/brand/run_conquest_logo-1200.webp'
 import { mapConfig } from '../config/mapProvider'
 import { acquirePoster, posterConfig } from './heroPoster'
 import {

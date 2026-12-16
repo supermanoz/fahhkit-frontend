@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import {
+  PERMANENT_UPLOAD_CODES,
   RUN_ACTION,
   describeBatchItem,
   describeFailed,
@@ -248,5 +249,25 @@ describe('describeBatchItem (OK / FAILED / RETRY)', () => {
   })
   it('unknown status falls back', () => {
     expectFriendly(describeBatchItem({ status: 'WAT' }))
+  })
+})
+
+describe('raid upload codes', () => {
+  it.each([
+    'EVENT_TYPE_NOT_RUN_LOGGABLE',
+    'PAID_REGISTRATION_REQUIRED',
+    'EVENT_NON_EXISTENT',
+  ])('%s has plain wording, never offers Discard, is permanent', (code) => {
+    const m = describeUploadError({ errorCode: code })
+    expect(m.title).toBeTruthy()
+    expect(m.actions).not.toContain(RUN_ACTION.DISCARD)
+    expect(m.actions).not.toContain(RUN_ACTION.RETRY)
+    expect(PERMANENT_UPLOAD_CODES.has(code)).toBe(true)
+    expect(`${m.title} ${m.why} ${m.todo}`).not.toContain(code)
+  })
+  it('RUN_ALREADY_EXISTS reads as already saved', () => {
+    expect(describeUploadError({ errorCode: 'RUN_ALREADY_EXISTS' }).title).toBe(
+      'Already logged'
+    )
   })
 })

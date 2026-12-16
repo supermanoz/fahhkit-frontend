@@ -257,3 +257,45 @@
     padding-right: 10px;
   }
 }
+
+/* ---- Boss raid: the main-screen chip and the raid screen. Static (no
+   motion): candy-cane frame on the chip card, a frosty night sky behind the
+   boss, the snow drift (drawn by the screen itself) on the panel's edge. ---- */
+.season-winter .raid-chip-body {
+  border: 5px solid transparent;
+  background:
+    linear-gradient(#f8f6f2, #f8f6f2) padding-box,
+    var(--candy-6) border-box;
+  box-shadow: inset 0 0 0 1px #2a2438;
+}
+.season-winter .raid-chip.is-defeated .raid-chip-body {
+  background:
+    linear-gradient(#fff6d6, #fff6d6) padding-box,
+    var(--candy-6) border-box;
+}
+.season-winter .raid-screen {
+  --raid-night-a: #3d5fa8;
+  --raid-night-b: #1a2450;
+}
+.season-winter .raid-body {
+  background: #f8f6f2;
+}
+
+/* ---- Boss raid: the in-run boss view. Static: a frosted stats card with the
+   candy frame, an icy HP track. No motion added. ---- */
+.season-winter .raid-fight {
+  --raid-hp-track: #27406e;
+}
+.season-winter .rf-card {
+  border: 5px solid transparent;
+  background:
+    linear-gradient(#f8f6f2, #f8f6f2) padding-box,
+    var(--candy-6) border-box;
+  box-shadow: inset 0 0 0 1px #2a2438;
+}
+.season-winter .rf-hp-bar {
+  border-color: #1a2450;
+}
+.season-winter .rf-dmg[data-kind='km'] {
+  color: #e8f4ff;
+}

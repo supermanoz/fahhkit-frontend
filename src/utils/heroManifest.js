@@ -17,7 +17,7 @@
 // scripts/build_emote_sheets.py from the raw source PNGs - see that
 // script's own header for why: every source frame plays, at native
 // resolution, with no per-emote fps or frame-count hand-typed anywhere).
-// map/ (the on-map walking marker) is untouched, still a single-row strip
+// map/ (the on-map walking marker) is untouched, still a single-row strip (now lossless WebP; the glob below still accepts png too)
 // built the old way (scripts/build_<hero>_stretch_strips.py) - a
 // continuously-moving overlay on the live map is a different rendering
 // problem than a framed emote/idle display, and was never the thing

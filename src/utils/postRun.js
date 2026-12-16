@@ -21,13 +21,16 @@ export const POST_RUN_MODE = Object.freeze({
   TRAINING: 'training',
   PVP: 'pvp',
   CLUB_WAR: 'club_war',
+  RAID: 'raid',
 })
 
-// completedRun / pendingRun -> mode. War wins over race wins over training,
-// same order the server uses for its own routing (club war, then challenge).
+// completedRun / pendingRun -> mode. War wins over race wins over raid wins
+// over training, same order the server uses for its own routing (club war,
+// then challenge, then the event the run was logged against).
 export function postRunModeOf(run) {
   if (run?.isWar || run?.clubWarId) return POST_RUN_MODE.CLUB_WAR
   if (run?.isRace || run?.challengeId) return POST_RUN_MODE.PVP
+  if (run?.isRaid) return POST_RUN_MODE.RAID
   if (run?.isTraining) return POST_RUN_MODE.TRAINING
   return POST_RUN_MODE.CONQUER
 }
@@ -36,7 +39,8 @@ export function postRunModeOf(run) {
 // detection, loop HUD / preview, "Checking your territory...", the territory
 // result, territory wording)? Only a plain Conquer run does. Accepts the
 // app's mode strings ('conquer' / 'territory') and the server's
-// 'TERRITORY_CAPTURE'. Training / PvP / Club War / Boss / unknown -> false.
+// 'TERRITORY_CAPTURE'. Training / PvP / Club War / Raid / Boss / unknown ->
+// false.
 export function isTerritoryMode(mode) {
   return (
     mode === POST_RUN_MODE.CONQUER ||
@@ -67,6 +71,11 @@ export function submittedCopy(mode, { warPoints = null } = {}) {
           warPoints != null
             ? `⚔️ ${new Intl.NumberFormat('en-US').format(Math.round(warPoints))} war points added.`
             : '⚔️ War run logged. Counting your points…',
+      }
+    case POST_RUN_MODE.RAID:
+      return {
+        title: 'Run submitted!',
+        note: '🐉 Your hit on the boss is being counted. This was your one run.',
       }
     default:
       return { title: 'Run submitted!', note: null }

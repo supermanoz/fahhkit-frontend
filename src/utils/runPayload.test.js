@@ -212,3 +212,27 @@ describe('20000-point cap', () => {
     expect(pointsWithinRun(p, 9e12, 9e12 + 1)).toBe(p)
   })
 })
+
+describe('buildRunPayload raid run', () => {
+  const raidRun = { ...base, isRaid: true, eventId: 'evt-1' }
+  it('is logged against the raid event and never sends a mode', () => {
+    const body = buildRunPayload(raidRun)
+    expect(body.eventId).toBe('evt-1')
+    expect(body.mode).toBeUndefined()
+    expect(JSON.parse(JSON.stringify(body))).not.toHaveProperty('mode')
+  })
+  it('an offline-queued raid run still carries the event', () => {
+    expect(buildRunPayload(raidRun, { offline: true }).eventId).toBe('evt-1')
+  })
+  it('a raid flag without an event, or an event without the flag, sends none', () => {
+    expect(buildRunPayload({ ...base, isRaid: true }).eventId).toBeNull()
+    expect(buildRunPayload({ ...base, eventId: 'evt-1' }).eventId).toBeNull()
+  })
+  it('the queue summary names the raid event and its mode', async () => {
+    const { buildRunSummary } = await import('./runPayload')
+    const s = buildRunSummary(raidRun)
+    expect(s.eventId).toBe('evt-1')
+    expect(s.mode).toBe('raid')
+    expect(buildRunSummary(base).eventId).toBeNull()
+  })
+})

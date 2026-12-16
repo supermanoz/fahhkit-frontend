@@ -30,3 +30,11 @@ export const SHOW_PVP_IN_DROPDOWN = import.meta.env?.VITE_SHOW_PVP_IN_DROPDOWN
 export const MAP_ROTATION_ENABLED = import.meta.env?.VITE_MAP_ROTATION
   ? import.meta.env.VITE_MAP_ROTATION === 'true'
   : true
+
+// Boss raid (co-op boss fight): the main-screen chip, the raid screen, the
+// one-run fight and its rewards. OFF by default: nothing of it is mounted, no
+// request is made and no socket topic is opened. All the code stays in the
+// app. Turn on: `true` here, or build with VITE_RAID=true.
+export const RAID_ENABLED = import.meta.env?.VITE_RAID
+  ? import.meta.env.VITE_RAID === 'true'
+  : false

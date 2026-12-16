@@ -184,18 +184,21 @@ export function acquireSheet(url, graceMs = RELEASE_GRACE_MS) {
   }
   const held = entry
   let released = false
-  const release = () => {
+  // `graceOverrideMs` (optional) replaces the acquire-time grace for THIS
+  // release only - AnimatedSprite's dormant mode frees at once (0).
+  const release = (graceOverrideMs) => {
     if (released) return
     released = true
     held.refCount -= 1
     if (held.refCount > 0) return
     held.refCount = 0
     held.releasedAt = Date.now()
-    if (graceMs <= 0) {
+    const grace = graceOverrideMs ?? graceMs
+    if (grace <= 0) {
       closeEntry(url, held)
       return
     }
-    held.closeTimer = setTimeout(() => closeEntry(url, held), graceMs)
+    held.closeTimer = setTimeout(() => closeEntry(url, held), grace)
   }
   return { ready: held.promise, release }
 }

@@ -1,5 +1,5 @@
 import { getJson, postJson } from './client'
-import { cached, invalidate } from '../utils/requestCache'
+import { cached, forgetMatching } from '../utils/requestCache'
 import { fetchWithCache } from '../utils/offlineCache'
 import { rememberCatalogItems } from '../avatarBorders/borderStore'
 
@@ -8,6 +8,10 @@ import { rememberCatalogItems } from '../avatarBorders/borderStore'
 // TERRITORY_EMOJI, PHRASE — HERO is the real, server-synced avatar
 // character (an assetUrl image); the rest layer onto the athlete's real
 // profile picture instead of standing in for one.
+
+// How long a just-answered owned-items / heroes response is shared with the
+// next caller (startup fires the same read from a few places back to back).
+const STARTUP_SHARE_MS = 1500
 
 export function getStoreCatalog(pageNumber = 1, noOfRecords = 200) {
   // Short TTL cache: the catalog barely changes, every mutation below drops it.
@@ -26,28 +30,41 @@ export function getStoreCatalog(pageNumber = 1, noOfRecords = 200) {
 }
 
 export function purchaseStoreItem(storeItemId) {
-  invalidate('store:')
+  forgetMatching('store:')
   return postJson('/v1/store/purchase', { storeItemId }).finally(() =>
-    invalidate('store:')
+    forgetMatching('store:')
   )
 }
 
 export function equipStoreItem(id) {
-  return postJson(`/v1/store/${id}/equip`).finally(() => invalidate('store:'))
+  return postJson(`/v1/store/${id}/equip`).finally(() =>
+    forgetMatching('store:')
+  )
 }
 
 export function unequipStoreItem(id) {
-  return postJson(`/v1/store/${id}/unequip`).finally(() => invalidate('store:'))
+  return postJson(`/v1/store/${id}/unequip`).finally(() =>
+    forgetMatching('store:')
+  )
 }
 
 // Offline: the last answer (what the player owns / wears) is used instead.
 export function getOwnedStoreItems() {
-  return fetchWithCache('owned_items', () => getJson('/v1/store/owned')).then(
-    (owned) => {
-      if (Array.isArray(owned))
-        rememberCatalogItems(owned.map((o) => o?.storeItem))
-      return owned
-    }
+  // Startup asks from several places (the map's own refresh, the shop loader,
+  // the medal store). `cached` shares an in-flight request AND a just-answered
+  // one for 1.5 s, so they all get the same response. A purchase / equip /
+  // mail claim drops it (forgetMatching).
+  return cached(
+    'store:owned',
+    () =>
+      fetchWithCache('owned_items', () => getJson('/v1/store/owned')).then(
+        (owned) => {
+          if (Array.isArray(owned))
+            rememberCatalogItems(owned.map((o) => o?.storeItem))
+          return owned
+        }
+      ),
+    { ttlMs: STARTUP_SHARE_MS }
   )
 }
 
@@ -59,11 +76,16 @@ export function getEquippedStoreItems() {
 // up to two small score abilities, and HERO-category store items point back
 // at their hero through heroId.
 export function findHeroes(pageNumber = 1, noOfRecords = 50, searchText = '') {
-  return postJson('/v1/store/heroes/find', {
-    pageNumber,
-    noOfRecords,
-    search: searchText ? [{ field: 'name', value: searchText }] : undefined,
-  })
+  return cached(
+    `store:heroes:${pageNumber}:${noOfRecords}:${searchText}`,
+    () =>
+      postJson('/v1/store/heroes/find', {
+        pageNumber,
+        noOfRecords,
+        search: searchText ? [{ field: 'name', value: searchText }] : undefined,
+      }),
+    { ttlMs: STARTUP_SHARE_MS }
+  )
 }
 
 export function getHero(id) {

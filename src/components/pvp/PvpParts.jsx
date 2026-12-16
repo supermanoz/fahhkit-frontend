@@ -9,7 +9,7 @@ import { resolveFileUrl } from '../../api/client'
 import { getAvatarByName } from '../../constants/avatars'
 import { hasHero } from '../../utils/heroManifest'
 import { STEPS } from '../../utils/pvpCopy'
-import arenaArt from '../../assets/images/pvp-vs-arena.png'
+import arenaArt from '../../assets/images/pvp-vs-arena.webp'
 
 // Small presentational pieces of the PvP arena (PvpPanel.jsx). No logic here.
 

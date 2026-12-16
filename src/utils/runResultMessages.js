@@ -410,6 +410,24 @@ const UPLOAD_ERRORS = {
     'Join it, then run again.',
     { discard: true },
   ],
+  EVENT_TYPE_NOT_RUN_LOGGABLE: [
+    "This event doesn't take runs",
+    "Runs can't be logged for this event.",
+    'Nothing more to do.',
+    {},
+  ],
+  PAID_REGISTRATION_REQUIRED: [
+    'Payment needed',
+    'Your entry for this event is not paid yet.',
+    'Finish paying, then try again.',
+    {},
+  ],
+  EVENT_NON_EXISTENT: [
+    'Event not found',
+    "This event doesn't exist any more.",
+    'Nothing more to do.',
+    {},
+  ],
   TEMPORARILY_BUSY: [
     'Server is busy',
     "Couldn't send your run just now.",

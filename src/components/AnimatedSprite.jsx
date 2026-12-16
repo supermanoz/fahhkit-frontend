@@ -40,6 +40,13 @@ import './AnimatedSprite.css'
 // every other motion-respecting surface in this app.
 // A tick later than this after the previous one means the WebView was frozen.
 const MAX_FRAME_GAP_MS = 250
+// The timer between frames fires TIMER_SLACK_MS after the next frame comes
+// due, so the rAF it arms lands on the first vsync at or after that moment -
+// the vsync the old every-vsync loop drew it on - instead of sometimes joining
+// a frame that began just before it was due (and so finding nothing to draw).
+// Under MIN_TIMER_WAIT_MS away, just use the next vsync.
+const TIMER_SLACK_MS = 2
+const MIN_TIMER_WAIT_MS = 2
 
 export default function AnimatedSprite({
   frameCount,
@@ -67,6 +74,12 @@ export default function AnimatedSprite({
   // releasing the decoded sheets (the clock is shifted on resume, so the
   // gap isn't skipped over). Defaults leave every other call site as is.
   paused = false,
+  // Only with `paused`: release the decoded sheets (the big memory cost) but
+  // KEEP the canvas with its last drawn frame, so the sprite stays visible
+  // (frozen) the whole time. When `dormant` or `paused` goes false the sheets
+  // are fetched/decoded again and the loop resumes from that frame - the
+  // caller never sees a missing or fallback sprite. See HudEmoteLayer.
+  dormant = false,
   // Passed to acquireSheet: 0 = free the decoded sheet the moment this
   // sprite unmounts (undefined keeps the short default grace).
   releaseGraceMs,
@@ -98,6 +111,8 @@ export default function AnimatedSprite({
   const reloadsRef = useRef(0)
   const pausedRef = useRef(paused)
   pausedRef.current = paused
+  const dormantRef = useRef(dormant)
+  dormantRef.current = dormant
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
   const onErrorRef = useRef(onError)
@@ -141,6 +156,11 @@ export default function AnimatedSprite({
 
     let cancelled = false
     let rafId = null
+    // Between two frames of the shared 24 fps loop nothing needs to run, so the
+    // next rAF is armed by a timer that fires just before the frame is due
+    // (instead of waking the main thread on every 60 Hz vsync to find out
+    // nothing changed). Same frame index at the same time as before.
+    let timerId = null
     let startTime = null
     let hiddenSince = null
     let pausedAt = null
@@ -155,7 +175,11 @@ export default function AnimatedSprite({
     // and the early-exit paths can never double-release (which used to close
     // a bitmap another sprite was still drawing from).
     const handles = []
-    const releaseAll = () => handles.splice(0).forEach((h) => h.release())
+    const releaseAll = (graceMs) =>
+      handles.splice(0).forEach((h) => h.release(graceMs))
+    // Dormant: sheets released, canvas left showing its last frame.
+    let sleeping = false
+    let waking = false
     const canvasEl = canvasRef.current
 
     // Fed by utils/appActivity.js, which merges visibilitychange AND the
@@ -167,8 +191,7 @@ export default function AnimatedSprite({
       if (cancelled) return
       if (!active) {
         if (hiddenSince == null) hiddenSince = performance.now()
-        if (rafId) cancelAnimationFrame(rafId)
-        rafId = null
+        cancelPending()
         return
       }
       // Restart from frame 0: the next tick re-anchors the clock, so no
@@ -197,11 +220,16 @@ export default function AnimatedSprite({
     const offActivity = onAppActivityChange(onActivity)
     canvasEl?.addEventListener('contextrestored', onContextRestored)
 
+    function cancelPending() {
+      if (rafId) cancelAnimationFrame(rafId)
+      rafId = null
+      if (timerId != null) clearTimeout(timerId)
+      timerId = null
+    }
     function fail(err) {
       console.warn('[AnimatedSprite] draw failed, reloading sheets', err)
       cancelled = true
-      if (rafId) cancelAnimationFrame(rafId)
-      rafId = null
+      cancelPending()
       releaseAll()
       setReady(false)
       onReadyRef.current?.(false)
@@ -268,9 +296,36 @@ export default function AnimatedSprite({
         )
       }
 
+      // Arms the next tick: straight away on the next vsync for a custom
+      // timeline (frameAt, e.g. the HUD emote), otherwise after a timer that
+      // lands about one vsync before the next 24 fps frame is due.
+      function armNext(now) {
+        if (frameAtRef.current || startTime == null) {
+          rafId = requestAnimationFrame(tick)
+          return
+        }
+        const elapsed = Math.max(0, now - startTime)
+        const nextDue =
+          startTime +
+          (Math.floor(elapsed / SPRITE_FRAME_MS) + 1) * SPRITE_FRAME_MS
+        const wait = nextDue - performance.now() + TIMER_SLACK_MS
+        if (wait <= MIN_TIMER_WAIT_MS) {
+          rafId = requestAnimationFrame(tick)
+          return
+        }
+        timerId = setTimeout(() => {
+          timerId = null
+          if (!cancelled) rafId = requestAnimationFrame(tick)
+        }, wait)
+      }
+
       const readyAt = performance.now()
       function tick(now) {
         if (cancelled) return
+        if (sleeping) {
+          rafId = null
+          return
+        }
         if (document.hidden || !isAppActive()) {
           // Hidden: no loop at all. onActivity(true) starts a fresh one.
           if (hiddenSince == null) hiddenSince = performance.now()
@@ -308,24 +363,65 @@ export default function AnimatedSprite({
             return
           }
         }
-        rafId = requestAnimationFrame(tick)
+        rafId = null
+        armNext(now)
       }
 
       startLoop = () => {
-        if (cancelled) return
+        if (cancelled || sleeping) return
         // Always cancel first: repeated background/resume must never leave
         // two loops drawing.
-        if (rafId) cancelAnimationFrame(rafId)
+        cancelPending()
         rafId = requestAnimationFrame(tick)
       }
       controlRef.current = {
         pause() {
-          if (rafId) cancelAnimationFrame(rafId)
-          rafId = null
+          cancelPending()
           if (pausedAt == null) pausedAt = performance.now()
         },
+        sleep() {
+          if (cancelled || sleeping) return
+          sleeping = true
+          cancelPending()
+          if (pausedAt == null) pausedAt = performance.now()
+          // Drop every reference to the bitmaps and let the cache close them
+          // now (0 grace); the canvas keeps the pixels it already drew.
+          loadedBitmaps = null
+          bitmaps = null
+          releaseAll(0)
+        },
+        async wake() {
+          if (cancelled || !sleeping || waking) return
+          waking = true
+          try {
+            const urlList = await Promise.all(sheets.map((s) => s.loadUrl()))
+            if (cancelled) return
+            for (const u of urlList) {
+              handles.push(acquireSheet(u, releaseGraceMs))
+            }
+            const fresh = await Promise.all(handles.map((h) => h.ready))
+            if (cancelled) return
+            bitmaps = fresh
+            loadedBitmaps = fresh
+            sleeping = false
+            // The frame on screen is already the right one; a changed index
+            // repaints from the new bitmaps on the next tick.
+            lastDrawnIndex = -1
+          } catch (err) {
+            releaseAll()
+            if (!cancelled) fail(err)
+            return
+          } finally {
+            waking = false
+          }
+          if (dormantRef.current && pausedRef.current) {
+            this.sleep()
+          } else if (!pausedRef.current) {
+            this.resume()
+          }
+        },
         resume() {
-          if (cancelled || rafId) return
+          if (cancelled || sleeping || rafId || timerId != null) return
           if (pausedAt != null && startTime != null) {
             startTime += performance.now() - pausedAt
           }
@@ -346,6 +442,7 @@ export default function AnimatedSprite({
       onReadyRef.current?.(true)
       if (pausedRef.current) {
         pausedAt = performance.now()
+        if (dormantRef.current) controlRef.current.sleep()
       } else if (document.hidden || !isAppActive()) {
         hiddenSince = performance.now() // resumes via onActivity(true)
       } else {
@@ -357,25 +454,22 @@ export default function AnimatedSprite({
       cancelled = true
       controlRef.current = null
       onReadyRef.current?.(false)
-      if (rafId) cancelAnimationFrame(rafId)
+      cancelPending()
       offActivity()
       canvasEl?.removeEventListener('contextrestored', onContextRestored)
       releaseAll()
     }
-  }, [
-    active,
-    sheets,
-    frameCount,
-    cellW,
-    cellH,
-    reloadKey,
-    releaseGraceMs,
-  ])
+  }, [active, sheets, frameCount, cellW, cellH, reloadKey, releaseGraceMs])
 
   useEffect(() => {
-    if (paused) controlRef.current?.pause()
-    else controlRef.current?.resume()
-  }, [paused])
+    const control = controlRef.current
+    if (!control) return
+    if (paused) control.pause()
+    // Not paused: wake() (a no-op unless dormant) resumes once decoded.
+    if (paused && dormant) control.sleep()
+    else control.wake()
+    if (!paused) control.resume()
+  }, [paused, dormant])
 
   return (
     <span

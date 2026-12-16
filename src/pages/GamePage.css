@@ -191,7 +191,11 @@
     var(--game-gold-dark)
   );
   box-shadow: 0 0 8px rgba(255, 122, 41, 0.6);
-  transition: width 0.15s linear;
+  width: 100%;
+  /* Fills over LOADING_MIN_MS (GameLoadingBar sets the duration/delay); the
+     real load steps hold it back through max-width. */
+  animation: game-loading-fill linear both;
+  transition: max-width 0.15s linear;
   overflow: hidden;
 }
 
@@ -209,6 +213,15 @@
     transparent
   );
   animation: game-loading-sheen 1.4s linear infinite;
+}
+
+@keyframes game-loading-fill {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
 }
 
 @keyframes game-loading-sheen {

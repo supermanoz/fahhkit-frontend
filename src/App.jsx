@@ -1,6 +1,5 @@
-import { Suspense, lazy, useEffect } from 'react'
+import { Suspense, lazy } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
-import AOS from 'aos'
 import GamePage from './pages/GamePage'
 import GameLegalPage from './pages/GameLegalPage'
 
@@ -18,9 +17,6 @@ const DevButtonsPage = import.meta.env.DEV
 
 export default function App() {
   const { pathname } = useLocation()
-  useEffect(() => {
-    AOS.init({ duration: 700, once: true, offset: 40 })
-  }, [])
 
   if (DevButtonsPage && pathname === '/dev/buttons') {
     return (

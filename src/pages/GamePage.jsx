@@ -77,6 +77,10 @@ import { useCurrentUser } from '../hooks/useCurrentUser'
 import { useRunTracker } from '../hooks/useRunTracker'
 import { useAuthFlow } from '../hooks/useAuthFlow'
 import { useDailyNudge } from '../hooks/useDailyNudge'
+import {
+  readCachedActiveHero,
+  writeCachedActiveHero,
+} from '../utils/activeHeroCache'
 import { scheduleDailyNudge } from '../utils/dailyNudge'
 import { usePushNotifications } from '../hooks/usePushNotifications'
 import { useAndroidBackButton } from '../hooks/useAndroidBackButton'
@@ -313,6 +317,7 @@ import {
 } from '../utils/popupQueue'
 import {
   MAP_ROTATION_ENABLED,
+  RAID_ENABLED,
   SHOW_PVP_ENTRY,
   SHOW_PVP_IN_DROPDOWN,
 } from '../config/features'
@@ -376,6 +381,7 @@ import HeroDetailModal from '../components/HeroDetailModal'
 import IdleNudge from '../components/IdleNudge'
 import GameIntroGlobe from '../components/GameIntroGlobe'
 import GameLoadingBackdrop from '../components/GameLoadingBackdrop'
+import GameLoadingBar from '../components/GameLoadingBar'
 import MailBadgeIcon from '../components/MailBadgeIcon'
 import LeaderboardPodium, {
   LeaderboardSkeleton,
@@ -415,6 +421,25 @@ import ConnectionBanner from '../components/ConnectionBanner'
 import { useIsOnline } from '../utils/connectivity'
 import { useOldestStaleAt } from '../utils/offlineCache'
 import { useRunSync } from '../hooks/useRunSync'
+import { useRaid, useRaidClock, useRaidLiveEventId } from '../hooks/useRaid'
+import { applyLiveRaid } from '../state/raidStore'
+import { isChipVisible } from '../utils/raidState'
+import {
+  PREFLIGHT_COPY,
+  alreadyUploaded,
+  canDiscardRaidRun,
+  fightBlockReason,
+  isRaidRecord,
+  isRaidRun,
+  isRejectedRaidRecord,
+  preflightFight,
+  readFightBlock,
+} from '../utils/raidFight'
+import RaidFightConfirm from '../components/raid/RaidFightConfirm'
+import RaidFightView from '../components/raid/RaidFightView'
+import RaidRejectedDiscardConfirm from '../components/raid/RaidRejectedDiscardConfirm'
+import RaidChip from '../components/raid/RaidChip'
+import RaidScreen from '../components/raid/RaidScreen'
 import {
   useOnServerRecovered,
   useReportRunActive,
@@ -624,7 +649,7 @@ const MILESTONE_METERS = 1000
 const ROUTES_PAGE_SIZE = 5
 const MY_RUNS_PAGE_SIZE = 5
 // Minimum time the loading screen stays up, even on a fast load.
-const LOADING_MIN_MS = 4500
+const LOADING_MIN_MS = 1500
 
 const EVENT_TYPE_TITLES = {
   CLAIMED: 'Territory claimed!',
@@ -1153,6 +1178,8 @@ function GamePageInner() {
   const focusBackRef = useRef({ open: false, close: () => {} })
   // Territory popup: Android Back closes it, same as its X.
   const territoryPopupBackRef = useRef({ open: false, close: () => {} })
+  // Boss raid screen: Android Back closes it, same as its back arrow.
+  const raidBackRef = useRef({ open: false, close: () => {} })
   const backButton = useAndroidBackButton({
     layers: [
       {
@@ -1162,6 +1189,10 @@ function GamePageInner() {
       {
         isOpen: () => territoryPopupBackRef.current.open,
         close: () => territoryPopupBackRef.current.close(),
+      },
+      {
+        isOpen: () => raidBackRef.current.open,
+        close: () => raidBackRef.current.close(),
       },
       {
         isOpen: () => tourBackRef.current.active,
@@ -1407,6 +1438,7 @@ function GamePageInner() {
   const liveRunIsConquer = isTerritoryMode(
     postRunModeOf({
       isTraining: tracker.isTraining,
+      isRaid: tracker.isRaid,
       challengeId: tracker.challengeId,
       clubWarId: tracker.clubWarId,
     })
@@ -1990,9 +2022,14 @@ function GamePageInner() {
     profile?.clubId ?? profile?.clubName ?? null
   )
 
+  const raidLiveEventId = useRaidLiveEventId()
   useGameSocket(isAuthed ? user?.id : null, {
     onClubChat: clubChat.handleSocketEvent,
     onConnect: clubChat.handleReconnect,
+    // Boss raid: live HP, and the topic to follow (null = none; only while a
+    // raid is live).
+    onRaid: applyLiveRaid,
+    raidEventId: raidLiveEventId,
     onRunProcessed: (outcome) => {
       runOutcomesRef.current[outcome.runId] = outcome
       // A finished run can leave mail behind (results, territory, rewards):
@@ -2388,26 +2425,20 @@ function GamePageInner() {
   // their moment, but the bar can't pass the real load steps (location,
   // sky, map) - a slow load just holds it there until they land.
   const [loadStart] = useState(() => Date.now())
-  const [loadNow, setLoadNow] = useState(loadStart)
   const [loadingDone, setLoadingDone] = useState(false)
   const loadStepCap = introReady
     ? 100
     : 12 + 29 * [!locating, skyLoaded, mapReady].filter(Boolean).length
-  const loadPct = Math.min(
-    (100 * (loadNow - loadStart)) / LOADING_MIN_MS,
-    loadStepCap
-  )
+  // Done once every real load step has landed AND the minimum time has passed,
+  // plus a brief beat on a full bar before the overlay lifts. One timeout - no
+  // ticking state, so nothing re-renders this page while the bar fills (the bar
+  // animates itself, see GameLoadingBar).
   useEffect(() => {
-    if (loadingDone) return
-    const tick = setInterval(() => setLoadNow(Date.now()), 100)
-    return () => clearInterval(tick)
-  }, [loadingDone])
-  useEffect(() => {
-    if (loadPct < 100 || loadingDone) return
-    // Brief beat on a full bar before the overlay lifts.
-    const done = setTimeout(() => setLoadingDone(true), 350)
+    if (!introReady || loadingDone) return undefined
+    const wait = Math.max(0, LOADING_MIN_MS - (Date.now() - loadStart)) + 350
+    const done = setTimeout(() => setLoadingDone(true), wait)
     return () => clearTimeout(done)
-  }, [loadPct, loadingDone])
+  }, [introReady, loadingDone, loadStart])
   const gameReady = introReady && loadingDone
   // FCM push: token registration + permission ask (never mid-run), and tap
   // routing - a cold-start tap is held until login + game load are done.
@@ -2454,9 +2485,10 @@ function GamePageInner() {
     setIntroStarted(true)
   }, [gameReady, introStarted])
 
-  // A Training run has no territory side: the weather pop-up (whose lines
+  // A Training (or boss raid) run has no territory side: the weather pop-up (whose lines
   // mention territory / claiming) never shows during one.
-  const trainingLive = tracker.isTraining && tracker.status !== 'idle'
+  const trainingLive =
+    (tracker.isTraining || tracker.isRaid) && tracker.status !== 'idle'
   const trainingLiveRef = useRef(false)
   trainingLiveRef.current = trainingLive
   useEffect(() => {
@@ -2710,7 +2742,28 @@ function GamePageInner() {
   const needsNickname = Boolean(
     isAuthed && user && !user.nickname?.trim() && gameReady
   )
+  // Boss raid (flag off: no request, nothing mounted). The screen is a
+  // GamePage overlay; its chip is a HUD element, never a popup.
+  const raidFeed = useRaid(isAuthed ? user?.id : null, gameReady)
+  const raid = raidFeed.raid
+  const raidNow = useRaidClock(Boolean(raid))
+  const [raidOpen, setRaidOpen] = useState(false)
+  // "One run only" confirm (the raid, once the server said the fight is open)
+  // and the Fight tap's own busy flag.
+  const [raidFightConfirm, setRaidFightConfirm] = useState(null)
+  const [raidFightBusy, setRaidFightBusy] = useState(false)
+  const raidFightStartingRef = useRef(false)
+  // Discard of a raid run the server refused for good: needs a confirm.
+  const [raidRejectConfirm, setRaidRejectConfirm] = useState(false)
+  // The screen closes by itself when it can no longer be shown (a run starts,
+  // the raid goes away, sign-out) so the flag never lingers and blocks popups.
+  const raidScreenGone =
+    !RAID_ENABLED || !isAuthed || !raid || tracker.status === 'tracking'
+  useEffect(() => {
+    if (raidOpen && raidScreenGone) setRaidOpen(false)
+  }, [raidOpen, raidScreenGone])
   const popupBase =
+    raidOpen ||
     needsNickname ||
     tracker.status === 'tracking' ||
     Boolean(tracker.pendingRun) ||
@@ -2744,6 +2797,7 @@ function GamePageInner() {
     !radialOpen &&
     !coinShopOpen &&
     !viewingProfile &&
+    !raidOpen &&
     !runResult &&
     !runRewardsOpen &&
     !saveError &&
@@ -4066,6 +4120,129 @@ function GamePageInner() {
     )
   }
 
+  // ---- Boss raid: the one-run fight ------------------------------------------
+  // Fight tap: a connection and a FRESH read of the raid first (utils/
+  // raidFight.js preflightFight) - only then the "One run only" confirm.
+  async function handleFightRaid() {
+    if (raidFightBusy || raidFightStartingRef.current) return
+    if (tracker.status !== 'idle' || tracker.pendingRun || indoor.active) {
+      toast.push('Finish your current run first.', {
+        type: 'info',
+        duration: 4000,
+      })
+      return
+    }
+    setRaidFightBusy(true)
+    try {
+      const res = await preflightFight({
+        offline,
+        refresh: raidFeed.refresh,
+        userId: user?.id,
+        tracker: {
+          status: tracker.status,
+          isRaid: tracker.isRaid,
+          pendingRun: tracker.pendingRun,
+        },
+      })
+      if (!res.ok) {
+        toast.push(PREFLIGHT_COPY[res.reason] || PREFLIGHT_COPY.unreachable, {
+          type: 'info',
+          duration: 5000,
+        })
+        return
+      }
+      setRaidFightConfirm(res.raid)
+    } finally {
+      setRaidFightBusy(false)
+    }
+  }
+
+  // "Start Fight": the local one-run guard is read once more (a run may have
+  // appeared while the dialog was open), then the normal countdown and a run
+  // that is logged against the raid's event.
+  async function handleConfirmFight() {
+    const target = raidFightConfirm
+    if (!target || raidFightStartingRef.current) return
+    raidFightStartingRef.current = true
+    try {
+      const blocked = await readFightBlock({
+        eventId: target.eventId,
+        userId: user?.id,
+        tracker: {
+          status: tracker.status,
+          isRaid: tracker.isRaid,
+          pendingRun: tracker.pendingRun,
+        },
+      })
+      setRaidFightConfirm(null)
+      if (blocked) {
+        toast.push(PREFLIGHT_COPY[blocked], { type: 'info', duration: 5000 })
+        return
+      }
+      setRaidOpen(false)
+      setMenuOpen(false)
+      setGpsErrorDismissed(false)
+      beginCountdownThenStart(() =>
+        tracker.start(target.eventId, {
+          isRaid: true,
+          heroId: activeHeroId ?? null,
+        })
+      )
+    } finally {
+      raidFightStartingRef.current = false
+    }
+  }
+
+  // The server has the raid run: the one run is spent, so the chip / screen
+  // must say so now. The damage normally arrives on the score push; if it has
+  // not after a few seconds, ask for it once.
+  function onRaidRunAccepted(runId) {
+    raidFeed.refresh({ fresh: true })
+    setTimeout(async () => {
+      if (watchedRunIdRef.current !== runId || runOutcomesRef.current[runId]) {
+        return
+      }
+      try {
+        const score = await getRunScore(runId)
+        if (watchedRunIdRef.current !== runId) return
+        if (score?.status === 'READY' && score.breakdown) {
+          runOutcomesRef.current[runId] = score.breakdown
+          setRunScoreBreakdown(score.breakdown)
+        }
+      } catch {
+        // The result card then just shows the run without a damage line.
+      }
+    }, 5000)
+  }
+
+  // Upload answered RUN_ALREADY_EXISTS for a raid run: the server already has
+  // the player's run, so it is uploaded - close it out like a saved run.
+  async function finishRaidAlreadyUploaded(run) {
+    markRunClosed(run.clientRunId)
+    await discardDraft()
+    setSaving(false)
+    setSaveError(null)
+    toast.push('Your boss fight was already counted', {
+      type: 'success',
+      duration: 4500,
+    })
+    await raidFeed.refresh({ fresh: true })
+    setRaidOpen(true)
+  }
+
+  // A recorded raid run is the player's one run: never thrown away - except
+  // one the phone itself can never upload (too short), which the server never
+  // sees and which would otherwise block every other run from starting.
+  function raidDiscardOk(run, errorCode = null) {
+    if (!isRaidRun(run)) return true
+    return canDiscardRaidRun({
+      errorCode,
+      localIssue:
+        run.distance < MIN_VALID_RUN_DISTANCE_METERS ||
+        run.duration < MIN_VALID_RUN_DURATION_SECONDS,
+    })
+  }
+
   // "Run This Route" on the viewingRoute toast - same plain loop run as
   // Start Run, just with followingRoute on so the turn-by-turn HUD guides
   // the runner along viewingRoute.points instead of leaving them to eyeball
@@ -4357,6 +4534,12 @@ function GamePageInner() {
     open: Boolean(highlightedEntry),
     close: closeTerritoryPopup,
   }
+  raidBackRef.current = {
+    open: raidOpen || Boolean(raidFightConfirm),
+    // Back closes the confirm first, then the screen.
+    close: () =>
+      raidFightConfirm ? setRaidFightConfirm(null) : setRaidOpen(false),
+  }
 
   // Territory history row -> "Show on map". Never hijacks the map during a
   // run; needs internet (tiles); closes the profile/popup, flies there and
@@ -4636,15 +4819,19 @@ function GamePageInner() {
     watchedModeRef.current = postRunModeOf(run)
     // The client's own read of the submitted track, so a "loop not closed"
     // result can say whether the lasso closed but was too small.
-    watchedLoopRef.current = run.points?.length
-      ? diagnoseLoop(run.points, { rules: getTerritoryRules() })
-      : null
+    watchedLoopRef.current =
+      run.points?.length && isTerritoryMode(postRunModeOf(run))
+        ? diagnoseLoop(run.points, { rules: getTerritoryRules() })
+        : null
     settledRunIdRef.current = null
+    if (run.isRaid) onRaidRunAccepted(created.id)
     setCompletedRun({
       id: created.id,
       isRace,
       isWar,
       isTraining: Boolean(run.isTraining),
+      isRaid: Boolean(run.isRaid),
+      eventId: run.isRaid ? (run.eventId ?? null) : null,
       isIndoor: Boolean(run.isIndoor),
       points: run.points,
       distance: run.distance,
@@ -4782,6 +4969,16 @@ function GamePageInner() {
   }
 
   function presentSyncedRun(record, created, single) {
+    if (created?.alreadyExisted) {
+      // A raid run the server already had: it counts as uploaded. Nothing to
+      // score here - the raid screen shows the damage and rank.
+      toast.push('Your boss fight was already counted', {
+        type: 'success',
+        duration: 4500,
+      })
+      raidFeed.refresh({ fresh: true })
+      return
+    }
     if (single) {
       toast.push('Your offline run was submitted', {
         type: 'success',
@@ -4811,6 +5008,8 @@ function GamePageInner() {
         challengeId: record.payload.challengeId,
         clubWarId: record.payload.clubWarId,
         isTraining: record.summary.isTraining,
+        isRaid: isRaidRecord(record),
+        eventId: isRaidRecord(record) ? record.summary.eventId : null,
         isIndoor: record.summary.isIndoor,
         stepCount: record.payload.steps,
       },
@@ -4907,6 +5106,12 @@ function GamePageInner() {
       })
     } catch (err) {
       runXpBeforeRef.current = null
+      // A boss-raid run the server already has counts as uploaded (never an
+      // error, never a second try).
+      if (isRaidRun(pendingRun) && alreadyUploaded(err)) {
+        await finishRaidAlreadyUploaded(pendingRun)
+        return
+      }
       // No connection: not a failure - the run goes to the outbox and uploads
       // by itself when the connection is back.
       if (isNetworkError(err) && user?.id) {
@@ -5564,9 +5769,18 @@ function GamePageInner() {
     currentAvatar?.src ||
     resolveFileUrl(user?.profilePictureUrl) ||
     defaultAvatarImage
+  // Until the owned items answer, start from the hero equipped last time (see
+  // utils/activeHeroCache.js) rather than the local avatar pick, so the map
+  // marker only ever fetches the equipped hero's sprite strips.
   const activeHeroName = equippedHero
     ? equippedHero.storeItem.name
-    : currentAvatar?.name
+    : ownedLoaded
+      ? currentAvatar?.name
+      : readCachedActiveHero(user?.id) || currentAvatar?.name
+  const equippedHeroName = equippedHero?.storeItem.name
+  useEffect(() => {
+    writeCachedActiveHero(user?.id, equippedHeroName)
+  }, [user?.id, equippedHeroName])
   // Any hero with a real bundled manifest (src/assets/heroes/<hero>/ - see
   // heroManifest.js) gets a full animated run-cycle sprite on the map
   // marker (TerritoryMap.jsx's getHero(...).map) instead of the flat
@@ -5790,22 +6004,36 @@ function GamePageInner() {
   // broadcast and no other important popup holds the HUD. A broadcast arriving
   // mid-banner hides it at once; it comes back afterwards for a fresh 5s, or is
   // dropped if its window (weatherHype.until) has passed.
+  const hudHolding = {
+    broadcast: announcementNotices.queue.length > 0 || newsPopup.pending,
+    important:
+      needsNickname ||
+      Boolean(runResult) ||
+      runRewardsOpen ||
+      Boolean(xpReward) ||
+      Boolean(incomingChallenge) ||
+      Boolean(pvpSession && !pvpSession.dismissed) ||
+      rolloutStatus.showModal ||
+      welcomeBonus.holdsQueue ||
+      dailyReward.state.open ||
+      tour.active,
+  }
   const weatherAllowed =
-    announcementNotices.settled &&
-    ambientAllowed({
-      broadcast: announcementNotices.queue.length > 0 || newsPopup.pending,
-      important:
-        needsNickname ||
-        Boolean(runResult) ||
-        runRewardsOpen ||
-        Boolean(xpReward) ||
-        Boolean(incomingChallenge) ||
-        Boolean(pvpSession && !pvpSession.dismissed) ||
-        rolloutStatus.showModal ||
-        welcomeBonus.holdsQueue ||
-        dailyReward.state.open ||
-        tour.active,
-    })
+    announcementNotices.settled && ambientAllowed(hudHolding)
+  // The raid chip is ambient too: it shows only while nothing more important
+  // holds the HUD, and never over a run, a menu, a sheet or the raid screen
+  // itself. Hidden when there is no raid, or when it ended without this
+  // player fighting (utils/raidState.js isChipVisible).
+  const raidChipVisible =
+    RAID_ENABLED &&
+    isAuthed &&
+    isChipVisible(raid, raidNow) &&
+    !popupBase &&
+    !menuOpen &&
+    !radialOpen &&
+    !coinShopOpen &&
+    !viewingProfile &&
+    ambientAllowed(hudHolding)
   const weatherVisible = Boolean(weatherHype) && weatherAllowed
   useEffect(() => {
     if (!weatherHype) return
@@ -5988,7 +6216,12 @@ function GamePageInner() {
           zones={zones}
           ambience={skyLoaded ? mapAmbience : null}
           animatedMarkerHero={animatedMarkerHero}
-          heroEmoteAsset={hudEmoteAsset}
+          // Mounted only once the intro dive has finished: the emote sheets
+          // (~87 MB decoded) used to be fetched and decoded under the loading
+          // screen and the globe dive, on top of the basemap, tiles and globe.
+          // The marker keeps its idle sprite until the emote reports ready
+          // (HudEmoteLayer), so nothing visible changes - it just starts later.
+          heroEmoteAsset={gameReady && !introPlaying ? hudEmoteAsset : null}
           heroEmotePaused={menuOpen || !gameReady || introPlaying}
           playerMoving={heroRunning}
           movingSlowly={runView.slow}
@@ -6075,12 +6308,11 @@ function GamePageInner() {
                       ? 'Checking the sky…'
                       : 'Preparing your run…'}
                 </p>
-                <div className="game-loading-bar">
-                  <div
-                    className="game-loading-bar-fill"
-                    style={{ width: `${loadPct}%` }}
-                  />
-                </div>
+                <GameLoadingBar
+                  startedAt={loadStart}
+                  durationMs={LOADING_MIN_MS}
+                  cap={loadStepCap}
+                />
               </div>
             )}
           </motion.div>
@@ -6232,6 +6464,58 @@ function GamePageInner() {
             name={playerNameOf(user)}
           />
         </button>
+      )}
+      {/* The in-run boss view: memoized, props stable for the whole fight,
+          reads the run through tracker.readLiveSample - never re-renders this
+          page and never reads tracker.live. */}
+      {RAID_ENABLED &&
+        tracker.isRaid &&
+        tracker.eventId &&
+        tracker.status === 'tracking' && (
+          <RaidFightView
+            eventId={tracker.eventId}
+            heroName={animatedMarkerHero}
+            readSample={tracker.readLiveSample}
+          />
+        )}
+      {raidChipVisible && (
+        <RaidChip raid={raid} now={raidNow} onOpen={() => setRaidOpen(true)} />
+      )}
+      {raidOpen && !raidScreenGone && (
+        <RaidScreen
+          raid={raid}
+          userId={user?.id}
+          offline={offline}
+          refresh={raidFeed.refresh}
+          onClose={() => setRaidOpen(false)}
+          onFight={handleFightRaid}
+          fightBusy={raidFightBusy}
+          fightBlock={fightBlockReason({
+            eventId: raid.eventId,
+            tracker: {
+              status: tracker.status,
+              isRaid: tracker.isRaid,
+              pendingRun: tracker.pendingRun,
+            },
+            outbox: runSync.runs,
+          })}
+        />
+      )}
+      <RaidRejectedDiscardConfirm
+        open={raidRejectConfirm}
+        onCancel={() => setRaidRejectConfirm(false)}
+        onConfirm={() => {
+          setRaidRejectConfirm(false)
+          setSaveError(null)
+          discardDraft()
+        }}
+      />
+      {RAID_ENABLED && (
+        <RaidFightConfirm
+          raid={raidFightConfirm}
+          onCancel={() => setRaidFightConfirm(null)}
+          onConfirm={handleConfirmFight}
+        />
       )}
       {isAuthed && profileError && !profile && (
         <button
@@ -7041,16 +7325,23 @@ function GamePageInner() {
                 >
                   {saving ? 'Submitting…' : 'Submit Run'}
                 </GameButton>
-                <GameButton
-                  variant="danger"
-                  size="lg"
-                  fullWidth
-                  onClick={() => setConfirmAction('discard')}
-                  disabled={saving}
-                >
-                  Discard
-                </GameButton>
+                {raidDiscardOk(pendingRun) && (
+                  <GameButton
+                    variant="danger"
+                    size="lg"
+                    fullWidth
+                    onClick={() => setConfirmAction('discard')}
+                    disabled={saving}
+                  >
+                    Discard
+                  </GameButton>
+                )}
               </div>
+            )}
+            {!raidDiscardOk(pendingRun) && (
+              <p className="game-controls-hint">
+                This is your one boss fight. Submit it to land your hit.
+              </p>
             )}
             {!pendingIsTerritory ? null : draftLoopOpen ? (
               <p className="game-controls-hint game-controls-hint-warn">
@@ -7252,11 +7543,23 @@ function GamePageInner() {
                   phase: 'outcome',
                   model: {
                     ...saveError,
-                    actions: (saveError.actions || [RUN_ACTION.OK]).filter(
-                      (a) =>
-                        pendingRun ||
-                        (a !== RUN_ACTION.RETRY && a !== RUN_ACTION.DISCARD)
-                    ),
+                    actions: (() => {
+                      const base = saveError.actions || [RUN_ACTION.OK]
+                      // A raid run the server refused for good: its message
+                      // has no Discard of its own, so add it (confirmed).
+                      const withRejected =
+                        isRaidRun(pendingRun) &&
+                        canDiscardRaidRun({ errorCode: saveError.kind }) &&
+                        !base.includes(RUN_ACTION.DISCARD)
+                          ? [RUN_ACTION.DISCARD, ...base]
+                          : base
+                      return withRejected.filter((a) =>
+                        pendingRun
+                          ? a !== RUN_ACTION.DISCARD ||
+                            raidDiscardOk(pendingRun, saveError.kind)
+                          : a !== RUN_ACTION.RETRY && a !== RUN_ACTION.DISCARD
+                      )
+                    })(),
                   },
                 }}
                 run={null}
@@ -7266,6 +7569,16 @@ function GamePageInner() {
                   attemptSubmit(pendingRun)
                 }}
                 onDiscard={() => {
+                  if (pendingRun && !raidDiscardOk(pendingRun, saveError.kind))
+                    return
+                  // A refused raid run (not a short one): ask first.
+                  if (
+                    isRaidRun(pendingRun) &&
+                    canDiscardRaidRun({ errorCode: saveError.kind })
+                  ) {
+                    setRaidRejectConfirm(true)
+                    return
+                  }
                   setSaveError(null)
                   discardDraft()
                 }}
@@ -7375,10 +7688,13 @@ function GamePageInner() {
                 ? 'club_war'
                 : completedRun.isRace
                   ? 'pvp'
-                  : completedRun.isTraining
-                    ? 'training'
-                    : 'territory'
+                  : completedRun.isRaid
+                    ? 'raid'
+                    : completedRun.isTraining
+                      ? 'training'
+                      : 'territory'
             }
+            raidEventId={completedRun.eventId}
             stats={completedRun}
             run={completedRun}
             heroFallback={{ id: activeHeroId ?? null, name: activeHeroName }}
@@ -8426,7 +8742,17 @@ function GamePageInner() {
                               await retryOutboxRun(id)
                               runSync.flush()
                             }}
-                            onDelete={(id) => removeOutboxRun(id)}
+                            onDelete={(id) => {
+                              // A boss-raid run is never deleted.
+                              const rec = runSync.runs.find(
+                                (r) => r.clientRunId === id
+                              )
+                              if (
+                                !isRaidRecord(rec) ||
+                                isRejectedRaidRecord(rec)
+                              )
+                                removeOutboxRun(id)
+                            }}
                             onSync={() => runSync.flush({ force: true })}
                           />
 

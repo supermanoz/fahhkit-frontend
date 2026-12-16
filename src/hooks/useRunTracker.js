@@ -221,6 +221,10 @@ export function useRunTracker() {
   // only when this is true. Persisted the same way as challengeId/
   // clubWarId so a reload mid-run (or mid-pause) still knows to show it.
   const isTrainingRef = useRef(false)
+  // The one run of a boss raid (eventId is the raid's event). Persisted the
+  // same way, so a reload mid-run still knows this is the raid fight - and so
+  // a stopped, not-yet-uploaded run can never be mistaken for a plain one.
+  const isRaidRef = useRef(false)
   const fixCountRef = useRef(0)
   // Fixes dropped for being worse than MAX_ACCEPTABLE_ACCURACY_METERS.
   const lowAccuracyFixCountRef = useRef(0)
@@ -257,6 +261,7 @@ export function useRunTracker() {
     getRunModeLabel(
       getRunMode({
         isTraining: isTrainingRef.current,
+        isRaid: isRaidRef.current,
         clubWarId: clubWarIdRef.current,
         challengeId: challengeIdRef.current,
       }),
@@ -753,6 +758,7 @@ export function useRunTracker() {
           challengeId: challengeIdRef.current,
           clubWarId: clubWarIdRef.current,
           isTraining: isTrainingRef.current,
+          isRaid: isRaidRef.current,
           heroId: heroIdRef.current,
           points: pointsRef.current,
           distance: distanceRef.current,
@@ -810,6 +816,7 @@ export function useRunTracker() {
         challengeId: saved.challengeId ?? null,
         clubWarId: saved.clubWarId ?? null,
         isTraining: saved.isTraining ?? false,
+        isRaid: saved.isRaid ?? false,
         heroId: saved.heroId ?? null,
         isIndoor: saved.isIndoor ?? false,
         points: saved.points ?? [],
@@ -844,6 +851,7 @@ export function useRunTracker() {
     challengeIdRef.current = saved.challengeId ?? null
     clubWarIdRef.current = saved.clubWarId ?? null
     isTrainingRef.current = saved.isTraining ?? false
+    isRaidRef.current = saved.isRaid ?? false
     heroIdRef.current = saved.heroId ?? null
     pausedMsRef.current = saved.pausedMs || 0
     distanceFilterRef.current = newDistanceFilter()
@@ -942,6 +950,7 @@ export function useRunTracker() {
         challengeId = null,
         clubWarId = null,
         isTraining = false,
+        isRaid = false,
         heroId = null,
       } = {}
     ) => {
@@ -994,6 +1003,7 @@ export function useRunTracker() {
       challengeIdRef.current = challengeId
       clubWarIdRef.current = clubWarId
       isTrainingRef.current = isTraining
+      isRaidRef.current = isRaid
       heroIdRef.current = heroId
 
       saveActiveRun({
@@ -1003,6 +1013,7 @@ export function useRunTracker() {
         challengeId: challengeIdRef.current,
         clubWarId: clubWarIdRef.current,
         isTraining: isTrainingRef.current,
+        isRaid: isRaidRef.current,
         heroId: heroIdRef.current,
         paused: false,
         pausedMs: 0,
@@ -1030,6 +1041,7 @@ export function useRunTracker() {
       challengeId: result.challengeId,
       clubWarId: result.clubWarId,
       isTraining: result.isTraining,
+      isRaid: result.isRaid ?? false,
       heroId: result.heroId ?? null,
       isIndoor: result.isIndoor ?? false,
       points: result.points,
@@ -1110,6 +1122,7 @@ export function useRunTracker() {
         challengeId: challengeIdRef.current,
         clubWarId: clubWarIdRef.current,
         isTraining: isTrainingRef.current,
+        isRaid: isRaidRef.current,
         heroId: heroIdRef.current,
         points: pointsRef.current,
         distance: finalDistance,
@@ -1288,6 +1301,7 @@ export function useRunTracker() {
       challengeId: challengeIdRef.current,
       clubWarId: clubWarIdRef.current,
       isTraining: isTrainingRef.current,
+      isRaid: isRaidRef.current,
       heroId: heroIdRef.current,
       points: pointsRef.current,
       distance: distanceRef.current,
@@ -1353,11 +1367,29 @@ export function useRunTracker() {
     [persistStopped]
   )
 
+  // A look at the run's numbers RIGHT NOW, straight from the refs: no state, no
+  // render. For views that poll on their own clock (the boss-raid fight view
+  // reads this once a second) so they never depend on `live` / `distance`
+  // re-rendering the page. Stable identity, so a memoized child that receives
+  // it as a prop is never re-rendered because of it.
+  const readLiveSample = useCallback(
+    () => ({
+      distance: distanceRef.current,
+      movingSeconds: metricsRef.current.movingSeconds(),
+      paused: pausedRef.current,
+      status: statusRef.current,
+    }),
+    []
+  )
+
   return {
+    readLiveSample,
+    eventId: eventIdRef.current,
     // Read on render (status/distance changes re-render often enough).
     challengeId: challengeIdRef.current,
     clubWarId: clubWarIdRef.current,
     isTraining: isTrainingRef.current,
+    isRaid: isRaidRef.current,
     heroId: heroIdRef.current,
     status,
     elapsedSeconds,

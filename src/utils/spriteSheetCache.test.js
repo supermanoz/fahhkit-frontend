@@ -110,4 +110,25 @@ describe('spriteSheetCache', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(closed).toEqual(['a'])
   })
+
+  it('release(0) frees at once even though the acquire-time grace is longer, and only when nobody else holds it', async () => {
+    const hud = acquireSheet('a') // default 3 s grace
+    const menu = acquireSheet('a')
+    await flush()
+    await finishAll()
+    await hud.ready
+    hud.release(0) // the menu still holds it: nothing may close
+    await flush()
+    expect(closed).toEqual([])
+    menu.release(0) // last holder, 0 grace override: closed immediately
+    await flush()
+    expect(closed).toEqual(['a'])
+    expect(residentBytes()).toBe(0)
+    // and a later acquire decodes again instead of getting a closed bitmap
+    const again = acquireSheet('a')
+    await flush()
+    await finishAll()
+    expect(started).toEqual(['a', 'a'])
+    again.release()
+  })
 })

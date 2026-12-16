@@ -14,6 +14,7 @@
 // Every attempt is appended to the record's `attemptLog` (last 5) for support.
 import { RUN_STATUS, listOutbox, pruneDone, updateOutboxRun } from './runOutbox'
 import { PERMANENT_RUN_CODES, runErrorMessage } from './runErrors'
+import { alreadyUploaded, isRaidRecord } from './raidFight'
 
 export const BACKOFF_BASE_MS = 5000
 export const BACKOFF_MAX_MS = 5 * 60 * 1000
@@ -109,6 +110,20 @@ async function run({ userId, send, onSynced, now, force }) {
       result.sent += 1
       onSynced?.(done, created)
     } catch (err) {
+      // A raid run is the player's one run: "already exists" means the server
+      // HAS it (e.g. an earlier attempt landed but its answer was lost), so it
+      // counts as uploaded - never as a failure, never retried.
+      if (isRaidRecord(record) && alreadyUploaded(err)) {
+        const done = await updateOutboxRun(record.clientRunId, {
+          status: RUN_STATUS.DONE,
+          syncedAt: now(),
+          error: null,
+          result: { id: null, avgPace: null, alreadyExisted: true },
+        })
+        result.sent += 1
+        onSynced?.(done, { id: null, alreadyExisted: true })
+        continue
+      }
       const { kind, message } = classifyError(err)
       const attemptLog = [
         ...(record.attemptLog ?? []),

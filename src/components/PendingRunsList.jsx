@@ -5,6 +5,8 @@ import { GameModal, GameActions } from '../game/ui/GameModal'
 import { formatDistance, formatDuration, formatRunDate } from '../utils/run'
 import { RUN_STATUS } from '../utils/runOutbox'
 import { isTerritoryMode } from '../utils/postRun'
+import { isRaidRecord, isRejectedRaidRecord } from '../utils/raidFight'
+import RaidRejectedDiscardConfirm from './raid/RaidRejectedDiscardConfirm'
 import {
   LATE_TERRITORY_COPY,
   daysLeftToUpload,
@@ -60,6 +62,7 @@ export default function PendingRunsList({
 }) {
   const [openId, setOpenId] = useState(null)
   const [exportNote, setExportNote] = useState(null)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   if (!runs || runs.length === 0) return null
   const waiting = runs.some((r) => r.status === RUN_STATUS.WAITING)
   const detail = runs.find(
@@ -216,20 +219,51 @@ export default function PendingRunsList({
               >
                 Send to support
               </GameButton>
-              <GameButton
-                variant="danger"
-                data-testid="pending-delete"
-                onClick={() => {
-                  setOpenId(null)
-                  onDelete(detail.clientRunId)
-                }}
-              >
-                {tooOld ? 'Discard' : 'Delete'}
-              </GameButton>
+              {/* A boss-raid run is the player's one run: Retry only. Only one
+                  the server refused for good (it did not use the fight) can be
+                  discarded, and only after a confirm. */}
+              {isRejectedRaidRecord(detail) ? (
+                <GameButton
+                  variant="danger"
+                  data-testid="pending-raid-discard"
+                  onClick={() => setConfirmDiscard(true)}
+                >
+                  Discard
+                </GameButton>
+              ) : isRaidRecord(detail) ? (
+                <p
+                  className="game-end-run-summary"
+                  data-testid="pending-raid-note"
+                >
+                  This is your one boss fight, so it stays on this phone until
+                  it is sent.
+                </p>
+              ) : (
+                <GameButton
+                  variant="danger"
+                  data-testid="pending-delete"
+                  onClick={() => {
+                    setOpenId(null)
+                    onDelete(detail.clientRunId)
+                  }}
+                >
+                  {tooOld ? 'Discard' : 'Delete'}
+                </GameButton>
+              )}
             </GameActions>
           </>
         )}
       </GameModal>
+      <RaidRejectedDiscardConfirm
+        open={confirmDiscard && isRejectedRaidRecord(detail)}
+        onCancel={() => setConfirmDiscard(false)}
+        onConfirm={() => {
+          const id = detail.clientRunId
+          setConfirmDiscard(false)
+          setOpenId(null)
+          onDelete(id)
+        }}
+      />
     </section>
   )
 }

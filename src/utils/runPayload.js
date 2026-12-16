@@ -89,7 +89,10 @@ function clientPlatform() {
 export function buildRunPayload(run, { offline = false } = {}) {
   const version = import.meta.env.VITE_APP_VERSION
   return {
-    eventId: null,
+    // Only the boss raid fight is logged against an event from here (that
+    // run is the one a player gets); every other run stays eventId: null.
+    // Never combined with `mode`: the server routes it by the event.
+    eventId: run.isRaid && run.eventId ? run.eventId : null,
     points: thinPoints(
       pointsWithinRun(run.points, epochMs(run.startedAt), epochMs(run.endedAt))
     ),
@@ -134,6 +137,8 @@ export function buildRunSummary(run) {
     steps: stepsForPayload(run) ?? null,
     challengeId: run.challengeId || null,
     clubWarId: run.clubWarId || null,
+    // The raid's event for the one-run guard (null for every other run).
+    eventId: run.isRaid && run.eventId ? run.eventId : null,
   }
 }
 

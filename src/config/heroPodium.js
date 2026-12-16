@@ -1,6 +1,6 @@
-import podiumDefault from '../assets/podiums/podium-default.png'
-import podiumBlaze from '../assets/podiums/podium-blaze.png'
-import podiumPhantom from '../assets/podiums/podium-phantom.png'
+import podiumDefault from '../assets/podiums/podium-default.webp'
+import podiumBlaze from '../assets/podiums/podium-blaze.webp'
+import podiumPhantom from '../assets/podiums/podium-phantom.webp'
 
 // Which podium image each hero stands on (Shop > Heroes, and the Me / player
 // profile screens - all through components/HeroPodium.jsx).

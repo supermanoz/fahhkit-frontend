@@ -1,4 +1,6 @@
-import { lazy } from 'react'
+import { lazy, useEffect } from 'react'
+import AOS from 'aos'
+import 'aos/dist/aos.css'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import GamePage from './pages/GamePage'
 import GameLegalPage from './pages/GameLegalPage'
@@ -67,6 +69,11 @@ const staffOnly = (page) => (
 )
 
 export default function WebShell() {
+  // Scroll animations are website-only (data-aos); the game never uses them,
+  // so the native-app bundle neither loads AOS nor its CSS.
+  useEffect(() => {
+    AOS.init({ duration: 700, once: true, offset: 40 })
+  }, [])
   return (
     <>
       <LiveEventRunPrompt />

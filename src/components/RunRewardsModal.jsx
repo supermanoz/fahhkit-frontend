@@ -12,6 +12,8 @@ import { formatNumber } from '../utils/format'
 import GameButton from './ui/GameButton'
 import { StreakFlame } from './StreakBadge'
 import { streakOf } from '../utils/streak'
+import { formatDamage, raidDamageOf } from '../utils/raidState'
+import RaidResultBlock from './raid/RaidResultBlock'
 
 // One reward sequence for every mode that can grant XP or score - replaces
 // the old pair of popups (RunRewardAnimation's XP-only modal, and
@@ -35,6 +37,7 @@ const TITLES = {
   training: 'Run Complete',
   club_war: 'War Run Complete',
   pvp: 'PvP Result',
+  raid: 'Boss Fight Complete',
 }
 
 // "Score" everywhere a mode's own vocabulary doesn't already have a name
@@ -47,6 +50,7 @@ const POINTS_LABEL = {
   training: 'Score',
   club_war: 'War Points',
   pvp: 'PvP Points',
+  raid: 'Damage',
 }
 
 function reducedMotion() {
@@ -62,6 +66,8 @@ function reducedMotion() {
 // already used for its own level-up beat.
 export default function RunRewardsModal({
   mode = 'territory',
+  // The raid's event (mode 'raid'): where the rank is read from.
+  raidEventId = null,
   stats,
   xpReward,
   scoreBreakdown,
@@ -91,8 +97,14 @@ export default function RunRewardsModal({
     ? levelProgress(xpReward.afterLevel, xpReward.afterXp)
     : null
 
-  const totalScore = scoreBreakdown?.totalScore
+  const isRaid = mode === 'raid'
+  // A raid run's "score" is the damage it dealt (pace + base effort), shown
+  // with one decimal; every other mode is a whole number as before.
+  const totalScore = isRaid
+    ? raidDamageOf(scoreBreakdown)
+    : scoreBreakdown?.totalScore
   const hasScore = totalScore != null
+  const roundScore = isRaid ? (v) => Math.round(v * 10) / 10 : Math.round
   const heroBonus = scoreBreakdown?.heroBonus || null
 
   // The finished run plus what this reward sequence knows, for the Overlay
@@ -157,7 +169,7 @@ export default function RunRewardsModal({
     setXpSpan(afterProgress?.span ?? 1)
     setDisplayLevel(xpReward?.afterLevel ?? xpReward?.beforeLevel ?? 1)
     setXpCount(xpGained)
-    setScoreCount(hasScore ? Math.round(totalScore) : 0)
+    setScoreCount(hasScore ? roundScore(totalScore) : 0)
     setPhase('total')
   }
 
@@ -239,7 +251,7 @@ export default function RunRewardsModal({
         function tick(ts) {
           if (skippedRef.current) return
           const t = Math.min(1, (ts - start) / SCORE_MS)
-          setScoreCount(Math.round(t * totalScore))
+          setScoreCount(roundScore(t * totalScore))
           if (t < 1) framesRef.current.push(requestAnimationFrame(tick))
         }
         framesRef.current.push(requestAnimationFrame(tick))
@@ -442,9 +454,14 @@ export default function RunRewardsModal({
               <div className="run-rewards-section run-rewards-score-row">
                 <span className="run-rewards-score-label">{pointsLabel}</span>
                 <span className="run-rewards-score-value">
-                  +{formatNumber(scoreCount)}
+                  +
+                  {isRaid ? formatDamage(scoreCount) : formatNumber(scoreCount)}
                 </span>
               </div>
+            )}
+
+            {isRaid && raidEventId && hasScore && reached('total') && (
+              <RaidResultBlock eventId={raidEventId} damage={totalScore} />
             )}
 
             {heroBonus && reached('perk') && (
