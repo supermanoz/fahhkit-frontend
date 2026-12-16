@@ -40,6 +40,7 @@ import './raid.css'
 // shown but not tappable. `fightBlock` (utils/raidFight.js fightBlockReason):
 // a fight for this raid already exists on the phone - Fight stays off and says
 // why. `fightBusy`: the Fight tap is being checked with the server.
+// `onOpenRewards`: shown ("Choose your reward") while a reward choice waits.
 export default function RaidScreen({
   raid,
   userId,
@@ -49,6 +50,7 @@ export default function RaidScreen({
   onFight,
   fightBlock = null,
   fightBusy = false,
+  onOpenRewards = null,
 }) {
   const now = useRaidClock(true)
   const data = useRaidScreenData(raid, userId)
@@ -294,6 +296,19 @@ export default function RaidScreen({
           <p className="raid-note">You&apos;re offline. Connect to continue.</p>
         )}
 
+        {raid.hasPendingRewardChoice === true && onOpenRewards && (
+          <div className="raid-action">
+            <GameButton
+              variant="gold"
+              size="lg"
+              fullWidth
+              data-testid="raid-choose-rewards"
+              onClick={onOpenRewards}
+            >
+              Choose your reward
+            </GameButton>
+          </div>
+        )}
         <div className="raid-action">{button}</div>
       </div>
     </div>

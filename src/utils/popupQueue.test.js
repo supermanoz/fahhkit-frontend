@@ -3,8 +3,8 @@ import { POPUP_ORDER, popupBlockedBy, popupToShow } from './popupQueue'
 import { tourWaitReason } from './tour'
 
 describe('popup queue order', () => {
-  it('is rollout -> welcome -> tour -> daily', () => {
-    expect(POPUP_ORDER).toEqual(['rollout', 'welcome', 'tour', 'daily'])
+  it('is rollout -> welcome -> tour -> raid -> daily', () => {
+    expect(POPUP_ORDER).toEqual(['rollout', 'welcome', 'tour', 'raid', 'daily'])
   })
   it('a popup is blocked only by EARLIER ones', () => {
     expect(popupBlockedBy('rollout', { welcome: true, daily: true })).toBe(
@@ -65,5 +65,16 @@ describe('HUD priority tiers', () => {
     expect(ambientWaitLeft(until, until - 1)).toBe(1)
     expect(ambientWaitLeft(until, until)).toBe(0)
     expect(ambientWaitLeft(until, until + 5000)).toBe(0)
+  })
+
+  it('the boss-raid popups come after rollout / welcome / tour and before daily', () => {
+    expect(popupBlockedBy('raid', { rollout: true })).toBe(true)
+    expect(popupBlockedBy('raid', { welcome: true })).toBe(true)
+    expect(popupBlockedBy('raid', { tour: true })).toBe(true)
+    expect(popupBlockedBy('raid', { daily: true })).toBe(false)
+    expect(popupBlockedBy('raid', {})).toBe(false)
+    expect(popupBlockedBy('daily', { raid: true })).toBe(true)
+    expect(popupToShow({ daily: true, raid: true })).toBe('raid')
+    expect(popupToShow({ raid: true, tour: true })).toBe('tour')
   })
 })

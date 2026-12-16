@@ -602,3 +602,183 @@
     transition: none;
   }
 }
+
+/* ---- defeat popup + reward picker (tokens only: ink, cream, gold, red) ---- */
+.raid-defeat {
+  text-align: center;
+}
+.raid-defeat-art {
+  display: block;
+  width: min(46vw, 180px);
+  height: auto;
+  margin: 0 auto 4px;
+  opacity: 0.92;
+}
+.raid-defeat-name {
+  margin: 0 0 8px;
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 20px;
+  color: var(--ink, #2b2a24);
+}
+.raid-defeat-stats {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+.raid-defeat-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 110px;
+  padding: 8px 12px;
+  border: 3px solid var(--ink, #2b2a24);
+  border-radius: 14px;
+  background: var(--raid-cream, #f3ecdc);
+  box-shadow: 0 3px 0 var(--ink, #2b2a24);
+}
+.raid-defeat-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: #6a5f4e;
+}
+.raid-defeat-value {
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 26px;
+  color: #c4241a;
+}
+.raid-defeat-sub {
+  font-size: 12px;
+  font-weight: 800;
+  color: #6a5f4e;
+}
+.raid-defeat-rewards {
+  margin-top: 12px;
+  text-align: left;
+}
+.raid-defeat-rewards ul,
+.raid-options {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.raid-defeat-rewards li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-weight: 800;
+  color: var(--ink, #2b2a24);
+}
+.raid-reward-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 3px solid var(--ink, #2b2a24);
+  border-radius: 50%;
+  background: var(--raid-cream, #f3ecdc);
+  color: var(--ink, #2b2a24);
+  overflow: hidden;
+}
+.raid-reward-icon b {
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 13px;
+}
+.raid-reward-icon img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+.raid-reward-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.raid-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.raid-group {
+  padding: 10px;
+  border: 3px solid var(--ink, #2b2a24);
+  border-radius: 14px;
+  background: var(--raid-cream, #f3ecdc);
+}
+.raid-group-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.raid-group-label {
+  margin: 0;
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 18px;
+  color: var(--ink, #2b2a24);
+}
+.raid-group-meta {
+  font-size: 12px;
+  font-weight: 800;
+  color: #6a5f4e;
+}
+.raid-options {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.raid-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 3px solid var(--ink, #2b2a24);
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  font-weight: 800;
+  text-align: left;
+  color: var(--ink, #2b2a24);
+  cursor: pointer;
+}
+.raid-option.is-picked {
+  background: #ffe68a;
+  box-shadow: 0 0 0 3px #f2a325;
+}
+.raid-option.is-locked {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.raid-option-name {
+  flex: 1;
+  min-width: 0;
+}
+.raid-option-lock {
+  font-size: 12px;
+  font-weight: 800;
+  color: #c4241a;
+}
+.raid-group-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #6a5f4e;
+}
+.raid-group-note.is-ok {
+  color: #1f7a3a;
+}
+.raid-group-note.is-error {
+  color: #c4241a;
+}
+.raid-defeat-rewards li.is-locked {
+  opacity: 0.6;
+}
+.raid-defeat-rewards li .raid-option-lock {
+  margin-left: auto;
+}

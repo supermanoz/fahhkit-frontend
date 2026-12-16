@@ -439,6 +439,10 @@ import RaidFightConfirm from '../components/raid/RaidFightConfirm'
 import RaidFightView from '../components/raid/RaidFightView'
 import RaidRejectedDiscardConfirm from '../components/raid/RaidRejectedDiscardConfirm'
 import RaidChip from '../components/raid/RaidChip'
+import RaidDefeatPopup from '../components/raid/RaidDefeatPopup'
+import RaidRewardPicker from '../components/raid/RaidRewardPicker'
+import { useRaidPopup } from '../hooks/useRaidPopup'
+import { raidBackTarget } from '../utils/raidPopup'
 import RaidScreen from '../components/raid/RaidScreen'
 import {
   useOnServerRecovered,
@@ -4230,6 +4234,16 @@ function GamePageInner() {
     setRaidOpen(true)
   }
 
+  // A raid reward was claimed: coins / XP / heroes / shop items may all have
+  // changed, so re-read them (the existing refreshers), then the raid itself
+  // (the "choice waiting" flag goes away).
+  function handleRaidRewardClaimed() {
+    afterCoinChange(null, 'raid-reward')
+    refreshProfile()
+    refreshOwnedItems()
+    raidFeed.refresh({ fresh: true })
+  }
+
   // A recorded raid run is the player's one run: never thrown away - except
   // one the phone itself can never upload (too short), which the server never
   // sees and which would otherwise block every other run from starting.
@@ -4533,12 +4547,6 @@ function GamePageInner() {
   territoryPopupBackRef.current = {
     open: Boolean(highlightedEntry),
     close: closeTerritoryPopup,
-  }
-  raidBackRef.current = {
-    open: raidOpen || Boolean(raidFightConfirm),
-    // Back closes the confirm first, then the screen.
-    close: () =>
-      raidFightConfirm ? setRaidFightConfirm(null) : setRaidOpen(false),
   }
 
   // Territory history row -> "Show on map". Never hijacks the map during a
@@ -5957,6 +5965,40 @@ function GamePageInner() {
   // Daily reward (7-day streak, server-authoritative - see
   // hooks/useDailyReward.js). Last in the popup queue: waits for the rollout
   // popup, the welcome bonus and the walkthrough; claim refreshes balance/XP.
+  // Boss raid: the defeat popup (once per raid) and the reward picker. After
+  // rollout / welcome / walkthrough, before the daily reward (popupQueue.js).
+  const raidPopup = useRaidPopup({
+    userId: isAuthed ? user?.id : null,
+    raid,
+    blocked:
+      popupBase ||
+      popupBlockedBy('raid', {
+        rollout: rolloutStatus.showModal,
+        welcome: welcomeBonus.holdsQueue,
+        tour: tour.active || tour.pending,
+      }),
+  })
+  // Android Back, topmost first: the fight confirm, then the defeat popup /
+  // reward picker (the picker can sit over the raid screen), then the screen.
+  raidBackRef.current = {
+    open:
+      raidBackTarget({
+        screenOpen: raidOpen,
+        confirmOpen: Boolean(raidFightConfirm),
+        popup: raidPopup.kind,
+      }) !== null,
+    close: () => {
+      const layer = raidBackTarget({
+        screenOpen: raidOpen,
+        confirmOpen: Boolean(raidFightConfirm),
+        popup: raidPopup.kind,
+      })
+      if (layer === 'confirm') setRaidFightConfirm(null)
+      else if (layer === 'picker') raidPopup.closePicker()
+      else if (layer === 'defeat') raidPopup.closeDefeat()
+      else if (layer === 'screen') setRaidOpen(false)
+    },
+  }
   const dailyReward = useDailyReward({
     userId: isAuthed ? user?.id : null,
     blocked:
@@ -5965,6 +6007,7 @@ function GamePageInner() {
         rollout: rolloutStatus.showModal,
         welcome: welcomeBonus.holdsQueue,
         tour: tour.active || tour.pending,
+        raid: raidPopup.holdsQueue,
       }),
     onClaimed: (result) => {
       // The server's own answer is the balance; a response without one (older
@@ -6015,6 +6058,7 @@ function GamePageInner() {
       Boolean(pvpSession && !pvpSession.dismissed) ||
       rolloutStatus.showModal ||
       welcomeBonus.holdsQueue ||
+      raidPopup.kind !== null ||
       dailyReward.state.open ||
       tour.active,
   }
@@ -6489,6 +6533,7 @@ function GamePageInner() {
           refresh={raidFeed.refresh}
           onClose={() => setRaidOpen(false)}
           onFight={handleFightRaid}
+          onOpenRewards={raidPopup.openPicker}
           fightBusy={raidFightBusy}
           fightBlock={fightBlockReason({
             eventId: raid.eventId,
@@ -6499,6 +6544,16 @@ function GamePageInner() {
             },
             outbox: runSync.runs,
           })}
+        />
+      )}
+      {RAID_ENABLED && raid && raidPopup.kind === 'defeat' && (
+        <RaidDefeatPopup raid={raid} onClose={raidPopup.closeDefeat} />
+      )}
+      {RAID_ENABLED && raid && raidPopup.kind === 'picker' && (
+        <RaidRewardPicker
+          raid={raid}
+          onClose={raidPopup.closePicker}
+          onClaimed={handleRaidRewardClaimed}
         />
       )}
       <RaidRejectedDiscardConfirm

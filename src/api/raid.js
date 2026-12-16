@@ -43,11 +43,15 @@ export function getMyRaidRank(eventId) {
   })
 }
 
-// Every reward group of the raid, including the options I have not earned
-// (compare option.minContributionScore with myDamage to show them locked).
-// -> [{ groupId, label, maxPicks, claimDeadline, options:[{ id, rewardType:
-//    'XP'|'FAHHCOIN'|'STORE_ITEM'|'HERO', amount, minContributionScore,
-//    isDefault, storeItemId, storeItemName, heroId, heroName }] }]
+// What the raid pays: { rewards: [option], choiceGroups: [group],
+// claimWindowHours }.
+//   rewards       paid automatically to every eligible participant
+//                 (eligible = myDamage >= option.minContributionScore)
+//   choiceGroups  [{ groupId, label, maxPicks, claimDeadline, options:[option] }]
+//                 pick-up-to-maxPicks sets, including options I have not earned
+//   option        { id, rewardType:'XP'|'FAHHCOIN'|'STORE_ITEM'|'HERO', amount,
+//                   minContributionScore, isDefault, storeItemId, storeItemName,
+//                   heroId, heroName }
 export function getRaidRewards(eventId) {
   return getJson(`/v1/event/${encodeURIComponent(eventId)}/raid-rewards`)
 }

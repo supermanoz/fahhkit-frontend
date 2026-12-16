@@ -331,6 +331,22 @@ describe('Fight / Already fought / Defeated', () => {
     expect(onFight).not.toHaveBeenCalled()
   })
 
+  it('a reward choice is waiting: "Choose your reward" opens the picker', async () => {
+    const onOpenRewards = vi.fn()
+    show(
+      raid({ defeated: true, iHaveFought: true, hasPendingRewardChoice: true }),
+      { onOpenRewards }
+    )
+    fireEvent.click(await btn('Choose your reward'))
+    expect(onOpenRewards).toHaveBeenCalledTimes(1)
+  })
+
+  it('no choice waiting: no reward button', async () => {
+    show(raid({ iHaveFought: true }), { onOpenRewards: vi.fn() })
+    await btn('Already fought')
+    expect(screen.queryByTestId('raid-choose-rewards')).toBeNull()
+  })
+
   it('offline: Fight is disabled', async () => {
     show(raid(), { onFight: vi.fn(), offline: true })
     expect((await btn('Fight · one run only')).disabled).toBe(true)
