@@ -769,3 +769,9 @@
   word-break: break-all;
   user-select: all;
 }
+
+/* "By continuing you agree to the Terms and Privacy Policy" */
+.game-auth-legal-notice {
+  text-align: center;
+  line-height: 1.5;
+}

@@ -26,6 +26,9 @@ import TerritoryHistory from './TerritoryHistory'
 import MedalShelf from '../medals/MedalShelf'
 import { LoadFailed } from './ScreenSkeletons'
 import { canInviteToMyClub } from '../utils/clubPermissions'
+import { BlockDialog, ReportDialog, unblockPlayer } from './ReportBlock'
+import { REPORT_TARGETS } from '../api/ugc'
+import { useIsBlocked } from '../utils/blockedUsers'
 
 // Club action tones (from ClubPanel's memberActions) -> shared button variants.
 const TONE_VARIANT = { green: 'primary', red: 'danger', wood: 'neutral' }
@@ -97,6 +100,10 @@ export default function AthleteTerritoryProfilePanel({
   const [actionBusy, setActionBusy] = useState(null)
   const [actionConfirm, setActionConfirm] = useState(null)
   const [actionError, setActionError] = useState(null)
+  const [reportTarget, setReportTarget] = useState(null)
+  const [blockTarget, setBlockTarget] = useState(null)
+  const blocked = useIsBlocked(userId)
+  const shownName = playerName(nickname, fullName === 'You' ? '' : fullName)
 
   async function handleAction(action) {
     if (action.confirm && actionConfirm !== action.id) {
@@ -457,9 +464,48 @@ export default function AthleteTerritoryProfilePanel({
                 )}
               </div>
             )}
+
+            {!isSelf && userId != null && (
+              <div
+                className="athlete-profile-safety"
+                role="group"
+                aria-label="Report or block"
+              >
+                <GameButton
+                  size="sm"
+                  variant="neutral"
+                  onClick={() =>
+                    setReportTarget({
+                      type: REPORT_TARGETS.USER,
+                      id: userId,
+                      userId,
+                      name: shownName,
+                    })
+                  }
+                >
+                  Report player
+                </GameButton>
+                <GameButton
+                  size="sm"
+                  variant="neutral"
+                  onClick={() =>
+                    blocked
+                      ? unblockPlayer(userId)
+                      : setBlockTarget({ userId, name: shownName })
+                  }
+                >
+                  {blocked ? 'Unblock' : 'Block'}
+                </GameButton>
+              </div>
+            )}
           </>
         )}
       </div>
+      <ReportDialog
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+      />
+      <BlockDialog target={blockTarget} onClose={() => setBlockTarget(null)} />
     </motion.div>
   )
 }

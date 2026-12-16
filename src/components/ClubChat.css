@@ -337,3 +337,10 @@
   min-height: 0;
   -webkit-overflow-scrolling: touch;
 }
+
+/* Report / Block buttons under a selected message from someone else. */
+.cchat-safety {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}

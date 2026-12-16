@@ -83,6 +83,10 @@ export default function WebShell() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        {/* Public Run Conquest legal pages (the App Store / Play listing URLs).
+            /terms/:type below is the separate FahhKit website terms. */}
+        <Route path="/terms" element={<GameLegalPage doc="terms" />} />
+        <Route path="/privacy" element={<GameLegalPage doc="privacy" />} />
         <Route path="/terms/:type" element={<TermsPage />} />
         <Route path="/update-password" element={<UpdatePasswordPage />} />
         <Route

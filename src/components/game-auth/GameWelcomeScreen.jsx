@@ -2,6 +2,7 @@
 import AuthLogo from './AuthLogo'
 import { AuthBanner } from './AuthParts'
 import GameButton from '../../game/ui/GameButton'
+import GameLegalNotice from './GameLegalNotice'
 import GoogleSignInButton from '../GoogleSignInButton'
 import AppleSignInButton from '../AppleSignInButton'
 import { isIosAppleSignInEnabled } from '../../utils/appleSignIn'
@@ -73,6 +74,7 @@ export default function GameWelcomeScreen({
           )}
         </div>
       )}
+      <GameLegalNotice />
     </div>
   )
 }

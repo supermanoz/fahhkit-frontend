@@ -35,6 +35,8 @@ export default function App() {
         // resume-refresh of the balance (see its appStateChange listener).
         <Routes>
           <Route path="/game" element={<GamePage />} />
+          <Route path="/terms" element={<GameLegalPage doc="terms" />} />
+          <Route path="/privacy" element={<GameLegalPage doc="privacy" />} />
           <Route path="/game/terms" element={<GameLegalPage doc="terms" />} />
           <Route
             path="/game/privacy"

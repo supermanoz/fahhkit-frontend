@@ -420,3 +420,11 @@
   /* The column's 12px gap + 4px = 16px under the stats row. */
   margin-top: 4px;
 }
+
+/* Report / Block for another player's profile (App Store guideline 1.2). */
+.athlete-profile-safety {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin: 14px 0 6px;
+}

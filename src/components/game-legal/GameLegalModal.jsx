@@ -18,7 +18,7 @@ export default function GameLegalModal({ doc, onClose }) {
       className="game-legal-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label={doc === 'privacy' ? 'Privacy Policy' : 'Terms & Conditions'}
+      aria-label={doc === 'privacy' ? 'Privacy Policy' : 'Terms of Use'}
       onClick={onClose}
     >
       <div className="game-legal-panel" onClick={(e) => e.stopPropagation()}>

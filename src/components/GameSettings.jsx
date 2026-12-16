@@ -22,6 +22,8 @@ import { googleSignOut } from '../utils/googleSession'
 import { isNative } from '../utils/geo'
 import { getStoredPushToken } from '../utils/push'
 import { readCrashLog } from '../utils/crashLog'
+import { useBlockedMap } from '../utils/blockedUsers'
+import { unblockPlayer } from './ReportBlock'
 import { DEBUG_INFO } from '../config/debugInfo'
 import { toggleMapDebug } from '../utils/mapDebug'
 import {
@@ -187,6 +189,9 @@ export default function GameSettings({
   const toast = useToast()
   const rotateMap = useRotateWhileRunning()
   const [confirmLogout, setConfirmLogout] = useState(false)
+  const [blockedOpen, setBlockedOpen] = useState(false)
+  const blockedMap = useBlockedMap()
+  const blockedIds = Object.keys(blockedMap)
   // Hidden push debug: 7 quick taps on the version text show this phone's FCM
   // token (read from local storage; nothing is sent anywhere).
   const [pushDebugOpen, setPushDebugOpen] = useState(false)
@@ -388,6 +393,17 @@ export default function GameSettings({
             {pvp.error}
           </p>
         )}
+        <NavRow
+          Icon={IconUser}
+          title="Blocked players"
+          sub={
+            blockedIds.length === 0
+              ? 'No one blocked'
+              : `${blockedIds.length} blocked`
+          }
+          testId="blocked-players-row"
+          onClick={() => setBlockedOpen(true)}
+        />
       </SettingsCard>
 
       <SettingsCard id="account" title="Account">
@@ -518,7 +534,7 @@ export default function GameSettings({
         </div>
         <NavRow
           Icon={IconLock}
-          title="Terms & Conditions"
+          title="Terms of Use"
           sub="The rules of Run Conquest"
           onClick={() => onOpenLegal('terms')}
         />
@@ -655,6 +671,35 @@ export default function GameSettings({
             </GameButton>
           )}
           <GameButton onClick={() => setPushDebugOpen(false)}>Close</GameButton>
+        </GameActions>
+      </GameModal>
+
+      <GameModal
+        open={blockedOpen}
+        onClose={() => setBlockedOpen(false)}
+        tone="info"
+        title="Blocked players"
+      >
+        {blockedIds.length === 0 ? (
+          <p className="set-confirm-text">You have not blocked anyone.</p>
+        ) : (
+          <ul className="set-blocked-list">
+            {blockedIds.map((id) => (
+              <li key={id} className="set-blocked-item">
+                <span>{blockedMap[id]?.name || 'Player'}</span>
+                <GameButton
+                  size="sm"
+                  variant="neutral"
+                  onClick={() => unblockPlayer(id)}
+                >
+                  Unblock
+                </GameButton>
+              </li>
+            ))}
+          </ul>
+        )}
+        <GameActions>
+          <GameButton onClick={() => setBlockedOpen(false)}>Close</GameButton>
         </GameActions>
       </GameModal>
 
