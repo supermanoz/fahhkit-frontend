@@ -96,7 +96,8 @@ export function buildRunPayload(run, { offline = false } = {}) {
     points: thinPoints(
       pointsWithinRun(run.points, epochMs(run.startedAt), epochMs(run.endedAt))
     ),
-    distance: run.distance,
+    // One decimal (duration is already whole seconds): no 16-digit floats.
+    distance: Math.round(run.distance * 10) / 10,
     duration: run.duration,
     startedAt: toLocalDateTimeString(new Date(run.startedAt)),
     endedAt: toLocalDateTimeString(new Date(run.endedAt)),
