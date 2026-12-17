@@ -8,6 +8,7 @@ import {
 } from '../utils/run'
 import { createLivePace, livePaceLabel } from '../utils/livePace'
 import { createRunCurve } from '../utils/runCurve'
+import { suspectedVehicle } from '../utils/vehicleSuspicion'
 import {
   usableAltitude,
   withoutFirstFixElevationJump,
@@ -1182,6 +1183,8 @@ export function useRunTracker() {
         stepsSource: stepSelection.source,
         disputes: disputesRef.current,
       }
+      // Whole-run audit flag (fast on average, no running gait); null = unknown.
+      result.suspectedVehicle = suspectedVehicle(result)
       // Calibration log (debug flag only, off by default): raw vs credited
       // length, fixes held as drift, accuracy histogram - for tuning
       // DISTANCE_FILTER_CONFIG against real-phone runs.
@@ -1234,6 +1237,7 @@ export function useRunTracker() {
               stepCount: refined.steps,
               stepsSource: refined.source,
             }
+            updated.suspectedVehicle = suspectedVehicle(updated)
             persistStopped(updated)
             setPendingRun((p) =>
               p && p.clientRunId === result.clientRunId ? updated : p

@@ -124,6 +124,12 @@ export function buildRunPayload(run, { offline = false } = {}) {
     // docs/indoor-training-backend-ask.md); today it is ignored.
     indoor: run.isIndoor ? true : undefined,
     distanceSource: run.isIndoor ? run.distanceSource || 'manual' : undefined,
+    // Whole-run audit flag from stop() (fast on average, no running gait);
+    // absent when unknown.
+    suspectedVehicle:
+      typeof run.suspectedVehicle === 'boolean'
+        ? run.suspectedVehicle
+        : undefined,
     offline: Boolean(offline),
     appVersion: version ? String(version).slice(0, 32) : undefined,
     platform: clientPlatform(),
