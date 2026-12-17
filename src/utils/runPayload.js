@@ -116,7 +116,7 @@ export function buildRunPayload(run, { offline = false } = {}) {
     // docs/indoor-training-backend-ask.md); today it is ignored.
     indoor: run.isIndoor ? true : undefined,
     distanceSource: run.isIndoor ? run.distanceSource || 'manual' : undefined,
-    offline: offline ? true : undefined,
+    offline: Boolean(offline),
     appVersion: version ? String(version).slice(0, 32) : undefined,
     platform: clientPlatform(),
   }
