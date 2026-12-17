@@ -27,7 +27,7 @@
 //   estimate(): POSITION-FIRST for every fix: the chord between lightly
 //               smoothed positions (EMA 0.5, 0.25 for fixes worse than
 //               dopplerAboveAccuracyM), decimated to a minimum vertex spacing
-//               (max(vertexMinM, vertexAccuracyFactor x accuracy)) and deflated by 0.22 x
+//               (max(vertexMinM, 1.5 x accuracy)) and deflated by 0.22 x
 //               accuracy in quadrature so wobble adds no length. The
 //               chip's (Doppler) speed is only a CAP (1.5 x speed x time), never
 //               credited as speed x dt; every increment is also capped at
@@ -35,7 +35,7 @@
 //
 // TUNED CONSTANTS (calibrated against src/test/fraudSim.js, 20 seeds, no chip
 // speed, 13-15 m accuracy) - the existing fraudSim thresholds bound them:
-//   vertexAccuracyFactor 0.6   min vertex spacing = max(3 m, 0.6 x accuracy)
+//   vertexAccuracyFactor 1.5   min vertex spacing = max(3 m, 1.5 x accuracy)
 //   hopNoiseFactor       0.22  each chord loses 0.22 x accuracy in quadrature
 //   bufferMax            8     20 breaks the "chip stuck at 0.5 m/s" test
 // Known bias: +2-3 % mean at 1.0 m/s (worst single run ~ +5 %), +0.3-2 % at
@@ -94,7 +94,7 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   smoothingAlpha: 0.5,
   smoothingAlphaPoor: 0.25,
   vertexMinM: 3,
-  vertexAccuracyFactor: 0.6,
+  vertexAccuracyFactor: 1.5,
   // Each credited chord loses hopNoiseFactor x accuracy of noise in quadrature.
   hopNoiseFactor: 0.22,
   // Fixes in a row at ~0 speed that end MOVING.
