@@ -273,6 +273,11 @@
     linear-gradient(#fff6d6, #fff6d6) padding-box,
     var(--candy-6) border-box;
 }
+.season-winter .raid-chip.is-soon .raid-chip-body {
+  background:
+    linear-gradient(#ece8f1, #ece8f1) padding-box,
+    var(--candy-6) border-box;
+}
 .season-winter .raid-screen {
   --raid-night-a: #3d5fa8;
   --raid-night-b: #1a2450;
@@ -312,4 +317,20 @@
 .season-winter .raid-option.is-picked {
   background: #e8f4ff;
   box-shadow: 0 0 0 3px #4aa8f0;
+}
+
+/* ---- Territory card arrows: the candy frame on the round buttons and the
+   "2 / 4" counter. Static (no motion). ---- */
+.season-winter .tf-step {
+  border: 5px solid transparent;
+  background:
+    linear-gradient(#f8f6f2, #f8f6f2) padding-box,
+    var(--candy-6) border-box;
+  box-shadow: inset 0 0 0 1px #2a2438;
+}
+.season-winter .tf-step:disabled {
+  opacity: 0.45;
+}
+.season-winter .tf-count {
+  background: #ffe9a8;
 }

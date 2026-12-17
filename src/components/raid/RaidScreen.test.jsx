@@ -94,7 +94,9 @@ describe('layout', () => {
     expect(screen.getByText(/Guardian of the frozen pass/)).toBeTruthy()
     // 5000 - 2100.4 -> 2,900 left (rounded up, never 0 while alive)
     expect(screen.getByTestId('raid-hp').textContent).toBe('2,900 / 5,000')
-    expect(screen.getByText(/Ends in/)).toBeTruthy()
+    expect(document.querySelector('.raid-time-pill').textContent).toMatch(
+      / left$/
+    )
     await screen.findByText('Sita')
   })
 
@@ -148,6 +150,18 @@ describe('Join (free raid, not registered)', () => {
     expect(client.postJson).toHaveBeenCalledWith('/v1/event/e1/register')
     expect(ext.openPaymentExternal).not.toHaveBeenCalled()
     expect(takeRaidPaymentReturn()).toBe(false)
+  })
+
+  it('says "Tick the box to join" until the terms are ticked', async () => {
+    show(unreg())
+    const join = await btn('Join the raid')
+    expect(screen.getByTestId('raid-terms-hint').textContent).toBe(
+      'Tick the box to join'
+    )
+    expect(join.disabled).toBe(true)
+    await userEvent.click(screen.getByRole('checkbox'))
+    expect(screen.queryByTestId('raid-terms-hint')).toBeNull()
+    expect(join.disabled).toBe(false)
   })
 
   it('a registration error is shown and the raid is still re-read', async () => {

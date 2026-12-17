@@ -61,6 +61,8 @@ import TerritoryPopup from '../components/TerritoryPopup'
 import ErrorBoundary from '../components/ErrorBoundary'
 import TerritoryHistory from '../components/TerritoryHistory'
 import { focusFromRow, mapFocusBlockedReason } from '../utils/territoryHistory'
+import { ownerTerritories, stepFromRef } from '../utils/territoryCycle'
+import TerritoryStepButton from '../components/TerritoryStepButton'
 import PvpResultPopup from '../components/PvpResultPopup'
 import { usePvpPostRun } from '../hooks/usePvpPostRun'
 import { useRivalHeroes } from '../hooks/useRivalHeroes'
@@ -312,6 +314,7 @@ import WelcomeBonusModal from '../components/WelcomeBonusModal'
 import {
   popupBlockedBy,
   ambientAllowed,
+  hudViewOpen,
   ambientWaitLeft,
   AMBIENT_MAX_WAIT_MS,
 } from '../utils/popupQueue'
@@ -422,7 +425,7 @@ import { useRunSync } from '../hooks/useRunSync'
 import { useBlockedSync } from '../hooks/useBlockedSync'
 import { useRaid, useRaidClock, useRaidLiveEventId } from '../hooks/useRaid'
 import { applyLiveRaid } from '../state/raidStore'
-import { isChipVisible } from '../utils/raidState'
+import { isChipVisible, isComingSoonVisible } from '../utils/raidState'
 import {
   PREFLIGHT_COPY,
   alreadyUploaded,
@@ -438,6 +441,7 @@ import RaidFightConfirm from '../components/raid/RaidFightConfirm'
 import RaidFightView from '../components/raid/RaidFightView'
 import RaidRejectedDiscardConfirm from '../components/raid/RaidRejectedDiscardConfirm'
 import RaidChip from '../components/raid/RaidChip'
+import { RaidSoonChip, RaidSoonDialog } from '../components/raid/RaidComingSoon'
 import RaidDefeatPopup from '../components/raid/RaidDefeatPopup'
 import RaidRewardPicker from '../components/raid/RaidRewardPicker'
 import { useRaidPopup } from '../hooks/useRaidPopup'
@@ -2752,6 +2756,8 @@ function GamePageInner() {
   const raid = raidFeed.raid
   const raidNow = useRaidClock(Boolean(raid))
   const [raidOpen, setRaidOpen] = useState(false)
+  // "Coming soon" dialog (only reachable from the placeholder chip).
+  const [raidSoonOpen, setRaidSoonOpen] = useState(false)
   // "One run only" confirm (the raid, once the server said the fight is open)
   // and the Fight tap's own busy flag.
   const [raidFightConfirm, setRaidFightConfirm] = useState(null)
@@ -2766,8 +2772,17 @@ function GamePageInner() {
   useEffect(() => {
     if (raidOpen && raidScreenGone) setRaidOpen(false)
   }, [raidOpen, raidScreenGone])
+  const raidSoonGone =
+    !RAID_ENABLED ||
+    !isAuthed ||
+    !isComingSoonVisible(raidFeed) ||
+    tracker.status === 'tracking'
+  useEffect(() => {
+    if (raidSoonOpen && raidSoonGone) setRaidSoonOpen(false)
+  }, [raidSoonOpen, raidSoonGone])
   const popupBase =
     raidOpen ||
+    raidSoonOpen ||
     needsNickname ||
     tracker.status === 'tracking' ||
     Boolean(tracker.pendingRun) ||
@@ -4599,6 +4614,65 @@ function GamePageInner() {
   const focusScore = focusParcel
     ? parcelRunScore([focusParcel])
     : (territoryFocus?.rowScore ?? null)
+  // Left/right arrows on the card: the SAME owner's other territories, from
+  // the parcels already loaded (no by-user endpoint exists), largest first,
+  // capped at 50. Own land also reads myTerritories (may lie off the map view).
+  const focusOwnerId = territoryFocus?.userId ?? null
+  const focusInView = Boolean(territoryFocus)
+  const focusIsMine = Boolean(focusOwnerId) && focusOwnerId === user?.id
+  const focusSiblings = useMemo(
+    () =>
+      focusInView
+        ? ownerTerritories(
+            focusIsMine ? [...nearbyParcels, ...myTerritories] : nearbyParcels,
+            focusOwnerId
+          )
+        : [],
+    [focusInView, focusIsMine, focusOwnerId, nearbyParcels, myTerritories]
+  )
+  const focusIndex = focusSiblings.findIndex(
+    (p) => p.id === territoryFocus?.parcelId
+  )
+  // Hidden for a single territory (or when this one is not in the list).
+  const showStepArrows = focusSiblings.length > 1 && focusIndex >= 0
+  // The last id stepped to: fast taps can arrive before the next render.
+  const stepIdRef = useRef(null)
+  stepIdRef.current = territoryFocus?.parcelId ?? null
+  function handleStepTerritory(dir) {
+    const next = stepFromRef(focusSiblings, stepIdRef, dir)
+    if (!next) return
+    // Same view, new territory: the map layer re-fits on the new focus key
+    // (a fly already under way is superseded, not queued) and the outline
+    // follows. Owner, name and trophies stay; area/score/shield follow.
+    const shape = focusShapeOf(next, nearbyParcels)
+    const score = parcelRunScore([next])
+    setTerritoryFocus((f) => {
+      if (!f) return f
+      const focus = focusFromRow(
+        { id: next.id, ...shape },
+        { name: f.name, color: f.color }
+      )
+      if (!focus) return f
+      return {
+        ...f,
+        focus,
+        areaSqMeters: next.area,
+        parcelId: next.id,
+        rowScore: score,
+        entry: f.entry
+          ? {
+              ...f.entry,
+              areaSqMeters: next.area,
+              runScore: score,
+              points: next.points,
+              parcelIds: [next.id],
+              parcelId: next.id,
+              shieldedUntilMs: next.shieldedUntilMs ?? null,
+            }
+          : f.entry,
+      }
+    })
+  }
   // Owner's profile picture for the banner badge (flag when there is none).
   const focusAvatar = territoryFocus
     ? (territoryFocus.userId && territoryFocus.userId === user?.id
@@ -5991,14 +6065,17 @@ function GamePageInner() {
         screenOpen: raidOpen,
         confirmOpen: Boolean(raidFightConfirm),
         popup: raidPopup.kind,
+        soonOpen: raidSoonOpen,
       }) !== null,
     close: () => {
       const layer = raidBackTarget({
         screenOpen: raidOpen,
         confirmOpen: Boolean(raidFightConfirm),
         popup: raidPopup.kind,
+        soonOpen: raidSoonOpen,
       })
-      if (layer === 'confirm') setRaidFightConfirm(null)
+      if (layer === 'soon') setRaidSoonOpen(false)
+      else if (layer === 'confirm') setRaidFightConfirm(null)
       else if (layer === 'picker') raidPopup.closePicker()
       else if (layer === 'defeat') raidPopup.closeDefeat()
       else if (layer === 'screen') setRaidOpen(false)
@@ -6066,6 +6143,42 @@ function GamePageInner() {
       raidPopup.kind !== null ||
       dailyReward.state.open ||
       tour.active,
+    // Any overlay / detail view over the map: the territory card and focus
+    // (inspect) view with its back button, player profile, menu + its tabs
+    // (shop, leaderboard, club, me), coin shop, run viewer / share sheet,
+    // route viewer, sheets and confirm dialogs. Ambient HUD (weather, the raid
+    // chips) stays out of them and returns the moment they close.
+    view: hudViewOpen({
+      territoryFocus,
+      highlightedEntry,
+      viewingProfile,
+      menuOpen,
+      radialOpen,
+      coinShopOpen,
+      viewingRun,
+      viewingRoute,
+      offlineSavedRun,
+      shieldPick,
+      applyShieldFor,
+      colorPreview,
+      selectedHeroId,
+      trainingSheetOpen,
+      zoneSheetOpen,
+      stepsPromptOpen,
+      joinClubPromptOpen,
+      routeNamePromptOpen,
+      routeToDelete,
+      routeConfirmCancel,
+      legalDoc,
+      confirmAction,
+      storeChoice,
+      avatarChoice,
+      pvpGate,
+      completedRun,
+      saveError,
+      raidFightConfirm,
+      raidRejectConfirm,
+    }),
   }
   const weatherAllowed =
     announcementNotices.settled && ambientAllowed(hudHolding)
@@ -6073,16 +6186,13 @@ function GamePageInner() {
   // holds the HUD, and never over a run, a menu, a sheet or the raid screen
   // itself. Hidden when there is no raid, or when it ended without this
   // player fighting (utils/raidState.js isChipVisible).
-  const raidChipVisible =
-    RAID_ENABLED &&
-    isAuthed &&
-    isChipVisible(raid, raidNow) &&
-    !popupBase &&
-    !menuOpen &&
-    !radialOpen &&
-    !coinShopOpen &&
-    !viewingProfile &&
-    ambientAllowed(hudHolding)
+  const raidChipSlotFree =
+    RAID_ENABLED && isAuthed && !popupBase && ambientAllowed(hudHolding)
+  const raidChipVisible = raidChipSlotFree && isChipVisible(raid, raidNow)
+  // Same slot, same rules; only for a confirmed "no raid" answer. When a raid
+  // arrives both flags flip in the same render, so the live chip simply
+  // takes its place.
+  const raidSoonVisible = raidChipSlotFree && isComingSoonVisible(raidFeed)
   const weatherVisible = Boolean(weatherHype) && weatherAllowed
   useEffect(() => {
     if (!weatherHype) return
@@ -6529,6 +6639,13 @@ function GamePageInner() {
         )}
       {raidChipVisible && (
         <RaidChip raid={raid} now={raidNow} onOpen={() => setRaidOpen(true)} />
+      )}
+      {raidSoonVisible && <RaidSoonChip onOpen={() => setRaidSoonOpen(true)} />}
+      {RAID_ENABLED && (
+        <RaidSoonDialog
+          open={raidSoonOpen && !raidSoonGone}
+          onClose={() => setRaidSoonOpen(false)}
+        />
       )}
       {raidOpen && !raidScreenGone && (
         <RaidScreen
@@ -9146,89 +9263,120 @@ function GamePageInner() {
       <AnimatePresence>
         {territoryFocus && (
           <div className="territory-focus-wrap">
-            <motion.div
-              className="territory-focus-banner"
-              style={{
-                '--tf-color': territoryFocus.color || 'var(--gold, #f5b82e)',
-              }}
-              role="status"
-              data-testid="territory-focus-banner"
-              initial={reduceMotion ? { opacity: 0 } : { y: -90, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={reduceMotion ? { opacity: 0 } : { y: -90, opacity: 0 }}
-              transition={
-                reduceMotion
-                  ? { duration: 0.01 }
-                  : { type: 'spring', stiffness: 420, damping: 30 }
-              }
-            >
-              <span
-                className={`tf-badge${focusAvatar ? ' has-photo' : ''}`}
-                aria-hidden="true"
-              >
-                {focusAvatar ? (
-                  <AvatarWithBorder
-                    size={32}
-                    src={focusAvatar}
-                    name={territoryFocus.name}
-                    player={territoryFocus.entry}
-                    userId={territoryFocus.userId}
-                    mine={
-                      Boolean(territoryFocus.userId) &&
-                      territoryFocus.userId === user?.id
-                    }
-                    className="tf-avatar"
-                  />
-                ) : (
-                  <IconFlag />
-                )}
-              </span>
-              <span className="tf-text">
-                <span className="tf-name">
-                  {territoryFocus.name === 'Your' ? 'You' : territoryFocus.name}
-                </span>
-                {focusShieldUntil && (
-                  <LiveShieldBadge
-                    untilMs={focusShieldUntil}
-                    className="tf-shield"
-                  />
-                )}
-              </span>
-              {territoryFocus.areaSqMeters > 0 && (
-                <AreaText
-                  className="tf-chip"
-                  value={territoryFocus.areaSqMeters}
+            <div className="tf-row">
+              {showStepArrows && (
+                <TerritoryStepButton
+                  dir={-1}
+                  disabled={focusIndex <= 0}
+                  onClick={() => handleStepTerritory(-1)}
                 />
               )}
-              <span
-                className="tf-chip tf-score"
-                data-testid="territory-focus-score"
+              <motion.div
+                className="territory-focus-banner"
+                style={{
+                  '--tf-color': territoryFocus.color || 'var(--gold, #f5b82e)',
+                }}
+                role="status"
+                data-testid="territory-focus-banner"
+                initial={reduceMotion ? { opacity: 0 } : { y: -90, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={reduceMotion ? { opacity: 0 } : { y: -90, opacity: 0 }}
+                transition={
+                  reduceMotion
+                    ? { duration: 0.01 }
+                    : { type: 'spring', stiffness: 420, damping: 30 }
+                }
               >
-                <IconTrophy aria-hidden="true" />
-                <ScoreText value={focusScore} />
-              </span>
-              {territoryFocus.entry ? (
-                <GameButton
-                  variant="neutral"
-                  size="sm"
-                  className="territory-focus-more"
-                  onClick={openTerritoryPopupFromFocus}
-                  data-testid="territory-focus-more"
-                >
-                  View more
-                </GameButton>
-              ) : (
-                <GameButton
-                  variant="accent"
-                  size="sm"
-                  icon={<IconChevronLeft />}
-                  onClick={closeTerritoryFocus}
-                  data-testid="territory-focus-close"
-                >
-                  Back
-                </GameButton>
+                <div className="tf-top">
+                  <span
+                    className={`tf-badge${focusAvatar ? ' has-photo' : ''}`}
+                    aria-hidden="true"
+                  >
+                    {focusAvatar ? (
+                      <AvatarWithBorder
+                        size={32}
+                        src={focusAvatar}
+                        name={territoryFocus.name}
+                        player={territoryFocus.entry}
+                        userId={territoryFocus.userId}
+                        mine={
+                          Boolean(territoryFocus.userId) &&
+                          territoryFocus.userId === user?.id
+                        }
+                        className="tf-avatar"
+                      />
+                    ) : (
+                      <IconFlag />
+                    )}
+                  </span>
+                  <span className="tf-text">
+                    <span className="tf-name">
+                      {territoryFocus.name === 'Your'
+                        ? 'You'
+                        : territoryFocus.name}
+                    </span>
+                    {focusShieldUntil && (
+                      <LiveShieldBadge
+                        untilMs={focusShieldUntil}
+                        className="tf-shield"
+                      />
+                    )}
+                  </span>
+                  {territoryFocus.entry ? (
+                    <GameButton
+                      variant="neutral"
+                      size="sm"
+                      className="territory-focus-more"
+                      onClick={openTerritoryPopupFromFocus}
+                      data-testid="territory-focus-more"
+                    >
+                      View more
+                    </GameButton>
+                  ) : (
+                    <GameButton
+                      variant="accent"
+                      size="sm"
+                      icon={<IconChevronLeft />}
+                      onClick={closeTerritoryFocus}
+                      data-testid="territory-focus-close"
+                    >
+                      Back
+                    </GameButton>
+                  )}
+                </div>
+                <div className="tf-bottom">
+                  {territoryFocus.areaSqMeters > 0 && (
+                    <AreaText
+                      className="tf-chip"
+                      value={territoryFocus.areaSqMeters}
+                    />
+                  )}
+                  <span
+                    className="tf-chip tf-score"
+                    data-testid="territory-focus-score"
+                  >
+                    <IconTrophy aria-hidden="true" />
+                    <ScoreText value={focusScore} />
+                  </span>
+                  {showStepArrows && (
+                    <span
+                      className="tf-chip tf-count"
+                      data-testid="territory-step-count"
+                      aria-live="polite"
+                    >
+                      {focusIndex + 1} / {focusSiblings.length}
+                    </span>
+                  )}
+                </div>
+              </motion.div>
+              {showStepArrows && (
+                <TerritoryStepButton
+                  dir={1}
+                  disabled={focusIndex >= focusSiblings.length - 1}
+                  onClick={() => handleStepTerritory(1)}
+                />
               )}
-            </motion.div>
+            </div>
           </div>
         )}
       </AnimatePresence>

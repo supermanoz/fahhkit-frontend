@@ -32,6 +32,7 @@ describe('popup queue order', () => {
 import {
   activeHudTier,
   ambientAllowed,
+  hudViewOpen,
   ambientWaitLeft,
   AMBIENT_MAX_WAIT_MS,
   HUD_PRIORITY,
@@ -76,5 +77,26 @@ describe('HUD priority tiers', () => {
     expect(popupBlockedBy('daily', { raid: true })).toBe(true)
     expect(popupToShow({ daily: true, raid: true })).toBe('raid')
     expect(popupToShow({ raid: true, tour: true })).toBe('tour')
+  })
+})
+
+describe('overlay / detail views hold ambient HUD (weather, raid chips)', () => {
+  it('hudViewOpen is true when any flag is set, false when none', () => {
+    expect(hudViewOpen()).toBe(false)
+    expect(hudViewOpen({ a: null, b: false, c: undefined, d: 0 })).toBe(false)
+    expect(hudViewOpen({ territoryFocus: { focus: {} } })).toBe(true)
+    expect(hudViewOpen({ menuOpen: false, viewingProfile: { id: 1 } })).toBe(
+      true
+    )
+  })
+  it('an open view blocks ambient, and it returns when the view closes', () => {
+    expect(ambientAllowed({ view: true })).toBe(false)
+    expect(ambientAllowed({ view: hudViewOpen({ x: null }) })).toBe(true)
+  })
+  it('a view does not change which popup tier is active', () => {
+    expect(activeHudTier({ view: true })).toBeNull()
+    expect(activeHudTier({ view: true, important: true })).toBe(
+      HUD_PRIORITY.IMPORTANT
+    )
   })
 })

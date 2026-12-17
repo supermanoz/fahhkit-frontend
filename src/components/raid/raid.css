@@ -9,6 +9,10 @@
   --raid-night-a: #4a2f78;
   --raid-night-b: #1f1533;
   --raid-hp-track: #3a2d4a;
+  /* Text on the light panels: ink for primary, a softer violet-grey for
+     secondary (the stroke is only for big titles and numbers). */
+  --raid-ink: #2a2438;
+  --raid-ink-2: #6b6480;
 }
 
 /* ---- chip (main screen, under the level bar) ---- */
@@ -52,6 +56,8 @@
 .raid-chip-art {
   width: 100%;
   height: 100%;
+  box-sizing: border-box;
+  padding: 4px;
   object-fit: contain;
 }
 .raid-chip-crown {
@@ -78,7 +84,7 @@
   font-family: var(--font-display);
   font-size: 16px;
   line-height: 1.05;
-  color: var(--ink);
+  color: var(--raid-ink);
   letter-spacing: 0.02em;
 }
 .raid-chip-sub {
@@ -89,7 +95,7 @@
   font-size: 12px;
   font-weight: 800;
   line-height: 1.1;
-  color: var(--text-muted-dark);
+  color: var(--raid-ink-2);
   white-space: nowrap;
 }
 .raid-chip-check {
@@ -122,6 +128,55 @@
   background: #fff6d6;
 }
 
+/* ---- "Coming soon" placeholder chip: the same frame, muted. The portrait is a
+   locked silhouette drawn by the component (no image). Static: no motion. ---- */
+.raid-chip.is-soon .raid-chip-face {
+  background: radial-gradient(circle at 50% 35%, #8b82a3, #3a3350);
+}
+.raid-chip.is-soon .raid-chip-body {
+  background: #ece8f1;
+}
+.raid-soon-art {
+  opacity: 0.9;
+}
+.raid-soon-lock {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40%;
+  height: 40%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  /* The icon's own fill must not paint a block behind the strokes. */
+  fill: none;
+}
+.raid-soon-lock * {
+  fill: none;
+}
+.raid-soon-lock-ink {
+  color: var(--raid-ink);
+  stroke-width: 4.4;
+}
+.raid-soon-lock-white {
+  color: #fff;
+  stroke-width: 2.2;
+}
+/* Takes the bar's place, invisibly: same height, no empty bar. */
+.raid-chip.is-soon .raid-soon-spacer {
+  visibility: hidden;
+}
+.raid-soon-text {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--raid-ink, #2a2438);
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  paint-order: normal;
+}
+
 /* ---- raid screen ---- */
 .raid-screen {
   position: absolute;
@@ -140,15 +195,16 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  height: clamp(250px, 40%, 340px);
-  padding: calc(var(--safe-top, 0px) + 10px) 16px 22px;
+  justify-content: flex-start;
+  gap: 8px;
+  /* Art, then name, then tagline - stacked, never layered. The top padding
+     clears the status bar and the back button. */
+  padding: calc(var(--safe-top, 0px) + 12px) 16px 24px;
   background:
     radial-gradient(
-      ellipse at 50% 38%,
-      rgba(160, 120, 230, 0.45),
-      transparent 62%
+      ellipse at 50% 34%,
+      rgba(170, 130, 255, 0.55),
+      transparent 66%
     ),
     linear-gradient(180deg, var(--raid-night-a), var(--raid-night-b));
 }
@@ -174,17 +230,28 @@
   height: 22px;
 }
 .raid-hero-art {
-  position: absolute;
-  top: calc(var(--safe-top, 0px) + 18px);
-  left: 50%;
-  translate: -50% 0;
-  height: calc(100% - var(--safe-top, 0px) - 70px);
+  display: block;
+  flex: 0 0 auto;
+  /* Capped so the HP and the fighters stay on screen on a short phone. */
+  max-height: clamp(110px, 24vh, 200px);
+  max-width: min(70%, 270px);
   width: auto;
-  max-width: 78%;
-  aspect-ratio: 1;
+  height: auto;
   object-fit: contain;
   pointer-events: none;
   user-select: none;
+  /* Soft drop shadow that follows the art's own outline (static, no motion). */
+  filter: drop-shadow(0 8px 14px rgba(8, 4, 30, 0.45));
+}
+/* Opaque art (a photo, not a cut-out) gets soft corners instead of a hard
+   square; the box hugs the picture, so a cut-out PNG looks the same as before. */
+img.raid-hero-art {
+  border-radius: 18px;
+}
+/* The built-in placeholder has no size of its own. */
+svg.raid-hero-art {
+  width: clamp(110px, 24vh, 200px);
+  height: clamp(110px, 24vh, 200px);
 }
 .raid-name {
   position: relative;
@@ -206,13 +273,13 @@
   margin: 0;
   max-width: 90%;
   padding: 3px 14px;
-  border: 3px solid var(--ink);
+  border: 2px solid var(--raid-ink);
   border-radius: 999px;
-  background: #fff;
-  font-size: 12px;
+  background: #ffd75e;
+  font-size: 13px;
   font-weight: 800;
   text-align: center;
-  color: var(--ink);
+  color: var(--raid-ink);
 }
 .raid-snow {
   position: absolute;
@@ -241,23 +308,60 @@
 
 .raid-hp-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.raid-hp-label {
+.raid-hp-label,
+.raid-top-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--raid-ink-2);
+}
+.raid-time-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 2px solid var(--raid-ink);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--raid-ink);
+  white-space: nowrap;
+}
+.raid-time-icon {
+  width: 13px;
+  height: 13px;
+}
+.raid-hp-big {
   font-family: var(--font-display);
-  font-size: 15px;
-  letter-spacing: 0.03em;
+  color: var(--raid-ink);
 }
 .raid-hp-num {
-  font-family: var(--font-display);
   font-size: 16px;
+}
+.raid-hp-num b {
+  font-size: 28px;
+  font-weight: 400;
+}
+.raid-hp-unit {
+  font-size: 14px;
+}
+.raid-hp-pct {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--raid-ink-2);
 }
 .raid-hp-bar {
   height: 24px;
   margin: 4px 0 6px;
-  border: 3px solid var(--ink);
+  border: 3px solid var(--raid-ink);
   border-radius: 999px;
   background: var(--raid-hp-track);
   overflow: hidden;
@@ -275,28 +379,25 @@
   transition: transform 0.8s ease;
 }
 .raid-hp-sub {
+  margin: 0;
   font-size: 12px;
   font-weight: 800;
-  color: var(--text-muted-dark);
+  color: var(--raid-ink-2);
 }
 
 .raid-top {
-  border: 3px solid var(--ink);
-  border-radius: 16px;
-  background: #faf6ea;
+  border: 3px solid var(--raid-ink);
+  border-radius: 18px;
+  background: #fff;
   overflow: hidden;
 }
 .raid-top-title {
-  margin: 0;
-  padding: 8px 14px 4px;
-  font-family: var(--font-display);
-  font-size: 15px;
-  letter-spacing: 0.03em;
+  padding: 10px 14px 6px;
 }
 .raid-top-list {
   list-style: none;
   margin: 0;
-  padding: 0 14px;
+  padding: 0;
   max-height: 178px;
   overflow-y: auto;
 }
@@ -304,32 +405,40 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 38px;
-  border-bottom: 2px dashed var(--border-soft);
+  min-height: 40px;
+  padding: 0 14px;
+  border-top: 1px solid #ece7f2;
   font-weight: 800;
   font-size: 14px;
-}
-.raid-fighter:last-child {
-  border-bottom: none;
+  color: var(--raid-ink);
 }
 .raid-fighter.is-me {
-  color: var(--gold-text);
+  background: #ffe9d2;
 }
+/* Rank medals: gold / silver / bronze, plain numbers after that. */
 .raid-rank {
-  width: 18px;
-  font-family: var(--font-display);
-  font-size: 15px;
-  text-align: center;
-  color: var(--text-muted-dark);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--raid-ink);
+  border-radius: 50%;
+  background: #fff;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--raid-ink);
 }
 .raid-rank-1 {
-  color: #c99a00;
+  background: #ffd75e;
 }
 .raid-rank-2 {
-  color: #8a8a96;
+  background: #d9dde6;
 }
 .raid-rank-3 {
-  color: #a8672c;
+  background: #e9a566;
 }
 .raid-fighter-name {
   flex: 1 1 auto;
@@ -341,25 +450,36 @@
 .raid-fighter-dmg {
   flex-shrink: 0;
   font-family: var(--font-body);
-  font-weight: 900;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
 .raid-top-empty {
-  padding: 14px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 14px 16px;
   text-align: center;
+  font-size: 14px;
   font-weight: 800;
-  color: var(--text-muted-dark);
+  color: var(--raid-ink-2);
+}
+.raid-top-empty-icon {
+  width: 34px;
+  height: 34px;
+  color: var(--raid-ink-2);
 }
 .raid-you {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 9px 14px;
-  border-top: 3px solid var(--ink);
-  background: var(--gold-tint);
-  font-weight: 900;
+  padding: 10px 14px;
+  border-top: 3px solid var(--raid-ink);
+  background: #ffe9d2;
+  font-weight: 800;
   font-size: 14px;
+  color: var(--raid-ink);
 }
 
 .raid-note,
@@ -368,7 +488,7 @@
   font-size: 13px;
   font-weight: 800;
   text-align: center;
-  color: var(--text-muted-dark);
+  color: var(--raid-ink-2);
 }
 .raid-error {
   color: var(--red-text);
@@ -414,6 +534,76 @@
   color: var(--text-muted-dark);
 }
 
+/* ---- small text is plain ----
+   Everything in /game gets a white-on-black stroke + shadow from a global
+   rule. That is right for titles and big numbers (the boss name, the Fight
+   button, damage numbers) and muddy on small text, so the small text of the
+   raid screen and chip opts out. */
+.raid-hp-label,
+.raid-time-pill,
+.raid-time-pill *,
+.raid-hp-big,
+.raid-hp-big *,
+.raid-hp-pct,
+.raid-hp-sub,
+.raid-tagline,
+.raid-top-title,
+.raid-fighter,
+.raid-fighter *,
+.raid-rank,
+.raid-top-empty,
+.raid-you,
+.raid-you *,
+.raid-note,
+.raid-error,
+.raid-hint,
+.raid-link,
+.raid-screen .terms-agreement,
+.raid-screen .terms-agreement *,
+.raid-chip-title,
+.raid-chip-sub {
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  paint-order: normal;
+}
+/* "Already fought" / "Raid over": a clear grey button, not a faded one. */
+.gbtn.raid-btn-done,
+.gbtn.raid-btn-done:disabled {
+  --b-a: #d4d8e4;
+  --b-b: #aab0c4;
+  --b-c: #858ca6;
+  opacity: 1;
+}
+.raid-btn-done-check {
+  width: 22px;
+  height: 22px;
+  margin-left: 6px;
+  vertical-align: -4px;
+}
+
+/* ---- join: the terms box uses the raid card look, not the website's dark
+   glass, so the whole area does not read as disabled ---- */
+.raid-screen .terms-agreement {
+  margin: 0;
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  background: #faf6ea;
+  color: var(--ink);
+  font-weight: 700;
+}
+.raid-screen .terms-agreement-link {
+  color: var(--red-text);
+  font-weight: 900;
+  text-decoration: underline;
+}
+.raid-hint {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 900;
+  text-align: center;
+  color: var(--red-text);
+}
+
 /* ---- in-run boss view ----
    Sits over the live map (which stays mounted underneath). Everything that
    moves is transform / opacity, started from JS with element.animate(): no
@@ -424,7 +614,9 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: calc(var(--hud-top, 0px) + 8px);
+  /* Under the HUD row (level / XP / coins / chest): --hud-bottom is the
+     HUD's own bottom edge, safe area included. */
+  top: calc(var(--hud-bottom, 70px) + 8px);
   z-index: 560;
   display: flex;
   flex-direction: column;
@@ -452,10 +644,17 @@
   text-shadow: 0 2px 0 rgba(31, 21, 51, 0.85);
 }
 .rf-hp-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--font-display, 'Lilita One', sans-serif);
   font-size: 18px;
 }
+/* "HP / total" is never cut or wrapped; the name gives way instead. */
 .rf-hp-num {
+  flex: 0 0 auto;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 800;
 }
@@ -497,19 +696,33 @@
 }
 .rf-stage {
   position: relative;
-  width: min(62vw, 300px);
+  /* About 270px wide, never more than 38% of the screen height, so the map
+     and the stats card stay visible. */
+  width: min(270px, calc(38 * var(--dvh, 1vh)), 100%);
   aspect-ratio: 1 / 1;
 }
 .rf-boss {
   position: absolute;
   inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   will-change: transform;
 }
 .rf-boss-img {
   display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+/* Cut-out art keeps its shape; opaque art sits in a rounded frame, not a hard
+   square (the box hugs the picture). */
+img.rf-boss-img {
+  border-radius: 18px;
+}
+svg.rf-boss-img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
 }
 .rf-flash,
 .rf-tint,

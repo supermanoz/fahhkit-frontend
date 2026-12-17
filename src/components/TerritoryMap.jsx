@@ -889,7 +889,12 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
       // clipped for the whole fly. Far targets jump instead of flying.
       const far = !map.getBounds().pad(0.9).contains(b.getCenter())
       focusLog(`fit animate=${animate} far=${far}`)
-      if (animate && !far) {
+      // Reduced motion: jump, don't fly. A newer flyToBounds (the arrows tapped
+      // again) stops the one still under way, so nothing queues up.
+      const calm =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+      if (animate && !far && !calm) {
         map.flyToBounds(b, { ...opts, duration: TERRITORY_FOCUS_FLY_SECONDS })
       } else {
         map.fitBounds(b, { ...opts, animate: false })

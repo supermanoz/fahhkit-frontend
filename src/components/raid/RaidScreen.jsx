@@ -3,7 +3,7 @@ import { useState } from 'react'
 import GameButton from '../ui/GameButton'
 import Avatar from '../../game/ui/Avatar'
 import TermsAgreement from '../TermsAgreement'
-import { IconChevronLeft } from '../GameIcons'
+import { IconCheck, IconChevronLeft, IconClock, IconSwords } from '../GameIcons'
 import { resolveFileUrl } from '../../api/client'
 import { useEventRegistration } from '../../hooks/useEventRegistration'
 import { useRaidClock } from '../../hooks/useRaid'
@@ -139,12 +139,21 @@ export default function RaidScreen({
     )
   } else {
     button = (
-      <GameButton variant="neutral" size="lg" fullWidth disabled>
+      <GameButton
+        variant="neutral"
+        size="lg"
+        fullWidth
+        disabled
+        className="raid-btn-done"
+      >
         {action === RAID_ACTION.FOUGHT
           ? 'Already fought'
           : raid.defeated
             ? 'Boss defeated'
             : 'Raid over'}
+        {action === RAID_ACTION.FOUGHT && (
+          <IconCheck className="raid-btn-done-check" aria-hidden="true" />
+        )}
       </GameButton>
     )
   }
@@ -191,9 +200,23 @@ export default function RaidScreen({
         <section className="raid-hp">
           <div className="raid-hp-row">
             <span className="raid-hp-label">BOSS HP</span>
-            <span className="raid-hp-num" data-testid="raid-hp">
-              {formatNumber(remainingHp(raid))} /{' '}
-              {formatNumber(Math.round(raid.targetScore))}
+            <span className="raid-time-pill">
+              <IconClock className="raid-time-icon" aria-hidden="true" />
+              {raid.defeated
+                ? 'Defeated'
+                : `${formatTimeLeft(raidMsLeft(raid, now))} left`}
+            </span>
+          </div>
+          <div className="raid-hp-row">
+            <span className="raid-hp-big">
+              <span className="raid-hp-num" data-testid="raid-hp">
+                <b>{formatNumber(remainingHp(raid))}</b> /{' '}
+                {formatNumber(Math.round(raid.targetScore))}
+              </span>
+              <span className="raid-hp-unit"> HP</span>
+            </span>
+            <span className="raid-hp-pct">
+              {Math.round(left * 100)}%{left < 1 ? ' left' : ''}
             </span>
           </div>
           <div
@@ -209,14 +232,9 @@ export default function RaidScreen({
               style={{ transform: `scaleX(${left})` }}
             />
           </div>
-          <div className="raid-hp-row raid-hp-sub">
-            <span>Everyone&apos;s runs hit it together</span>
-            <span>
-              {raid.defeated
-                ? 'Defeated'
-                : `Ends in ${formatTimeLeft(raidMsLeft(raid, now))}`}
-            </span>
-          </div>
+          <p className="raid-hp-sub">
+            Everyone&apos;s runs hit the boss together.
+          </p>
         </section>
 
         <section className="raid-top" aria-label="Top fighters">
@@ -238,6 +256,10 @@ export default function RaidScreen({
               </li>
             ) : data.top.length === 0 ? (
               <li className="raid-top-empty">
+                <IconSwords
+                  className="raid-top-empty-icon"
+                  aria-hidden="true"
+                />
                 No one has fought yet. Be the first!
               </li>
             ) : (
@@ -284,6 +306,11 @@ export default function RaidScreen({
             checked={agreed}
             onChange={setAgreed}
           />
+        )}
+        {needsEntry && feeKnown && needsTerms && !agreed && (
+          <p className="raid-hint" data-testid="raid-terms-hint">
+            Tick the box to {action === RAID_ACTION.PAY ? 'pay' : 'join'}
+          </p>
         )}
         {registration.registerError && (
           <p className="raid-error" role="alert">

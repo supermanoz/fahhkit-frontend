@@ -1,0 +1,181 @@
+.rm-wrap .create-event-inner {
+  max-width: 900px;
+}
+.rm-section {
+  position: relative;
+  z-index: 1;
+  padding: 24px;
+  margin-bottom: 24px;
+}
+.rm-section h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+.rm-sub {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.rm-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.rm-row select {
+  min-width: 220px;
+}
+.rm-warn {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff4d6;
+  color: #6b4b00;
+  font-size: 13px;
+}
+.rm-hint {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.rm-boss-preview {
+  width: 96px;
+  height: 96px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  background: #fff;
+}
+.rm-reward {
+  display: grid;
+  grid-template-columns: 130px 1fr 1fr 90px auto auto;
+  gap: 8px;
+  align-items: end;
+  padding: 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.6);
+}
+.rm-reward .field {
+  margin: 0;
+}
+.rm-group {
+  padding: 12px;
+  margin-bottom: 14px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+.rm-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.rm-errors {
+  margin: 8px 0;
+  padding-left: 18px;
+  color: #b3261e;
+  font-size: 13px;
+}
+.rm-checklist {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+.rm-checklist li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 0;
+  font-size: 14px;
+}
+.rm-checklist .is-ok {
+  color: #1d7a3a;
+}
+.rm-checklist .is-no {
+  color: #b3261e;
+}
+.rm-live {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.rm-stat {
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--border);
+}
+.rm-stat b {
+  display: block;
+  font-size: 20px;
+}
+.rm-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+/* The real chip/screen are absolutely positioned inside the game; here they
+   sit in a small phone-shaped box. */
+.rm-phone {
+  position: relative;
+  width: 300px;
+  min-height: 120px;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: #2c2540;
+  --hud-top: 0px;
+}
+.rm-phone .raid-chip {
+  position: relative;
+  top: auto;
+  left: auto;
+  margin: 12px;
+}
+.rm-phone .raid-screen {
+  position: relative;
+  inset: auto;
+  min-height: 420px;
+}
+@media (max-width: 720px) {
+  .rm-reward {
+    grid-template-columns: 1fr 1fr;
+  }
+  .rm-live {
+    grid-template-columns: 1fr;
+  }
+}
+.rm-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ece7f5;
+  color: #5a4a80;
+  font-size: 12px;
+  font-weight: 700;
+}
+.rm-advanced {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.rm-advanced summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.rm-link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--brand-dark);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+.rm-danger {
+  border-color: #b3261e;
+  color: #b3261e;
+}

@@ -27,6 +27,13 @@ export function isChipVisible(raid, now = Date.now()) {
   return isRaidLive(raid, now) || Boolean(raid.iHaveFought)
 }
 
+// "Boss Raid · Coming soon" is for a CONFIRMED empty answer only: the first
+// /v1/raid/latest answer has arrived (`loaded`) and it was null. An error, a
+// 404, being offline or not having asked yet all leave `loaded` false (the
+// store keeps what it had), so none of them shows it.
+export const isComingSoonVisible = ({ loaded, raid } = {}) =>
+  Boolean(loaded) && !raid
+
 export const RAID_ACTION = Object.freeze({
   JOIN: 'join',
   PAY: 'pay',

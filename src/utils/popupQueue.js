@@ -43,9 +43,17 @@ export function activeHudTier({ broadcast, important } = {}) {
   return null
 }
 
-// Ambient banners only show when no higher tier holds the HUD.
+// A full or partial overlay / detail view covers the map (menu, shop, profile,
+// territory card or focus view, run viewer, sheets...). `views` is a bag of
+// named flags (the name documents what it is); any truthy one counts.
+export function hudViewOpen(views = {}) {
+  return Object.values(views).some(Boolean)
+}
+
+// Ambient banners and chips only show when no higher tier holds the HUD and no
+// overlay / detail view (`holding.view`, see hudViewOpen) is covering the map.
 export function ambientAllowed(holding = {}) {
-  return activeHudTier(holding) === null
+  return activeHudTier(holding) === null && !holding.view
 }
 
 // ms an ambient banner may still wait (0 = its window passed: drop it).
