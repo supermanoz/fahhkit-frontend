@@ -105,8 +105,8 @@ describe('buildRunPayload backend fields (offline / steps / elevation)', () => {
     })
     expect(body.endedAtEpochMs).toBe(Date.parse('2025-01-01T10:07:00Z'))
   })
-  it('offline marker only when queued; platform is one the server accepts', () => {
-    expect(buildRunPayload(base).offline).toBeUndefined()
+  it('offline is false online and true when queued; platform is one the server accepts', () => {
+    expect(buildRunPayload(base).offline).toBe(false)
     expect(buildRunPayload(base, { offline: true }).offline).toBe(true)
     expect(['ios', 'android', 'web']).toContain(buildRunPayload(base).platform)
   })
