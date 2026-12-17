@@ -1,0 +1,225 @@
+import {
+  estimateDamage,
+  formatDamage,
+  hpRemainingFraction,
+  optimisticScore,
+} from './raidState'
+
+// The brain of the in-run boss view. Pure: no React, no DOM, no timers - the
+// view feeds it a sample once a second and a server push whenever one arrives,
+// and it answers with plain numbers. Keeping it out of React is the point: the
+// only thing React ever hears is a PHASE change (a handful per fight).
+
+// ---- phases ------------------------------------------------------------------
+// By the share of the boss's HP still standing:
+//   full     100% down to 58%   untouched look
+//   hurt     below 58%          hurt look
+//   critical below 25%          cracks + red tint
+export const PHASE = Object.freeze({
+  FULL: 'full',
+  HURT: 'hurt',
+  CRITICAL: 'critical',
+})
+export const HURT_BELOW = 0.58
+export const CRITICAL_BELOW = 0.25
+// The marks on the HP bar (share of HP LOST).
+export const HP_TICKS = Object.freeze([0.25, 0.5, 0.75])
+
+export function fightPhase(remaining) {
+  const f = Number(remaining)
+  if (!Number.isFinite(f)) return PHASE.FULL
+  if (f < CRITICAL_BELOW) return PHASE.CRITICAL
+  if (f < HURT_BELOW) return PHASE.HURT
+  return PHASE.FULL
+}
+
+// ---- the damage-number pool --------------------------------------------------
+// A fixed few nodes reused in turn: a new hit takes the next slot, so one that
+// is still floating is simply recycled. Nothing is ever created or removed
+// during a fight.
+export const DAMAGE_POOL_SIZE = 3
+export class DamagePool {
+  constructor(size = DAMAGE_POOL_SIZE) {
+    this.size = size
+    this.cursor = 0
+    this.uses = 0
+  }
+  // The slot index (0..size-1) for the next hit.
+  next() {
+    const i = this.cursor
+    this.cursor = (this.cursor + 1) % this.size
+    this.uses += 1
+    return i
+  }
+}
+
+// ---- hits ----------------------------------------------------------------------
+// +20.0 once, the first time the run's average pace is inside the 4-12 min/km
+// band (and there is enough distance for that average to mean something), then
+// +2.0 for every km completed (up to the 10 km the damage formula counts).
+export const MIN_PACE_HIT_METERS = 100
+export const LOST_WINDOW_MS = 5 * 60 * 1000
+
+export function createFightEngine({
+  targetScore = 0,
+  serverScore = 0,
+  myRunCounted = false,
+  heroPaceMult = 1,
+  heroBaseEffortMult = 1,
+  now = Date.now(),
+} = {}) {
+  let target = Number(targetScore) || 0
+  let server = Math.max(0, Number(serverScore) || 0)
+  let counted = Boolean(myRunCounted)
+  let defeated = false
+  // [time, score] of every distinct server number seen, oldest first.
+  let history = [[now, server]]
+  let distance = 0
+  let movingSeconds = 0
+  let estimate = estimateDamage({ distanceMeters: 0, movingSeconds: 0 })
+  // The boss never heals on screen: the HP bar follows the best estimate so far
+  // (an average pace that drifts back out of the band lowers the COUNTER, not
+  // the HP the player has already seen taken).
+  let peak = 0
+  let paceHitDone = false
+  let kmDone = 0
+  let phase = fightPhase(
+    hpRemainingFraction(
+      optimisticScore({ serverScore: server, targetScore: target }),
+      target
+    )
+  )
+
+  const viewListeners = new Set()
+  const phaseListeners = new Set()
+
+  const mults = { heroPaceMult, heroBaseEffortMult }
+  const estimateAt = (meters, seconds) =>
+    estimateDamage({
+      distanceMeters: meters,
+      movingSeconds: seconds,
+      ...mults,
+    })
+
+  function hpScore() {
+    return optimisticScore({
+      serverScore: server,
+      targetScore: target,
+      myEstimate: peak,
+      myRunCounted: counted,
+    })
+  }
+
+  function lostInWindow(t) {
+    // The server number now vs the newest number that is at least 5 minutes
+    // old; before that, the oldest number we have.
+    const latest = history[history.length - 1][1]
+    let base = history[0][1]
+    for (const [at, score] of history) {
+      if (at <= t - LOST_WINDOW_MS) base = score
+      else break
+    }
+    return Math.max(0, latest - base)
+  }
+
+  function view(t) {
+    const score = hpScore()
+    const remaining = defeated ? 0 : hpRemainingFraction(score, target)
+    const lost = lostInWindow(t)
+    return {
+      remaining,
+      phase,
+      hpLeft: Math.max(0, Math.round(target - score)),
+      target,
+      damage: estimate.total,
+      damageText: formatDamage(estimate.total),
+      distance,
+      movingSeconds,
+      avgPace: distance > 0 ? movingSeconds / 60 / (distance / 1000) : null,
+      lost,
+      lostText:
+        lost >= 1
+          ? `Boss lost ${Math.round(lost).toLocaleString()} HP in the last 5 min`
+          : '',
+    }
+  }
+
+  function setPhase(next) {
+    if (next === phase) return
+    phase = next
+    phaseListeners.forEach((l) => l())
+  }
+
+  function publish(t, events) {
+    const v = view(t)
+    setPhase(fightPhase(v.remaining))
+    v.phase = phase
+    viewListeners.forEach((l) => l(v, events))
+    return v
+  }
+
+  return {
+    // Once a second: { distance (m), movingSeconds }. Returns the hits it made.
+    sample({ distance: d = 0, movingSeconds: s = 0 } = {}, t = Date.now()) {
+      distance = Math.max(0, Number(d) || 0)
+      movingSeconds = Math.max(0, Number(s) || 0)
+      estimate = estimateAt(distance, movingSeconds)
+      peak = Math.max(peak, estimate.total)
+      const events = []
+      if (
+        !paceHitDone &&
+        distance >= MIN_PACE_HIT_METERS &&
+        estimate.paceScore >= 1
+      ) {
+        paceHitDone = true
+        events.push({ kind: 'pace', amount: estimate.pace })
+      }
+      const km = Math.floor(distance / 1000)
+      while (kmDone < km) {
+        kmDone += 1
+        // 2.0 per km, nothing past the 10 km the formula counts.
+        const gain =
+          estimateAt(kmDone * 1000, 1).effort -
+          estimateAt((kmDone - 1) * 1000, 1).effort
+        if (gain > 0) events.push({ kind: 'km', amount: gain, km: kmDone })
+      }
+      publish(t, events)
+      return events
+    },
+    // {currentScore,targetScore,defeated}: the server's HP (every ~5 min).
+    setServer(live, t = Date.now()) {
+      if (!live) return
+      const score = Math.max(0, Number(live.currentScore) || 0)
+      if (Number(live.targetScore) > 0) target = Number(live.targetScore)
+      if (live.defeated) defeated = true
+      // Only ever down: a late or repeated push cannot bring HP back up.
+      if (score > server) {
+        server = score
+        history.push([t, server])
+        // Nothing older than the window plus one anchor is ever needed.
+        while (history.length > 2 && history[1][0] <= t - LOST_WINDOW_MS) {
+          history.shift()
+        }
+      }
+      publish(t, [])
+    },
+    // The server's number now includes my run: stop adding my own estimate.
+    setMyRunCounted(value, t = Date.now()) {
+      const next = Boolean(value)
+      if (next === counted) return
+      counted = next
+      publish(t, [])
+    },
+    getView: (t = Date.now()) => view(t),
+    getPhase: () => phase,
+    subscribe(fn) {
+      viewListeners.add(fn)
+      return () => viewListeners.delete(fn)
+    },
+    // useSyncExternalStore pair: fires ONLY when the phase changes.
+    subscribePhase(fn) {
+      phaseListeners.add(fn)
+      return () => phaseListeners.delete(fn)
+    },
+  }
+}

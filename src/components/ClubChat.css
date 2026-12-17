@@ -17,6 +17,7 @@
   display: flex;
   flex-direction: column;
   min-height: 220px;
+  max-height: min(52vh, 420px);
   max-height: min(52dvh, 420px);
 }
 
@@ -27,7 +28,11 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 2px 2px 6px;
+  /* Equipped avatar frames overhang the 34px avatar (up to ~0.36 x size for
+     the widest one, ~12px) and .cchat-list is a scroll container, so it clips
+     them. Left/top padding = widest overhang + 8px, so the first message and
+     the left edge never cut a frame. */
+  padding: 20px 2px 6px 20px;
 }
 
 .cchat-day {
@@ -58,6 +63,7 @@
   gap: 6px;
   max-width: 88%;
   align-self: flex-start;
+  overflow: visible;
 }
 .cchat-msg.is-mine {
   align-self: flex-end;
@@ -276,26 +282,65 @@
   }
 }
 
-/* Chat tab: the chat fills the screen under the tab row. */
-/* A fixed height (not min-height) so the message list overflows and scrolls
-   inside itself instead of growing the page; min-height: 0 down the flex chain
-   lets each level shrink. */
-.club-chat-screen {
+/* Chat tab: a column that fits the VISIBLE screen. While the chat is open the
+   menu sheet becomes a bounded flex column:
+     fixed   close X, section picker, club tabs
+     scroll  .cchat-list (the only scroller; min-height: 0 down the chain)
+     pinned  composer, as part of the layout, never absolutely positioned
+   --cchat-top / --cchat-vh come from ClubChat's visualViewport sync, so the
+   sheet shrinks above the on-screen keyboard (dvh is the fallback). */
+.game-menu-sheet:has(.club-chat-screen) {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 220px);
-  min-height: 320px;
+  overflow: hidden;
+  padding-bottom: 0;
+  top: var(--cchat-top, 0px);
+  bottom: auto;
+  height: 100vh;
+  height: var(--cchat-vh, 100dvh);
+}
+.game-menu-sheet:has(.club-chat-screen) > .game-menu-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.game-menu-panel > .club-page:has(.club-chat-screen) {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.club-chat-screen {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* clear the home indicator / rounded corners (the 4px card edge is inside) */
+  padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+}
+/* Keyboard up: the home indicator is hidden, so only the plain 16px. */
+.cchat-kb-open .club-chat-screen {
+  padding-bottom: 16px;
 }
 .club-chat-screen .cchat {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
+  gap: 12px;
 }
 .club-chat-screen .cchat-body {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   max-height: none;
 }
 .cchat-list {
   min-height: 0;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Report / Block buttons under a selected message from someone else. */
+.cchat-safety {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
 }

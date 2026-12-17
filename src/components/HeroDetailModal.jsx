@@ -14,6 +14,7 @@ import {
 } from './GameIcons'
 import HeroFigure from './HeroFigure'
 import HeroStage from './HeroStage'
+import { PODIUM_HERO_HEIGHT } from '../config/heroPodium'
 import EmoteGlyph from './EmoteGlyph'
 import { getHeroSprite } from '../utils/heroSprites'
 import { heroAbilityParts, heroRoleLabel } from '../utils/hero'
@@ -89,7 +90,9 @@ function HeroEmoteStage({
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const spriteHeight = stageHeight ? Math.round(stageHeight * 0.875) : 190
+  const spriteHeight = stageHeight
+    ? Math.round(stageHeight * PODIUM_HERO_HEIGHT)
+    : 190
 
   // heroManifest.js's resolveManifest sets emotes.emote1 to this exact
   // same object (not a copy) as poses.idle, so comparing by reference

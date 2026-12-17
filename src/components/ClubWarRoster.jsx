@@ -6,6 +6,8 @@ import GameButton from './ui/GameButton'
 import StreakBadge from './StreakBadge'
 import { IconCheck, IconClock, IconClose, IconCrown } from './GameIcons'
 import { playerNameOf } from '../utils/playerName'
+import { rankBadgeClass } from '../utils/rankBadge'
+import './RankBadge.css'
 import {
   runStatus,
   sortByScore,
@@ -121,7 +123,9 @@ export function ClubWarSquadList({
               aria-label={`${name}${completed ? `, rank ${i + 1}` : ''}${pill ? `, ${pill.toLowerCase()}` : ''}`}
               onClick={() => onSelect?.(p)}
             >
-              {completed && <span className="cwr-rank">{i + 1}</span>}
+              {completed && (
+                <span className={rankBadgeClass(i + 1)}>{i + 1}</span>
+              )}
               <MemberAvatar
                 player={p}
                 status={pill}

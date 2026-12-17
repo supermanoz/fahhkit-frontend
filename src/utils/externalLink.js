@@ -1,6 +1,6 @@
 import { Browser } from '@capacitor/browser'
 import { isNative } from './geo'
-import { isSafeExternalUrl } from './safeUrl'
+import { isSafeExternalUrl, isSafePaymentUrl } from './safeUrl'
 
 // The ONE way to send the user to a page/app outside the game WebView.
 //
@@ -105,4 +105,14 @@ export async function copyText(text) {
       return false
     }
   }
+}
+
+// A payment page the backend returned, opened OUTSIDE the game window (a new
+// tab / the in-app browser), so a running game, map and GPS watch are never
+// torn down by it. https only; anything else throws, so the caller's existing
+// "could not start payment" handling shows (same rule as the website's
+// navigateToPayment).
+export function openPaymentExternal(url) {
+  if (!isSafePaymentUrl(url)) throw new Error('Unexpected payment link')
+  return openExternal(new URL(url).href)
 }

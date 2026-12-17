@@ -4,6 +4,10 @@
 .ss-modal {
   width: min(420px, calc(100vw - 24px));
   max-height: calc(
+    100vh - 32px - env(safe-area-inset-top, 0px) -
+      env(safe-area-inset-bottom, 0px)
+  );
+  max-height: calc(
     100dvh - 32px - env(safe-area-inset-top, 0px) -
       env(safe-area-inset-bottom, 0px)
   );

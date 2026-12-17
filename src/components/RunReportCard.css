@@ -1,0 +1,470 @@
+/* Run Report Card (RunReportCard.jsx). Flat colour + one inset shade band +
+   a solid offset shadow. No blur, no gradients, no filters. Tone variables
+   (--rrc-main / --rrc-dark / --rrc-tint) are set inline from utils/runReport.
+   Light surface: text is solid ink, no outline (tokens.css opt-out); only the
+   ribbon title, the coin and the buttons keep the white-with-outline text. */
+.run-report-card,
+.rrc-stats,
+.rrc-compact {
+  --rrc-ink: #2b2547;
+  --rrc-ink-soft: #5d5878;
+  --rrc-cream: #fdf7e8;
+  --rrc-cream-edge: #ece1c2;
+  --rrc-tile-edge: #ece3cb;
+}
+
+.run-report-card {
+  pointer-events: auto;
+  box-sizing: border-box;
+  position: relative;
+  width: min(92vw, 420px);
+  max-width: 100%;
+  margin-inline: auto;
+  /* Room for the coin/ribbon that overhangs the top edge. */
+  margin-top: 28px;
+  border: 4px solid var(--rrc-ink);
+  border-radius: 24px;
+  background: var(--rrc-cream);
+  box-shadow: 0 7px 0 var(--rrc-ink);
+  color: var(--rrc-ink);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+/* ---- ribbon + coin ---- */
+.rrc-ribbon {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: calc(100% - 8px);
+  min-height: 46px;
+  margin: -26px auto 0;
+  padding: 4px 14px 4px 58px;
+  border: 3px solid var(--rrc-ink);
+  border-radius: 999px;
+  background: var(--rrc-main);
+  box-shadow:
+    inset 0 -5px 0 var(--rrc-dark),
+    0 3px 0 var(--rrc-ink);
+}
+.rrc-coin {
+  position: absolute;
+  left: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border: 3px solid var(--rrc-ink);
+  border-radius: 50%;
+  background: var(--rrc-main);
+  box-shadow:
+    inset 0 -5px 0 var(--rrc-dark),
+    0 3px 0 var(--rrc-ink);
+  color: #fff;
+  font-size: 26px;
+}
+.rrc-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(18px, 6vw, 24px);
+  line-height: 1.1;
+  color: #fff;
+  -webkit-text-stroke: 4px var(--rrc-ink);
+  paint-order: stroke fill;
+  overflow-wrap: anywhere;
+}
+
+.rrc-body {
+  /* Status bar / notch / home indicator: the body scrolls (the ribbon and
+     coin overhang the card edge, so the card itself must not clip). */
+  max-height: calc(
+    100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) -
+      120px
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 14px 12px 14px;
+  text-align: center;
+}
+
+/* ---- mode chip ---- */
+.rrc-chip {
+  align-self: center;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--rrc-tint);
+  color: var(--rrc-dark);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ---- primary tiles ---- */
+.rrc-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  text-align: center;
+}
+.rrc-stats .rrc-tiles.gm-stat-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+.rrc-stats .rrc-tile.gm-stat {
+  gap: 2px;
+  padding: 8px 2px 6px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    inset 0 0 0 2px var(--rrc-tile-edge),
+    inset 0 -3px 0 var(--rrc-tile-edge);
+}
+.rrc-stats .gm-stat-value {
+  font-size: clamp(16px, 22cqi, 26px);
+  color: var(--rrc-ink);
+}
+.rrc-stats .gm-stat-unit,
+.rrc-stats .gm-stat-label {
+  font-size: 12px;
+  color: var(--rrc-ink-soft);
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+/* The unit sits under the value in the shared chip; the card puts it on the
+   label line's top so a long "142.55 km" never needs a second column. */
+.rrc-stats .gm-stat-unit {
+  line-height: 1.1;
+}
+.rrc-disc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 15px;
+}
+.rrc-stats .gm-stat-icon {
+  width: auto;
+  height: auto;
+}
+.rrc-disc.is-purple {
+  background: #8a5cd6;
+}
+.rrc-disc.is-orange {
+  background: #f39a2b;
+}
+.rrc-disc.is-blue {
+  background: #4a90e2;
+}
+
+/* ---- trail strip ---- */
+.rrc-trail {
+  display: flex;
+  align-items: stretch;
+  padding: 6px 4px;
+  border-radius: 12px;
+  background: #f4ecd6;
+}
+.rrc-trail-cell {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 0 4px;
+}
+.rrc-trail-cell + .rrc-trail-cell {
+  border-left: 2px solid #e5dabb;
+}
+.rrc-trail-icon {
+  display: inline-flex;
+  font-size: 13px;
+  line-height: 1;
+}
+.rrc-trail-icon.is-steps {
+  color: #8a5cd6;
+}
+.rrc-trail-icon.is-gain {
+  color: #5fb760;
+}
+.rrc-trail-icon.is-loss {
+  color: #e0564b;
+}
+.rrc-trail-value {
+  max-width: 100%;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.rrc-trail-label {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--rrc-ink-soft);
+}
+.rrc-trail-value,
+.rrc-trail-label,
+.rrc-chip,
+.rrc-compact * {
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+
+/* ---- compact (list rows) ---- */
+.rrc-compact {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  color: var(--rrc-ink);
+}
+.rrc-compact dt {
+  margin: 0 0 1px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--rrc-ink-soft);
+}
+.rrc-compact dd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- outcome panel ---- */
+.rrc-outcome {
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 2px solid var(--rrc-main);
+  border-radius: 14px;
+  background: var(--rrc-tint);
+  color: var(--rrc-ink);
+  overflow-wrap: anywhere;
+}
+.rrc-outcome .run-result-note {
+  margin: 0;
+}
+.rrc-outcome .run-result-note + .run-result-note,
+.rrc-outcome .run-result-note + * {
+  margin-top: 8px;
+}
+.rrc-outcome .run-result-note.is-soft {
+  color: var(--rrc-ink-soft);
+}
+.rrc-outcome .run-result-note.is-error {
+  color: #a82218;
+}
+.rrc-eyebrow {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--rrc-ink-soft);
+}
+.rrc-big,
+.rrc-bigstat-value {
+  font-family: var(--font-display);
+  font-weight: 400;
+  color: var(--rrc-dark);
+  font-variant-numeric: tabular-nums;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+.rrc-big {
+  display: block;
+  font-size: clamp(18px, 6vw, 24px);
+  line-height: 1.1;
+}
+.rrc-big small,
+.rrc-bigstat-value small {
+  margin-left: 3px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--rrc-ink-soft);
+}
+.rrc-bigstat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.rrc-bigstat-value {
+  font-size: clamp(30px, 11vw, 44px);
+  line-height: 1.05;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* ---- loop meter ---- */
+.rrc-meter-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+}
+.rrc-meter-row > div {
+  min-width: 0;
+}
+.rrc-meter-row .is-needed {
+  text-align: right;
+}
+.rrc-meter-track {
+  position: relative;
+  height: 14px;
+  margin: 6px 0 10px;
+  border: 3px solid var(--rrc-ink);
+  border-radius: 999px;
+  background: #fff;
+  overflow: hidden;
+}
+.rrc-meter-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--rrc-main);
+  box-shadow: inset 0 -3px 0 var(--rrc-dark);
+  transform-origin: left center;
+  transition: transform 0.4s ease-out;
+}
+.rrc-meter-flag {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  font-size: 12px;
+  color: var(--rrc-ink);
+}
+.rrc-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  text-align: left;
+}
+.rrc-hint-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--rrc-main);
+  color: #fff;
+  font-size: 14px;
+}
+
+/* ---- waiting skeleton (opacity pulse only) ---- */
+.rrc-skeleton {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.rrc-skeleton span {
+  height: 12px;
+  width: 80%;
+  border-radius: 999px;
+  background: #cfd2dc;
+  animation: rrc-pulse 1.4s ease-in-out infinite;
+}
+.rrc-skeleton span + span {
+  width: 52%;
+  animation-delay: 0.2s;
+}
+@keyframes rrc-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ---- actions ---- */
+.rrc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.rrc-primary {
+  min-height: 48px;
+}
+.rrc-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 18px;
+}
+.rrc-link {
+  min-height: 36px;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--rrc-ink-soft);
+  text-decoration: underline;
+  cursor: pointer;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+.rrc-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (max-width: 340px) {
+  .rrc-body {
+    padding-inline: 8px;
+  }
+  .rrc-ribbon {
+    padding-left: 52px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rrc-skeleton span {
+    animation: none;
+  }
+  .rrc-meter-fill {
+    transition: none;
+  }
+}

@@ -245,13 +245,16 @@
   pointer-events: auto;
   position: relative;
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   box-sizing: border-box;
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
   max-width: 420px;
   min-height: 60px;
-  padding: 6px 6px 6px 14px;
+  padding: 6px 6px 8px 14px;
   border-radius: 16px;
   background: var(--white);
   border: 3px solid var(--game-ink);
@@ -351,6 +354,12 @@
 /* Small phones: both pills + Back stay; the name truncates and the chrome
    tightens instead. */
 @media (max-width: 380px) {
+  .tf-row {
+    gap: 4px;
+  }
+  .tf-step {
+    flex-basis: 46px;
+  }
   .territory-focus-banner {
     gap: 6px;
     padding-left: 12px;
@@ -410,11 +419,89 @@
   color: var(--text-title-dark);
 }
 
-/* Redesigned profile: header + stats + hero in a glowing aura, all on the
+/* Redesigned profile: header + stats + hero on a podium, all on the
    page background. */
 .athlete-profile-content {
   background-color: transparent;
 }
-.athlete-profile-content > .game-menu-hero.is-aura {
+.athlete-profile-content > .game-menu-hero.has-podium {
   max-width: 340px;
+  /* The column's 12px gap + 4px = 16px under the stats row. */
+  margin-top: 4px;
+}
+
+/* Report / Block for another player's profile (App Store guideline 1.2). */
+.athlete-profile-safety {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin: 14px 0 6px;
+}
+
+/* Card in two lines: avatar + name + "View more" on top; area, trophies and
+   the "2 / 4" counter below. */
+.tf-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.tf-bottom {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 4px;
+}
+.tf-count {
+  background: var(--gold, #f5b82e);
+  font-variant-numeric: tabular-nums;
+}
+/* Arrow | card | arrow. */
+.tf-row {
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 520px;
+}
+.tf-step {
+  pointer-events: auto;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--white);
+  border: 3px solid var(--game-ink);
+  box-shadow: 0 3px 0 var(--game-ink);
+  color: var(--game-ink);
+  cursor: pointer;
+  transition:
+    transform 0.08s ease-out,
+    box-shadow 0.08s ease-out,
+    opacity 0.15s;
+}
+.tf-step svg {
+  width: 22px;
+  height: 22px;
+}
+.tf-step:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--game-ink);
+}
+.tf-step:disabled {
+  opacity: 0.4;
+  cursor: default;
+  box-shadow: none;
+  transform: translateY(2px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf-step {
+    transition: none;
+  }
 }

@@ -21,6 +21,7 @@
      against the viewport height, centered - this is what actually
      produces the navy fill on wide screens; object-fit: cover below never
      would on its own, since cover never leaves empty space. */
+  max-width: calc(100vh * 0.82);
   max-width: calc(100dvh * 0.82);
 }
 

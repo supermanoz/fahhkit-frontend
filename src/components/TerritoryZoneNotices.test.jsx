@@ -111,16 +111,3 @@ describe('ZoneExitNotice', () => {
     expect(container.firstChild).toBeNull()
   })
 })
-
-describe('ZoneLegendChip', () => {
-  it('explains the gray and can be dismissed', async () => {
-    const { ZoneLegendChip } = await import('./TerritoryZoneNotices')
-    const onDismiss = vi.fn()
-    render(<ZoneLegendChip onDismiss={onDismiss} />)
-    expect(screen.getByTestId('zone-legend').textContent).toMatch(
-      'Clouds = territory not rolled out here'
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Got it' }))
-    expect(onDismiss).toHaveBeenCalledTimes(1)
-  })
-})

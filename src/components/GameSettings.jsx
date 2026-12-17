@@ -1,4 +1,5 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
+import MapDebugToggles from './MapDebugToggles'
 import { withBackendLabel } from '../config/backend'
 import { useRef, useState, useEffect } from 'react'
 import { App as CapacitorApp } from '@capacitor/app'
@@ -17,9 +18,13 @@ import {
   markAppleLinkedLocally,
 } from '../utils/appleSignIn'
 import { DELETE_ACCOUNT_COPY } from '../utils/deleteAccount'
+import { resolveAppleDeleteCode } from '../utils/appleAuthCode'
 import { googleSignOut } from '../utils/googleSession'
 import { isNative } from '../utils/geo'
 import { getStoredPushToken } from '../utils/push'
+import { readCrashLog } from '../utils/crashLog'
+import { useBlockedMap } from '../utils/blockedUsers'
+import { unblockPlayer } from '../utils/syncBlocks'
 import { DEBUG_INFO } from '../config/debugInfo'
 import { toggleMapDebug } from '../utils/mapDebug'
 import {
@@ -34,6 +39,8 @@ import { playSfx } from '../utils/gameSound'
 import {
   IconBook,
   IconChevronRight,
+  IconApple,
+  IconCheck,
   IconCompassNeedle,
   IconCopy,
   IconCrosshairs,
@@ -183,6 +190,9 @@ export default function GameSettings({
   const toast = useToast()
   const rotateMap = useRotateWhileRunning()
   const [confirmLogout, setConfirmLogout] = useState(false)
+  const [blockedOpen, setBlockedOpen] = useState(false)
+  const blockedMap = useBlockedMap()
+  const blockedIds = Object.keys(blockedMap)
   // Hidden push debug: 7 quick taps on the version text show this phone's FCM
   // token (read from local storage; nothing is sent anywhere).
   const [pushDebugOpen, setPushDebugOpen] = useState(false)
@@ -198,12 +208,20 @@ export default function GameSettings({
     }
   }
   const pushDebugToken = pushDebugOpen ? getStoredPushToken() : null
+  // Hidden diagnostics: the persistent auth/app log (last 100 lines).
+  const diagLog = pushDebugOpen ? readCrashLog().join('\n') : ''
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  // The link flag is read from this device's record for the signed-in user.
+  // null = not known yet (no user loaded): show a loading row, never a guess.
   const [appleLinked, setAppleLinked] = useState(() =>
-    isAppleLinkedLocally(user?.id)
+    user?.id == null ? null : isAppleLinkedLocally(user.id)
   )
+  useEffect(() => {
+    if (user?.id == null) return
+    setAppleLinked((cur) => cur || isAppleLinkedLocally(user.id))
+  }, [user?.id])
   const [appleLinkError, setAppleLinkError] = useState('')
   // Link (not sign in): the session and tokens are left untouched.
   async function handleAppleCredential(identityToken, fullName, extra = {}) {
@@ -232,7 +250,10 @@ export default function GameSettings({
     setDeleting(true)
     setDeleteError('')
     try {
-      await deleteMyAccount()
+      // Apple accounts: the code lets the backend revoke the Apple token. Any
+      // problem getting one just means a plain delete.
+      const authorizationCode = await resolveAppleDeleteCode(user?.id)
+      await deleteMyAccount({ authorizationCode })
     } catch (err) {
       setDeleting(false)
       setDeleteError(
@@ -245,7 +266,7 @@ export default function GameSettings({
     // Forget the Google account the plugin remembers too, so the next sign-in
     // (a clean new account) starts from the account chooser.
     await googleSignOut()
-    clearSession()
+    clearSession('account deleted')
     onAccountDeleted?.()
   }
 
@@ -376,6 +397,17 @@ export default function GameSettings({
             {pvp.error}
           </p>
         )}
+        <NavRow
+          Icon={IconUser}
+          title="Blocked players"
+          sub={
+            blockedIds.length === 0
+              ? 'No one blocked'
+              : `${blockedIds.length} blocked`
+          }
+          testId="blocked-players-row"
+          onClick={() => setBlockedOpen(true)}
+        />
       </SettingsCard>
 
       <SettingsCard id="account" title="Account">
@@ -386,17 +418,36 @@ export default function GameSettings({
           onClick={onEditProfile}
         />
         {isAppleSignInAvailable() && (
-          <div className="set-apple-link" data-testid="apple-link-row">
-            <span className="game-settings-row-title">Link Apple ID</span>
-            <span className="game-settings-row-sub">
-              {APPLE_LINK_COPY.explain}
-            </span>
-            {appleLinked ? (
-              <span className="set-apple-linked" data-testid="apple-linked">
-                Linked
-              </span>
-            ) : (
+          <div
+            className="game-settings-row set-apple-row"
+            data-testid="apple-link-row"
+          >
+            <div className="set-apple-head">
+              <RowLabel
+                Icon={IconApple}
+                title="Apple ID"
+                sub={
+                  appleLinked === false ? APPLE_LINK_COPY.explain : undefined
+                }
+              />
+              {appleLinked === true && (
+                <span className="set-apple-linked" data-testid="apple-linked">
+                  <IconCheck aria-hidden="true" />
+                  Linked
+                </span>
+              )}
+              {appleLinked === null && (
+                <span
+                  className="set-apple-loading"
+                  data-testid="apple-loading"
+                  role="status"
+                  aria-label="Checking Apple ID link"
+                />
+              )}
+            </div>
+            {appleLinked === false && (
               <AppleSignInButton
+                variant="outline"
                 label="Link Apple ID"
                 onCredential={handleAppleCredential}
                 onError={(msg) => setAppleLinkError(msg)}
@@ -487,7 +538,7 @@ export default function GameSettings({
         </div>
         <NavRow
           Icon={IconLock}
-          title="Terms & Conditions"
+          title="Terms of Use"
           sub="The rules of Run Conquest"
           onClick={() => onOpenLegal('terms')}
         />
@@ -511,7 +562,7 @@ export default function GameSettings({
                   toast.push(on ? 'Map debug panel ON' : 'Map debug panel off')
                 })
               : {})}
-            {...(push?.supported ? { onClick: handleVersionTap } : {})}
+            onClick={handleVersionTap}
           >
             {withBackendLabel(version || webVersion())}
           </span>
@@ -571,20 +622,49 @@ export default function GameSettings({
       <GameModal
         open={pushDebugOpen}
         onClose={() => setPushDebugOpen(false)}
-        title="Push debug"
+        title="Diagnostics"
       >
-        <p className="set-confirm-text">
-          Permission: {push?.permission || 'unknown'}
-        </p>
-        <p
+        <MapDebugToggles />
+        {push?.supported && (
+          <>
+            <p className="set-confirm-text">
+              Permission: {push?.permission || 'unknown'}
+            </p>
+            <p
+              className="set-confirm-text"
+              data-testid="push-debug-token"
+              style={{ wordBreak: 'break-all', userSelect: 'text' }}
+            >
+              {pushDebugToken ||
+                'No FCM token yet (allow notifications first).'}
+            </p>
+          </>
+        )}
+        <pre
           className="set-confirm-text"
-          data-testid="push-debug-token"
-          style={{ wordBreak: 'break-all', userSelect: 'text' }}
+          data-testid="diag-log"
+          style={{
+            maxHeight: '40vh',
+            overflow: 'auto',
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-all',
+            userSelect: 'text',
+            fontSize: 11,
+            textAlign: 'left',
+          }}
         >
-          {pushDebugToken || 'No FCM token yet (allow notifications first).'}
-        </p>
+          {diagLog || 'Log is empty.'}
+        </pre>
         <GameActions>
-          {pushDebugToken && (
+          <GameButton
+            onClick={async () => {
+              const ok = await copyText(diagLog)
+              toast.push(ok ? 'Log copied' : 'Could not copy')
+            }}
+          >
+            Copy log
+          </GameButton>
+          {push?.supported && pushDebugToken && (
             <GameButton
               onClick={async () => {
                 const ok = await copyText(pushDebugToken)
@@ -595,6 +675,39 @@ export default function GameSettings({
             </GameButton>
           )}
           <GameButton onClick={() => setPushDebugOpen(false)}>Close</GameButton>
+        </GameActions>
+      </GameModal>
+
+      <GameModal
+        open={blockedOpen}
+        onClose={() => setBlockedOpen(false)}
+        tone="info"
+        title="Blocked players"
+      >
+        {blockedIds.length === 0 ? (
+          <p className="set-confirm-text">You have not blocked anyone.</p>
+        ) : (
+          <ul className="set-blocked-list">
+            {blockedIds.map((id) => (
+              <li key={id} className="set-blocked-item">
+                <span>{blockedMap[id]?.name || 'Player'}</span>
+                <GameButton
+                  size="sm"
+                  variant="neutral"
+                  onClick={async () => {
+                    if (!(await unblockPlayer(id))) {
+                      toast.push("Couldn't unblock - check your connection")
+                    }
+                  }}
+                >
+                  Unblock
+                </GameButton>
+              </li>
+            ))}
+          </ul>
+        )}
+        <GameActions>
+          <GameButton onClick={() => setBlockedOpen(false)}>Close</GameButton>
         </GameActions>
       </GameModal>
 

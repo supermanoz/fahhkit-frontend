@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { useEffect, useRef, useState } from 'react'
 import { isNative } from '../utils/geo'
+import { rememberAppleAuthCode } from '../utils/appleAuthCode'
 import {
   authorizeWithApple,
   isAppleCancel,
@@ -64,6 +65,8 @@ function AppleSignInButtonNative({
     setBusy(true)
     try {
       const result = await authorizeWithApple()
+      // Kept for account deletion (X-Apple-Authorization-Code).
+      rememberAppleAuthCode(result.authorizationCode)
       await onCredential(result.identityToken, result.fullName, {
         authorizationCode: result.authorizationCode,
         nonce: result.nonce,
@@ -104,6 +107,7 @@ function AppleSignInButtonNative({
 function AppleSignInButtonWeb({
   onCredential,
   onError,
+  variant = 'black',
   label = 'Sign in with Apple',
 }) {
   const handlersRef = useRef({ onCredential, onError })
@@ -147,6 +151,7 @@ function AppleSignInButtonWeb({
       const fullName = name
         ? [name.firstName, name.lastName].filter(Boolean).join(' ')
         : undefined
+      rememberAppleAuthCode(response?.authorization?.code)
       handlersRef.current.onCredential(identityToken, fullName)
     } catch (err) {
       // Apple rejects both when the popup is blocked and when the athlete
@@ -163,7 +168,7 @@ function AppleSignInButtonWeb({
   return (
     <button
       type="button"
-      className="apple-signin-button"
+      className={`apple-signin-button is-${variant}`}
       onClick={handleClick}
       disabled={!ready || busy}
     >

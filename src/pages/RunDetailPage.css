@@ -34,25 +34,13 @@
 }
 
 .run-detail-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-  padding: 24px;
-  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
 }
-
-.run-detail-stats dt {
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  margin: 0 0 6px;
-}
-
-.run-detail-stats dd {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
+.run-detail-stats .rrc-chip {
+  align-self: center;
 }
 
 .run-detail-actions {
@@ -63,12 +51,6 @@
 }
 
 @media (max-width: 560px) {
-  .run-detail-stats {
-    grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-    padding: 18px;
-  }
-
   .run-detail-actions {
     flex-wrap: wrap;
   }

@@ -1,3 +1,51 @@
+/* Poppins (OFL), self-hosted latin subset: headings + the share-image canvas.
+   Replaces the render-blocking Google Fonts <link> that used to sit in
+   index.html; text outside latin falls back to the system stack. */
+@font-face {
+  font-family: 'Poppins';
+  src: url('./assets/fonts/Poppins-500.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('./assets/fonts/Poppins-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('./assets/fonts/Poppins-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('./assets/fonts/Poppins-800.woff2') format('woff2');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+
 :root[data-native='true'] {
   --safe-top: max(env(safe-area-inset-top, 0px), var(--native-safe-top, 28px));
 }
@@ -25,8 +73,18 @@
   /* Height-adaptive spacing (Shop + hero detail). Both are exactly the old
      fixed values up to a 700px-tall viewport, then grow ~5-6% of the extra
      height, so 360x640 / 375x667 are unchanged and tall phones fill out. */
-  --space-fluid: clamp(8px, calc(8px + (100dvh - 700px) * 0.05), 20px);
-  --space-fluid-lg: clamp(16px, calc(16px + (100dvh - 700px) * 0.06), 32px);
+  /* --dvh: 1dvh where supported (Safari 15.4+), else 1vh (iOS 15.0-15.3). */
+  --dvh: 1vh;
+  --space-fluid: clamp(
+    8px,
+    calc(8px + (100 * var(--dvh) - 700px) * 0.05),
+    20px
+  );
+  --space-fluid-lg: clamp(
+    16px,
+    calc(16px + (100 * var(--dvh) - 700px) * 0.06),
+    32px
+  );
   /* Bottom safe area: the iOS home indicator (env()). Android's navigation
      bar is not overlaid by this app (SafeAreaPlugin.java reports only the
      top), so it is 0 there, and 0 on the web. --native-safe-bottom is just a
@@ -529,6 +587,7 @@ button {
 
 @supports (height: 100dvh) {
   :root {
+    --dvh: 1dvh;
     --modal-max-h: calc(
       100dvh - max(20px, var(--overlay-top)) - max(20px, var(--overlay-bottom))
     );
@@ -543,14 +602,30 @@ button {
    WebView that was just killed, the decorative GPU work goes: the map's CSS
    colour filter (a full-screen filter pass on every frame of a zoom), its
    transition, and CSS animations. */
-html[data-low-memory] .territory-map-tiles {
+/* html[data-dbg-no-ambience]: the same filter switched off from the hidden
+   debug panel (utils/mapDebugFlags.js), for bisecting the zoom crash. */
+html[data-low-memory] .territory-map-tiles,
+html[data-dbg-no-ambience] .territory-map-tiles,
+html[data-dbg-no-ambience] .territory-globe .maplibregl-canvas {
   filter: none !important;
   transition: none !important;
   will-change: auto !important;
 }
-html[data-low-memory] .territory-map *,
-html[data-low-memory] .territory-map *::before,
-html[data-low-memory] .territory-map *::after {
+html[data-low-memory]
+  .territory-map
+  *:not(.animated-sprite):not(.animated-sprite *):not(.territory-map-blaze):not(
+    .territory-map-blaze *
+  ),
+html[data-low-memory]
+  .territory-map
+  *:not(.animated-sprite):not(.animated-sprite *):not(.territory-map-blaze):not(
+    .territory-map-blaze *
+  )::before,
+html[data-low-memory]
+  .territory-map
+  *:not(.animated-sprite):not(.animated-sprite *):not(.territory-map-blaze):not(
+    .territory-map-blaze *
+  )::after {
   animation: none !important;
 }
 

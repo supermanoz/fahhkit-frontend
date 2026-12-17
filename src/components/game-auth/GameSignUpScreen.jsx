@@ -10,6 +10,7 @@ import {
   PHONE_TITLE,
 } from '../../constants/validation'
 import GameLegalModal from '../game-legal/GameLegalModal'
+import { GAME_MIN_AGE } from '../../constants/gameLegal'
 import { recordGameTermsAcceptance } from '../../utils/gameTermsAcceptance'
 import GameButton from '../../game/ui/GameButton'
 import { AuthBanner, AuthField } from './AuthParts'
@@ -19,13 +20,13 @@ import { FIELD_MESSAGES } from '../../utils/authErrors'
 // or username field - the server generates a password and emails it (see
 // GameAuthGate.jsx/useAuthFlow.js). What its @Valid AthleteSignupRequest
 // actually requires: fullName, email, mobileNumber (9XXXXXXXXX, unique, also
-// the login id), country, birthDate (age >= 10), gender and address. We ask
+// the login id), country, birthDate (age >= 10 server-side; the app enforces 13+, see GAME_MIN_AGE), gender and address. We ask
 // only for the ones that can't be faked honestly; gender and address are
 // sent as accepted placeholders (SIGNUP_DEFAULTS) and everything optional
 // (city, nationality, blood group, occupation, emergency contact, ID photos)
 // is simply not sent.
 const SIGNUP_DEFAULTS = { gender: 'OTHERS', address: 'Not provided' }
-const MIN_AGE_YEARS = 10
+const MIN_AGE_YEARS = GAME_MIN_AGE
 const MIN_BIRTH_DATE = '1900-01-01'
 const MONTHS = [
   'Jan',

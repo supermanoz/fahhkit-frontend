@@ -1,11 +1,13 @@
 // Popups that must never stack: only one shows at a time, in this order.
-//   rollout-blocking -> welcome bonus -> first-time walkthrough -> daily reward
+//   rollout-blocking -> welcome bonus -> first-time walkthrough -> boss raid
+//   (defeat / reward choice) -> daily reward
 // `holding` says which of them currently hold the screen (showing, or queued and
 // about to show). A popup may show only when none EARLIER in the order holds it.
 export const POPUP_ORDER = Object.freeze([
   'rollout',
   'welcome',
   'tour',
+  'raid',
   'daily',
 ])
 
@@ -41,7 +43,20 @@ export function activeHudTier({ broadcast, important } = {}) {
   return null
 }
 
-// Ambient banners only show when no higher tier holds the HUD.
+// A full or partial overlay / detail view covers the map (menu, shop, profile,
+// territory card or focus view, run viewer, sheets...). `views` is a bag of
+// named flags (the name documents what it is); any truthy one counts.
+export function hudViewOpen(views = {}) {
+  return Object.values(views).some(Boolean)
+}
+
+// Ambient banners and chips only show when no higher tier holds the HUD and no
+// overlay / detail view (`holding.view`, see hudViewOpen) is covering the map.
 export function ambientAllowed(holding = {}) {
-  return activeHudTier(holding) === null
+  return activeHudTier(holding) === null && !holding.view
+}
+
+// ms an ambient banner may still wait (0 = its window passed: drop it).
+export function ambientWaitLeft(until, now = Date.now()) {
+  return Math.max(0, until - now)
 }

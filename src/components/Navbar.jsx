@@ -132,7 +132,7 @@ export default function Navbar() {
   }
 
   function handleSignOut() {
-    clearSession()
+    clearSession('manual logout (website menu)')
     googleSignOut()
     close()
     navigate('/')
@@ -236,6 +236,11 @@ export default function Navbar() {
                     {canManageEvents(verifiedUser) && (
                       <Link to="/admin/fraud-flags" onClick={close}>
                         Fraud Flags
+                      </Link>
+                    )}
+                    {canManageEvents(verifiedUser) && (
+                      <Link to="/admin/raid-manager" onClick={close}>
+                        Raid Manager
                       </Link>
                     )}
                     {canManageEvents(verifiedUser) && (

@@ -3,6 +3,8 @@ import { useId } from 'react'
 import { useCountdown } from '../hooks/useCountdown'
 import { chestState, formatBadge, formatNext } from '../utils/dailyRewardState'
 import chestArt from '../assets/ui/daily-chest.webp'
+import { isSeasonActive } from '../theme/season'
+import { GiftBox } from '../theme/seasonArt'
 import './DailyChest.css'
 
 // Original treasure-chest art in the game's chunky, dark-outlined style.
@@ -217,14 +219,18 @@ export function DailyHudChest({ dr, onOpen, questDot = false }) {
       onClick={() => (mode === 'neutral' ? dr.retry() : onOpen())}
     >
       <span className="dc-hud-art">
-        <img
-          className="dc-hud-img"
-          src={chestArt}
-          alt=""
-          width={36}
-          height={36}
-          draggable={false}
-        />
+        {isSeasonActive() ? (
+          <GiftBox className="dc-hud-img season-gift" />
+        ) : (
+          <img
+            className="dc-hud-img"
+            src={chestArt}
+            alt=""
+            width={36}
+            height={36}
+            draggable={false}
+          />
+        )}
         <span className="dc-hud-shine" />
         {shiny && (
           <span className="dc-hud-sheen">

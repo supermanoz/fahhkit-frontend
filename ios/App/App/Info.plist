@@ -47,9 +47,13 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Run Conquest keeps tracking your route while your screen is locked during a run, so your distance and territory are counted accurately.</string>
+	<string>Run Conquest keeps tracking your route while your screen is locked or the app is in the background, but only while a run is in progress, so your distance and territory are counted accurately.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>FahhKit uses your location while you run to track your route and claim territory on the map.</string>
+	<string>Run Conquest uses your location while the app is open to show you on the map and, during a run, to record your route and claim territory.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Run Conquest uses the camera only if you choose to take a new profile photo. Nothing is captured otherwise.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Run Conquest lets you pick a photo from your library to use as your profile picture. It only reads the photo you choose.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Run Conquest saves the run images you choose to download into your Photos. It only adds images - it never reads your library.</string>
 	<key>NSMotionUsageDescription</key>

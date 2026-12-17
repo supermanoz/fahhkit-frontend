@@ -1,4 +1,5 @@
 import { deleteJson, getJson, postForm, postJson } from './client'
+import { dedupe, forgetMatching } from '../utils/requestCache'
 
 // Player inbox (see MailController in the FahhKit backend). Personal mail is
 // NOTICE (read-only), CLUB_INVITE (claim = join the club, or decline) or
@@ -14,7 +15,11 @@ export function readMail(id) {
 }
 
 export function claimMail(id) {
-  return postJson(`/v1/mail/${id}/claim`, {})
+  // A claimed STORE_ITEM_GRANT changes what the player owns.
+  forgetMatching('store:')
+  return postJson(`/v1/mail/${id}/claim`, {}).finally(() =>
+    forgetMatching('store:')
+  )
 }
 
 // CLUB_INVITE only - the backend rejects declining anything else.
@@ -38,11 +43,16 @@ export function deleteAllReadMail() {
 }
 
 export function findBroadcastMail(pageNumber = 1, noOfRecords = 20) {
-  return postJson('/v1/mail/broadcast/find', { pageNumber, noOfRecords })
+  return dedupe(`mail:broadcast:${pageNumber}:${noOfRecords}`, () =>
+    postJson('/v1/mail/broadcast/find', { pageNumber, noOfRecords })
+  )
 }
 
 export function readBroadcastMail(id) {
-  return postJson(`/v1/mail/broadcast/${id}/read`, {})
+  forgetMatching('mail:broadcast:')
+  return postJson(`/v1/mail/broadcast/${id}/read`, {}).finally(() =>
+    forgetMatching('mail:broadcast:')
+  )
 }
 
 // IMPORTANT_NOTICE broadcasts this user hasn't been shown up front yet -

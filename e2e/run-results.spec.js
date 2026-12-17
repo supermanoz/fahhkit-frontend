@@ -65,7 +65,7 @@ const SCENARIOS = [
     '05-loop-area-too-small',
     { outcome: loop('AREA_TOO_SMALL', { enclosedAreaSqMeters: 800 }) },
     RUN,
-    /covered 0\.0008 km²/,
+    /Your loop\s+0\.0008\s*km²/i,
     ['OK'],
   ],
   [

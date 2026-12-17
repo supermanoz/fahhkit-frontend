@@ -1,0 +1,96 @@
+/* Slim "Have a code?" footer under the Buy Fahhcoin pack list. Same card look
+   and dark text as the pack rows; never shrinks, so the list scrolls above it. */
+.redeem-footer {
+  flex-shrink: 0;
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: var(--row);
+  border: 2px solid var(--border-soft);
+  border-radius: 10px;
+  color: #2b2b2b;
+}
+.redeem-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+}
+.redeem-footer-icon {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+.redeem-footer-label {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 800;
+  color: #2b2b2b;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+}
+.redeem-footer-open {
+  min-height: 40px;
+  min-width: 84px;
+}
+.redeem-form {
+  margin-top: 6px;
+}
+.redeem-field {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.redeem-input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 18px; /* >=16px stops iOS zooming on focus */
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #2b2b2b;
+  background: #fff;
+  border: 3px solid var(--game-ink);
+  border-radius: 12px;
+}
+.redeem-input::placeholder {
+  color: #7a7a7a;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.redeem-input[aria-invalid='true'] {
+  border-color: #b3261e;
+}
+.redeem-apply {
+  min-height: 44px;
+  min-width: 84px;
+}
+.redeem-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+}
+.redeem-result svg {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+}
+.redeem-result.is-ok {
+  background: #dff5e1;
+  border: 2px solid #8fd09a;
+  color: #14532d;
+}
+.redeem-result.is-error {
+  background: #fde4e2;
+  border: 2px solid #f0a5a0;
+  color: #8a1c14;
+}

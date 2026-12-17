@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconClose, IconFlag } from './GameIcons'
 import { motion } from 'framer-motion'
 import HeroSprite from './HeroSprite'
-import HeroStage from './HeroStage'
+import HeroPodium from './HeroPodium'
 import EmoteGlyph from './EmoteGlyph'
 import ProfileAvatar from './ProfileAvatar'
 import LevelBar from './LevelBar'
@@ -26,6 +26,10 @@ import TerritoryHistory from './TerritoryHistory'
 import MedalShelf from '../medals/MedalShelf'
 import { LoadFailed } from './ScreenSkeletons'
 import { canInviteToMyClub } from '../utils/clubPermissions'
+import { BlockDialog, ReportDialog } from './ReportBlock'
+import { unblockPlayer } from '../utils/syncBlocks'
+import { REPORT_TARGETS } from '../api/ugc'
+import { useIsBlocked } from '../utils/blockedUsers'
 
 // Club action tones (from ClubPanel's memberActions) -> shared button variants.
 const TONE_VARIANT = { green: 'primary', red: 'danger', wood: 'neutral' }
@@ -97,6 +101,11 @@ export default function AthleteTerritoryProfilePanel({
   const [actionBusy, setActionBusy] = useState(null)
   const [actionConfirm, setActionConfirm] = useState(null)
   const [actionError, setActionError] = useState(null)
+  const [reportTarget, setReportTarget] = useState(null)
+  const [blockTarget, setBlockTarget] = useState(null)
+  const [blockError, setBlockError] = useState(false)
+  const blocked = useIsBlocked(userId)
+  const shownName = playerName(nickname, fullName === 'You' ? '' : fullName)
 
   async function handleAction(action) {
     if (action.confirm && actionConfirm !== action.id) {
@@ -287,33 +296,27 @@ export default function AthleteTerritoryProfilePanel({
         </div>
 
         {profile && (
-          <div className="game-menu-hero is-aura">
+          <div className="game-menu-hero has-podium">
             {showsTurntable ? (
               // Plays their equipped emote in place of the idle turntable,
               // same as the Me tab's own hero display (GamePage.jsx) -
               // equippedEmoteName is already validated against real local
               // art by resolveAthleteProfileHero, so a null here means
               // "show idle", not "something's missing".
-              <HeroStage
-                hero={heroName || DEFAULT_HERO_NAME}
-                className="game-menu-hero-stage"
-              >
+              <HeroPodium hero={heroName || DEFAULT_HERO_NAME}>
                 {(h) =>
                   equippedEmoteName ? (
                     <EmoteGlyph
                       heroName={heroName || DEFAULT_HERO_NAME}
                       emoteName={equippedEmoteName}
-                      size={h || 260}
+                      size={h}
                       active
                     />
                   ) : (
-                    <HeroSprite
-                      size={h || 260}
-                      hero={heroName || DEFAULT_HERO_NAME}
-                    />
+                    <HeroSprite size={h} hero={heroName || DEFAULT_HERO_NAME} />
                   )
                 }
-              </HeroStage>
+              </HeroPodium>
             ) : (
               <img
                 loading="lazy"
@@ -334,11 +337,8 @@ export default function AthleteTerritoryProfilePanel({
         {/* Skeleton hero + XP bar: same sizes as the loaded ones. */}
         {!profile && (
           <>
-            <div className="game-menu-hero is-aura" aria-hidden="true">
-              <span
-                className="g-skeleton game-menu-hero-stage"
-                style={{ height: 260 }}
-              />
+            <div className="game-menu-hero has-podium" aria-hidden="true">
+              <span className="g-skeleton hero-podium" />
             </div>
             <div className="game-level-hud" aria-hidden="true">
               <div className="game-hud-level-track">
@@ -466,9 +466,56 @@ export default function AthleteTerritoryProfilePanel({
                 )}
               </div>
             )}
+
+            {!isSelf && userId != null && (
+              <div
+                className="athlete-profile-safety"
+                role="group"
+                aria-label="Report or block"
+              >
+                <GameButton
+                  size="sm"
+                  variant="neutral"
+                  onClick={() =>
+                    setReportTarget({
+                      type: REPORT_TARGETS.USER,
+                      id: userId,
+                      userId,
+                      name: shownName,
+                    })
+                  }
+                >
+                  Report player
+                </GameButton>
+                <GameButton
+                  size="sm"
+                  variant="neutral"
+                  onClick={async () => {
+                    if (!blocked) {
+                      setBlockTarget({ userId, name: shownName })
+                      return
+                    }
+                    setBlockError(false)
+                    if (!(await unblockPlayer(userId))) setBlockError(true)
+                  }}
+                >
+                  {blocked ? 'Unblock' : 'Block'}
+                </GameButton>
+              </div>
+            )}
+            {!isSelf && blockError && (
+              <p className="game-controls-hint game-controls-hint-error">
+                Couldn&apos;t unblock - check your connection and try again.
+              </p>
+            )}
           </>
         )}
       </div>
+      <ReportDialog
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+      />
+      <BlockDialog target={blockTarget} onClose={() => setBlockTarget(null)} />
     </motion.div>
   )
 }

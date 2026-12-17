@@ -2,6 +2,8 @@
 import { useEffect, useRef } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import './gameSkin.css'
+import { isSeasonActive } from '../../theme/season'
+import { SnowDrift } from '../../theme/seasonArt'
 
 // Shared popup kit for /game: GamePanel (layered surface), TitleRibbon
 // (coloured banner overlapping a panel's top), GameModal (backdrop + panel +
@@ -21,9 +23,16 @@ export function GamePanel({ tone, className = '', children, ...rest }) {
   )
 }
 
-export function TitleRibbon({ tone = 'info', children, className = '' }) {
+// `snow` (popups only): winter snow drift on the ribbon's top edge, season only.
+export function TitleRibbon({
+  tone = 'info',
+  children,
+  className = '',
+  snow = false,
+}) {
   return (
     <div className={`gm-ribbon gm-tone-${tone} ${className}`}>
+      {snow && isSeasonActive() && <SnowDrift />}
       <span className="gm-ribbon-text">{children}</span>
     </div>
   )
@@ -130,7 +139,7 @@ function Layer({
             {...cardMotion}
           >
             {title && (
-              <TitleRibbon tone={tone}>
+              <TitleRibbon tone={tone} snow>
                 <span id={labelledBy}>{title}</span>
               </TitleRibbon>
             )}

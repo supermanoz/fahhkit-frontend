@@ -45,9 +45,9 @@ function shelf(over = {}) {
 const card = (name) => screen.getByRole('button', { name: new RegExp(name) })
 
 describe('ColorShelf cards', () => {
-  it('shows "<name> Flag" for territory and "<name> Trail" for trail', () => {
+  it('shows "<name> Shade" for territory and "<name> Trail" for trail', () => {
     shelf()
-    expect(card('Purple Flag')).toBeTruthy()
+    expect(card('Purple Shade')).toBeTruthy()
     shelf({ kind: 'trail', title: 'Trail' })
     expect(
       screen.getAllByRole('button', { name: /Purple Trail/ })
@@ -60,17 +60,17 @@ describe('ColorShelf cards', () => {
       .getAllByRole('button')
       .map((b) => b.getAttribute('aria-label').split(' - ')[0])
     expect(names).toEqual([
-      'Red Flag', // equipped
-      'Orange Flag', // owned
-      'Blue Flag', // free
-      'Purple Flag', // 1,500
-      'Teal Flag', // 3,000
+      'Red Shade', // equipped
+      'Orange Shade', // owned
+      'Blue Shade', // free
+      'Purple Shade', // 1,500
+      'Teal Shade', // 3,000
     ])
   })
 
   it('equipped: purple check badge + highlighted frame + "Equipped"', () => {
     shelf()
-    const c = card('Red Flag')
+    const c = card('Red Shade')
     expect(c.className).toMatch(/is-equipped/)
     expect(c.querySelector('.cs-check')).toBeTruthy()
     expect(within(c).getByText('Equipped')).toBeTruthy()
@@ -78,19 +78,19 @@ describe('ColorShelf cards', () => {
 
   it('owned: an "Owned" chip and an "Equip" action', () => {
     shelf()
-    const c = card('Orange Flag')
+    const c = card('Orange Shade')
     expect(within(c).getByText('Owned')).toBeTruthy()
     expect(within(c).getByText('Equip')).toBeTruthy()
   })
 
   it('free and not owned: a green "Get"', () => {
     shelf()
-    expect(within(card('Blue Flag')).getByText('Get')).toBeTruthy()
+    expect(within(card('Blue Shade')).getByText('Get')).toBeTruthy()
   })
 
   it('not owned and affordable: a gold price button with the coin', () => {
     shelf()
-    const c = card('Purple Flag')
+    const c = card('Purple Shade')
     expect(c.querySelector('.cs-pill.is-price .game-coin')).toBeTruthy()
     expect(c.querySelector('.cs-pill.is-short')).toBeNull()
     expect(c.getAttribute('aria-label')).toMatch(/1,500 Fahhcoin/)
@@ -98,15 +98,15 @@ describe('ColorShelf cards', () => {
 
   it('too few coins: disabled look + "Need X more"', () => {
     shelf()
-    const c = card('Teal Flag')
+    const c = card('Teal Shade')
     expect(c.querySelector('.cs-pill.is-short')).toBeTruthy()
     expect(within(c).getByText('Need 1,000 more')).toBeTruthy()
   })
 
   it('rarity frame: free vs premium', () => {
     shelf()
-    expect(card('Blue Flag').className).toMatch(/is-free/)
-    expect(card('Purple Flag').className).toMatch(/is-premium/)
+    expect(card('Blue Shade').className).toMatch(/is-free/)
+    expect(card('Purple Shade').className).toMatch(/is-premium/)
   })
 
   it('a level-locked item shows the level, not a price', () => {
@@ -120,9 +120,9 @@ describe('ColorShelf cards', () => {
 
   it('a whole card is one button: tapping it selects the item (no buy/equip here)', () => {
     const { onSelect } = shelf()
-    fireEvent.click(card('Purple Flag'))
+    fireEvent.click(card('Purple Shade'))
     expect(onSelect).toHaveBeenCalledWith(CHEAP)
-    fireEvent.click(card('Red Flag'))
+    fireEvent.click(card('Red Shade'))
     expect(onSelect).toHaveBeenLastCalledWith(ON)
   })
 
@@ -131,7 +131,7 @@ describe('ColorShelf cards', () => {
       items: [item('x', '', 100, { colorValue: '#DC143C' })],
       ownedItems: [],
     })
-    expect(card('Crimson Flag')).toBeTruthy()
+    expect(card('Crimson Shade')).toBeTruthy()
   })
 
   it('an empty shelf shows the empty text', () => {

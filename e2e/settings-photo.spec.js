@@ -2,7 +2,7 @@ import { test, expect, seedSession } from './fixtures/base.js'
 import { VETERAN } from './mocks/personas.js'
 import { ok } from './fixtures/mockApi.js'
 
-// Settings -> Profile picture (top card): picking a photo POSTs it to
+// Settings -> Personal information (top card): picking a photo POSTs it to
 // /v1/user/upload-profile-picture and confirms with a toast.
 test('Settings: change profile picture card is first and uploads', async ({
   mockedPage: page,

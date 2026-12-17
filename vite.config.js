@@ -41,7 +41,15 @@ function copyMaplibreWorker() {
 // bundled WebView root either way.
 export default defineConfig({
   // Web build's Settings > About version (native shows the app's own).
-  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  // Also the app version stamped on every run upload (runPayload.js reads
+  // import.meta.env.VITE_APP_VERSION): one source for every build/env file,
+  // unless a build sets VITE_APP_VERSION itself.
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(
+      process.env.VITE_APP_VERSION || pkg.version
+    ),
+  },
   base: process.env.GH_PAGES ? '/fahhkit/' : '/',
   // navigator.geolocation (used all over /game and run-tracking) only
   // works in a "secure context" — localhost counts, but a phone hitting the
@@ -68,6 +76,13 @@ export default defineConfig({
         : [],
   },
   build: {
+    // Real file names / lines in devtools and in the stack the error boundary
+    // logs. Left out of the Capacitor build (the app's own bundle, not served).
+    sourcemap: !process.env.VITE_APP_SHELL,
+    // Lowest supported iOS is 15: transpile JS and CSS down to Safari 15 (the
+    // default would be a newer baseline). Runtime APIs: utils/polyfills.js.
+    target: ['es2020', 'safari15', 'chrome90'],
+    cssTarget: ['safari15', 'chrome90'],
     rollupOptions: {
       output: {
         // Map libraries in their own long-cached chunk (loaded in parallel

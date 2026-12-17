@@ -544,7 +544,7 @@ export default function ClubWarPanel({
           <div className="club-war-vs">
             <div className={`club-war-side ${won ? 'is-winner' : ''}`}>
               <ClubBadge name={ours.name} size={56} />
-              <span className="game-row-name">{ours.name}</span>
+              <span className="game-row-name club-name">{ours.name}</span>
               <span className="game-row-meta">
                 <IconTrophy /> {ours.trophies ?? 0}
               </span>
@@ -559,7 +559,7 @@ export default function ClubWarPanel({
             </span>
             <div className={`club-war-side ${lost ? 'is-winner' : ''}`}>
               <ClubBadge name={theirs.name} size={56} />
-              <span className="game-row-name">{theirs.name}</span>
+              <span className="game-row-name club-name">{theirs.name}</span>
               <span className="game-row-meta">
                 <IconTrophy /> {theirs.trophies ?? 0}
               </span>
@@ -770,7 +770,9 @@ export default function ClubWarPanel({
             <div className="club-war-matchup-col">
               <div className="club-war-matchup-col-head">
                 <ClubBadge name={ours.name} size={32} />
-                <span className="club-war-matchup-col-name">{ours.name}</span>
+                <span className="club-war-matchup-col-name club-name">
+                  {ours.name}
+                </span>
                 <span className="club-war-matchup-col-trophies">
                   <IconTrophy /> {ours.trophies ?? 0}
                 </span>
@@ -781,7 +783,7 @@ export default function ClubWarPanel({
             <div className="club-war-matchup-col">
               <div className="club-war-matchup-col-head">
                 <ClubBadge name={theirs.name || '?'} size={32} />
-                <span className="club-war-matchup-col-name">
+                <span className="club-war-matchup-col-name club-name">
                   {theirs.name || 'Unknown club'}
                 </span>
                 {theirs.name && (

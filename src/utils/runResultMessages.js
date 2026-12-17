@@ -194,7 +194,18 @@ function describeLoopReason(reason, breakdown, rules, loop) {
           ? `Your loop covered ${formatArea(area)}; ${formatArea(rules.minEnclosedAreaSqMeters)} needed.`
           : `Loops need ${formatArea(rules.minEnclosedAreaSqMeters)} to count.`,
         'Run a bigger loop.',
-        reason
+        reason,
+        OK,
+        // Real numbers for the Run Report Card's meter (null = no meter).
+        {
+          meter:
+            area != null
+              ? {
+                  gotSqMeters: area,
+                  neededSqMeters: num(rules.minEnclosedAreaSqMeters),
+                }
+              : null,
+        }
       )
     }
     case 'INVALID_GEOMETRY_AFTER_REPAIR':
@@ -398,6 +409,24 @@ const UPLOAD_ERRORS = {
     "You haven't joined this event.",
     'Join it, then run again.',
     { discard: true },
+  ],
+  EVENT_TYPE_NOT_RUN_LOGGABLE: [
+    "This event doesn't take runs",
+    "Runs can't be logged for this event.",
+    'Nothing more to do.',
+    {},
+  ],
+  PAID_REGISTRATION_REQUIRED: [
+    'Payment needed',
+    'Your entry for this event is not paid yet.',
+    'Finish paying, then try again.',
+    {},
+  ],
+  EVENT_NON_EXISTENT: [
+    'Event not found',
+    "This event doesn't exist any more.",
+    'Nothing more to do.',
+    {},
   ],
   TEMPORARILY_BUSY: [
     'Server is busy',

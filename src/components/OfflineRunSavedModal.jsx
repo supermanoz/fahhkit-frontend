@@ -1,12 +1,8 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { GameModal, GameActions } from '../game/ui/GameModal'
 import GameButton from './ui/GameButton'
-import {
-  calculatePaceMinPerKm,
-  formatDistance,
-  formatDuration,
-  formatPace,
-} from '../utils/run'
+import { calculatePaceMinPerKm } from '../utils/run'
+import { RunStatsBlock } from './RunReportCard'
 import { isTerritoryMode } from '../utils/postRun'
 import { LATE_TERRITORY_COPY, MAX_SUBMISSION_AGE_DAYS } from '../utils/runLate'
 import { describeOfflineQueued } from '../utils/runResultMessages'
@@ -28,28 +24,15 @@ export default function OfflineRunSavedModal({ run, onClose, queued = 1 }) {
     >
       {s && (
         <>
-          <div
-            className="offline-saved-stats"
-            data-testid="offline-saved-stats"
-          >
-            <span>
-              <b>{formatDistance(s.distance)}</b>
-              <i>Distance</i>
-            </span>
-            <span>
-              <b>{formatPace(calculatePaceMinPerKm(s.distance, s.duration))}</b>
-              <i>Pace</i>
-            </span>
-            <span>
-              <b>{formatDuration(s.duration)}</b>
-              <i>Time</i>
-            </span>
-            {s.steps != null && (
-              <span>
-                <b>{s.steps.toLocaleString()}</b>
-                <i>Steps</i>
-              </span>
-            )}
+          <div data-testid="offline-saved-stats">
+            <RunStatsBlock
+              run={{
+                distance: s.distance,
+                duration: s.duration,
+                avgPace: calculatePaceMinPerKm(s.distance, s.duration),
+                steps: s.steps,
+              }}
+            />
           </div>
           <p
             className="offline-saved-status"

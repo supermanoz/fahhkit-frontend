@@ -1,0 +1,57 @@
+/* Hero on a podium (HeroPodium.jsx): Shop, Me tab and player profiles. The image is the
+   background; the hero is anchored by its feet, above it. */
+.hero-podium {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1199 / 1312;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+  /* Never clip the hero (idle animation can bob above the box). */
+  overflow: visible;
+}
+
+/* Soft contact shadow under the feet. */
+.hero-podium-shadow {
+  position: absolute;
+  left: var(--feet-x);
+  top: var(--feet-y);
+  width: 30%;
+  height: 4.5%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0.5) 0%,
+    rgba(0, 0, 0, 0) 70%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Bottom-centre of the figure = the feet point; --feet-drop pushes the
+   frame's empty margin under the boots back down past it. */
+.hero-podium-hero {
+  position: absolute;
+  left: var(--feet-x);
+  top: var(--feet-y);
+  transform: translate(-50%, calc(-100% + var(--feet-drop, 0px)));
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* Heroes without a sprite sheet fall back to a flat portrait. */
+.hero-roster .hero-podium .hero-figure-portrait {
+  width: auto;
+  height: var(--hero-h);
+  max-width: none;
+  object-fit: contain;
+  object-position: center bottom;
+}
+
+/* Loading placeholder: same box as the podium so nothing jumps. */
+.hero-podium.g-skeleton {
+  display: block;
+}

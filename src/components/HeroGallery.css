@@ -119,29 +119,9 @@
 
 .hero-card-stage {
   position: relative;
-  /* Same size as before: the old flex:1 share of a 340px card (238px on
-     phones, 278px on wide). Only the gaps around it grow. */
-  flex: 1 1 var(--hero-stage-h, 238px);
-  max-height: var(--hero-stage-h, 238px);
-  min-height: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-
-/* HeroStage.css's own .hero-stage defaults to sizing itself off its own
-   width via aspect-ratio - here it needs to fill this flex: 1 box instead
-   (whatever height the card actually gives it), so the <img>'s own
-   object-fit: contain handles any mismatch rather than the box fighting
-   its flex parent for height. */
-.hero-card-stage-bg.hero-stage {
+  /* Sized by the podium image's own aspect ratio (HeroPodium.css). */
+  flex: 0 0 auto;
   width: 100%;
-  height: 100%;
-  aspect-ratio: auto;
-}
-
-.hero-card-stage > * {
-  position: relative;
 }
 
 .hero-card:not(.is-animated) .hero-card-stage .hero-figure-portrait {

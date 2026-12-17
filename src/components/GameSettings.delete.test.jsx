@@ -113,4 +113,31 @@ describe('Settings > Delete account', () => {
     ).toMatch(/No connection/)
     expect(session.clearSession).not.toHaveBeenCalled()
   })
+
+  it('Apple account: the code is passed to the delete call; no code still deletes', async () => {
+    const p = props()
+    api.deleteMyAccount.mockResolvedValue(null)
+    localStorage.setItem(
+      'fahhkit_apple_auth',
+      JSON.stringify({ code: 'fresh-code', at: Date.now() })
+    )
+    await openDialog(p)
+    await userEvent.click(screen.getByTestId('delete-account-confirm'))
+    await waitFor(() => expect(p.onAccountDeleted).toHaveBeenCalled())
+    expect(api.deleteMyAccount).toHaveBeenCalledWith({
+      authorizationCode: 'fresh-code',
+    })
+    localStorage.clear()
+  })
+
+  it('non-Apple account: deleted with no code', async () => {
+    const p = props()
+    api.deleteMyAccount.mockResolvedValue(null)
+    await openDialog(p)
+    await userEvent.click(screen.getByTestId('delete-account-confirm'))
+    await waitFor(() => expect(p.onAccountDeleted).toHaveBeenCalled())
+    expect(api.deleteMyAccount).toHaveBeenCalledWith({
+      authorizationCode: null,
+    })
+  })
 })

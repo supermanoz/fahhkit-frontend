@@ -11,6 +11,7 @@ import {
 } from './runOutbox'
 import {
   BACKOFF_BASE_MS,
+  MAX_UPLOAD_ATTEMPTS,
   backoffMs,
   classifyError,
   flushOutbox,
@@ -45,6 +46,14 @@ describe('classifyError', () => {
     [413, 'permanent'],
   ])('%s -> %s', (status, kind) => {
     expect(classifyError(err(status)).kind).toBe(kind)
+  })
+  it.each([
+    ['timeout', 'retry'],
+    ['network', 'retry'],
+    ['offline', 'network'],
+    [null, 'network'],
+  ])('status 0 with kind %s -> %s', (k, kind) => {
+    expect(classifyError(Object.assign(err(0), { kind: k })).kind).toBe(kind)
   })
 })
 
@@ -158,7 +167,7 @@ describe('flushOutbox', () => {
     const out = await flushOutbox({ userId: 'u1', send })
     const a = await getOutboxRun('run-a')
     expect(a.status).toBe(RUN_STATUS.FAILED)
-    expect(a.error).toEqual({
+    expect(a.error).toMatchObject({
       message: expect.stringMatching(/Your run is saved/),
       status: 422,
       errorCode: null,
@@ -319,3 +328,83 @@ describe('interrupted and repeated syncs', () => {
     expect(send).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('upload failures that are not "no internet"', () => {
+  const timeout = () =>
+    Object.assign(err(0), { kind: 'timeout', bytes: 3_800_000, ms: 45_000 })
+
+  it('a timeout counts as a try, backs off, and records size + kind', async () => {
+    await enqueueRun(rec('run-a', 1))
+    let t = 1_000
+    await flushOutbox({
+      userId: 'u1',
+      send: vi.fn().mockRejectedValue(timeout()),
+      now: () => t,
+    })
+    const a = await getOutboxRun('run-a')
+    expect(a).toMatchObject({ status: RUN_STATUS.WAITING, attempts: 1 })
+    expect(a.nextAttemptAt).toBe(t + BACKOFF_BASE_MS)
+    expect(a.error).toMatchObject({ kind: 'timeout', bytes: 3_800_000 })
+    expect(a.attemptLog).toEqual([
+      expect.objectContaining({ status: 0, kind: 'timeout', bytes: 3_800_000 }),
+    ])
+  })
+
+  it(`stops after ${MAX_UPLOAD_ATTEMPTS} failed tries: failed + stuck, kept, next run continues`, async () => {
+    await enqueueRun(rec('run-a', 1))
+    await enqueueRun(rec('run-b', 2))
+    let t = 1_000
+    const send = vi.fn(async (p) => {
+      if (p.clientRunId === 'run-a') throw err(503, 'down')
+      return { id: 'ok' }
+    })
+    for (let i = 0; i < MAX_UPLOAD_ATTEMPTS; i++) {
+      await flushOutbox({ userId: 'u1', send, now: () => t })
+      t += BACKOFF_MAX_MS_SAFE
+    }
+    const a = await getOutboxRun('run-a')
+    expect(a.status).toBe(RUN_STATUS.FAILED)
+    expect(a.error).toMatchObject({ stuck: true, status: 503 })
+    expect(a.attemptLog).toHaveLength(MAX_UPLOAD_ATTEMPTS)
+    expect((await getOutboxRun('run-b')).status).toBe(RUN_STATUS.DONE)
+    // never retried automatically again
+    const calls = send.mock.calls.filter((c) => c[1] === 'run-a').length
+    await flushOutbox({ userId: 'u1', send, now: () => t })
+    expect(send.mock.calls.filter((c) => c[1] === 'run-a')).toHaveLength(calls)
+    // Retry brings it back with a fresh count
+    await retryOutboxRun('run-a')
+    expect(await getOutboxRun('run-a')).toMatchObject({
+      status: RUN_STATUS.WAITING,
+      attempts: 0,
+    })
+  })
+
+  it('force (Sync now) ignores the backoff wait', async () => {
+    await enqueueRun(rec('run-a', 1))
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(err(503))
+      .mockResolvedValue({ id: 1 })
+    await flushOutbox({ userId: 'u1', send, now: () => 1_000 })
+    await flushOutbox({ userId: 'u1', send, now: () => 1_001 })
+    expect(send).toHaveBeenCalledTimes(1)
+    await flushOutbox({ userId: 'u1', send, now: () => 1_002, force: true })
+    expect(send).toHaveBeenCalledTimes(2)
+    expect((await getOutboxRun('run-a')).status).toBe(RUN_STATUS.DONE)
+  })
+
+  it('a really offline failure stays free and is marked offline', async () => {
+    await enqueueRun(rec('run-a', 1))
+    await flushOutbox({
+      userId: 'u1',
+      send: vi
+        .fn()
+        .mockRejectedValue(Object.assign(err(0), { kind: 'offline' })),
+    })
+    const a = await getOutboxRun('run-a')
+    expect(a).toMatchObject({ attempts: 0, nextAttemptAt: 0 })
+    expect(a.error.kind).toBe('offline')
+  })
+})
+
+const BACKOFF_MAX_MS_SAFE = 10 * 60 * 1000

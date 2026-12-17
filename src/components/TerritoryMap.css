@@ -4,37 +4,20 @@
   height: 100%;
   overflow: hidden;
   background: #0a0806;
-  /* Only used while .territory-map-tilt carries .is-close-in below — a real
-     vanishing point is what makes that tilt read as "3D" rather than a flat
-     squish, without needing to keep it (or correct click math for it) once
-     the map settles back to its normal top-down view. The map itself never
-     rotates - north is always up - so there's no bearing-rotation overscan
-     to account for here either. */
+  /* Flat, top-down camera (RUN_PITCH = 0, game/mapCamera.js). The vanishing
+     point only matters if RUN_PITCH is ever raised; the pitch is never
+     animated, so nothing here transitions. */
   perspective: 1100px;
   perspective-origin: center center;
-  transition: perspective 0.45s ease;
 }
 
-/* Flat/top-down until the player is zoomed in close (.is-close-in, toggled
-   by zoom level — see CLOSE_IN_TILT_ZOOM in TerritoryMap.jsx), at which
-   point it settles into a standing tilt so building-3d extrusions in the
-   basemap read as real buildings. Mid-zoom gestures at any other level stay
-   flat — no tilt flourish while scrolling/pinching through the rest of the
-   range. This is the ONLY camera transform the map ever applies - it never
-   rotates to follow heading (a past rotating "chase camera" run view was
-   removed; the player's character mirrors left/right to face travel
-   direction instead, never rotating either - see
-   .territory-map-blaze-body's --hero-flip below). */
 .territory-map-tilt {
   position: absolute;
   inset: 0;
   transform: none;
   transform-origin: center center;
-  transition: transform 0.45s ease;
-}
-
-.territory-map-tilt.is-close-in {
-  transform: rotateX(22deg) scale(1.25);
+  /* No transition, ever: the camera is set, not animated. */
+  transition: none;
 }
 
 .territory-map-tilt .leaflet-container {
@@ -71,6 +54,15 @@
   transition: filter 2.5s ease;
   will-change: filter, transform;
   transform: translateZ(0);
+}
+
+/* During a run (and a zoom is likely any second) the two basemap canvases are
+   the biggest things on screen: no will-change / forced compositing layer on
+   them - a promoted layer holds a second full-size texture and is re-rasterized
+   on every frame of a pinch. */
+.territory-map.is-run .territory-map-tiles {
+  will-change: auto;
+  transform: none;
 }
 
 /* Leaflet's own attribution control is disabled (see TerritoryMap.jsx's
@@ -706,10 +698,10 @@
 }
 
 /* Zoomed-out "whole earth" view (see TerritoryGlobe in TerritoryMap.jsx).
-   Sits above Leaflet's panes (up to 700) so no markers poke through. It's
-   mounted invisible a few zoom levels early so its tiles are ready, then
-   cross-fades over the flat map. The deep-space backdrop shows around the
-   globe's edge. */
+   Sits above Leaflet's panes (up to 700) so no markers poke through. It does
+   not exist until the player first zooms out to it, fades in over the flat
+   map, and is destroyed again once hidden. The deep-space backdrop shows
+   around the globe's edge. */
 .territory-globe {
   position: absolute;
   inset: 0;
@@ -728,6 +720,12 @@
 .territory-globe.is-visible {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* The flat map is not painted at all once the globe has covered it (the
+   overlays are unmounted by TerritoryMap at the same moment). */
+.territory-map.is-flat-paused .territory-map-tilt {
+  visibility: hidden;
 }
 
 .territory-globe .maplibregl-canvas {
@@ -973,23 +971,4 @@
 .territory-map-shield svg {
   display: block;
   margin: 4px;
-}
-
-/* Territory view: refit button (bottom-right, above the safe area). */
-.territory-recenter-btn {
-  position: absolute;
-  right: 12px;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
-  z-index: 700;
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.85);
-  background: rgba(10, 14, 40, 0.82);
-  color: #fff;
-  cursor: pointer;
-  pointer-events: auto;
 }

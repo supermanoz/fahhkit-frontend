@@ -1,0 +1,173 @@
+import { loadActiveRun } from './run'
+import { listOutbox } from './runOutbox'
+import { isRaidLive } from './raidState'
+
+// The rules around the ONE run of the boss raid. A player gets a single run:
+// once the server has saved it, it is spent (even if anti-cheat zeroes its
+// damage). So the app must never start a second fight, and never throw the run
+// away once it has been recorded. Everything here is the shared answer for the
+// Fight button, the Fight tap, and the screens that could delete a run.
+
+// ---- is this a raid run? ---------------------------------------------------
+
+// A tracker / pending run ({ isRaid, eventId }).
+export const isRaidRun = (run) => Boolean(run?.isRaid && run?.eventId)
+
+// An outbox record (summary.mode 'raid' + the event it was logged against).
+export const isRaidRecord = (record) =>
+  record?.summary?.mode === 'raid' && Boolean(record?.summary?.eventId)
+
+// ---- may a fight start? -----------------------------------------------------
+
+// Why a new fight must NOT start, or null. A raid fight for `eventId` is
+// "already in the app" when ANY of these exists - whatever its state:
+//   'running'  a raid run is being recorded (or is stored as active/stopped)
+//   'pending'  a finished raid run is waiting to be submitted
+//   'queued'   an outbox record for the event: waiting, uploading, DONE, or
+//              FAILED (a failed one is still the player's run: Retry only)
+// `tracker`: { status, isRaid, eventId, pendingRun } from useRunTracker.
+// `activeRun`: what is stored on disk (utils/run.js loadActiveRun()).
+// `outbox`: the account's outbox records.
+export function fightBlockReason({
+  eventId,
+  tracker = null,
+  activeRun = null,
+  outbox = [],
+} = {}) {
+  if (!eventId) return null
+  const mine = (run) => isRaidRun(run) && run.eventId === eventId
+  if (
+    tracker &&
+    tracker.status !== 'idle' &&
+    tracker.isRaid &&
+    (tracker.eventId == null || tracker.eventId === eventId)
+  ) {
+    return 'running'
+  }
+  if (mine(tracker?.pendingRun)) return 'pending'
+  if (mine(activeRun)) {
+    return activeRun.stopped ? 'pending' : 'running'
+  }
+  if (outbox.some((r) => isRaidRecord(r) && r.summary.eventId === eventId)) {
+    return 'queued'
+  }
+  return null
+}
+
+export const FIGHT_BLOCK_COPY = Object.freeze({
+  running: 'Your boss fight is already running.',
+  pending: 'Your boss fight is finished. Submit it to land the hit.',
+  queued: 'Your boss fight is saved on this phone and will be sent.',
+})
+
+// Reads the disk at the moment of the tap (the screens' own state can lag).
+export async function readFightBlock({ eventId, userId, tracker = null }) {
+  let outbox = []
+  try {
+    outbox = userId ? await listOutbox(userId) : []
+  } catch {
+    // An unreadable outbox must not let a second fight through.
+    return 'queued'
+  }
+  return fightBlockReason({
+    eventId,
+    tracker,
+    activeRun: loadActiveRun(),
+    outbox,
+  })
+}
+
+// ---- the Fight tap -----------------------------------------------------------
+
+// What the player is told when the tap is refused.
+export const PREFLIGHT_COPY = Object.freeze({
+  offline: "You're offline. Connect to the internet to start the boss fight.",
+  unreachable: "Couldn't reach the server. Try again in a moment.",
+  none: 'This raid is no longer available.',
+  ended: 'This raid has ended.',
+  fought: "You've already fought this boss. One run per player.",
+  'not-registered': "You haven't joined this raid yet.",
+  ...FIGHT_BLOCK_COPY,
+})
+
+// The check made at the Fight tap, before anything is shown or started:
+// a connection, a FRESH read of the raid (never the cached one), and the
+// local one-run guard. -> { ok: true, raid } | { ok: false, reason }
+//   refresh({fresh:true}) -> the raid or null (hooks/useRaid.js)
+export async function preflightFight({
+  offline,
+  refresh,
+  userId,
+  tracker = null,
+  now = Date.now(),
+}) {
+  if (offline) return { ok: false, reason: 'offline' }
+  const raid = await refresh({ fresh: true })
+  if (!raid) return { ok: false, reason: 'unreachable' }
+  if (raid.iHaveFought) return { ok: false, reason: 'fought' }
+  if (!isRaidLive(raid, now)) return { ok: false, reason: 'ended' }
+  if (!raid.iAmRegistered) return { ok: false, reason: 'not-registered' }
+  const blocked = await readFightBlock({
+    eventId: raid.eventId,
+    userId,
+    tracker,
+  })
+  if (blocked) return { ok: false, reason: blocked }
+  return { ok: true, raid }
+}
+
+// ---- may a raid run be thrown away? -----------------------------------------
+
+// The run is the player's one chance: no Discard once it is recorded. The only
+// exception is a run the phone itself can never upload (too short, no usable
+// GPS): the server never sees it, the fight is NOT spent, and without a way out
+// the player would be stuck - and no other run could start.
+//
+// The other exception: the server REFUSED the run before saving it, for a
+// reason that will never change (the event takes no runs, is gone, or wants a
+// payment this player did not make). The fight was not used, and the run can
+// never be accepted, so it may be thrown away - behind a confirm. Retryable
+// failures (network, 5xx) and anything the server processed (CHEAT_DETECTED)
+// never qualify: those are the player's spent or still-possible run.
+export const RAID_REJECTED_DISCARD_CODES = Object.freeze([
+  'PAID_REGISTRATION_REQUIRED',
+  'EVENT_TYPE_NOT_RUN_LOGGABLE',
+  'EVENT_NON_EXISTENT',
+])
+export const isRejectedRaidCode = (code) =>
+  RAID_REJECTED_DISCARD_CODES.includes(code)
+// A FAILED outbox record whose stored rejection is one of those.
+export const isRejectedRaidRecord = (record) =>
+  isRaidRecord(record) &&
+  record.status === 'failed' &&
+  isRejectedRaidCode(record.error?.errorCode)
+
+export const REJECTED_DISCARD_COPY = Object.freeze({
+  title: 'Discard this run?',
+  body: 'This run was rejected and did not use your fight.',
+})
+
+export function canDiscardRaidRun({
+  localIssue = false,
+  errorCode = null,
+} = {}) {
+  return Boolean(localIssue) || isRejectedRaidCode(errorCode)
+}
+
+// Server answers for a raid upload (ApiError.errorCode):
+//  - RUN_ALREADY_EXISTS: the server already has the player's run -> it counts
+//    as uploaded.
+//  - these are refused BEFORE saving, so the fight is not spent.
+export const RAID_ALREADY_UPLOADED_CODE = 'RUN_ALREADY_EXISTS'
+export const RAID_NOT_SPENT_CODES = Object.freeze([
+  'RUN_TIME_IN_FUTURE',
+  'RUN_TIMES_INCONSISTENT',
+  'RUN_POINT_TIMES_INVALID',
+  'INVALID_RUN_MODE',
+  'EVENT_NOT_JOINED',
+  'EVENT_TYPE_NOT_RUN_LOGGABLE',
+  'PAID_REGISTRATION_REQUIRED',
+  'EVENT_NON_EXISTENT',
+])
+export const alreadyUploaded = (err) =>
+  err?.errorCode === RAID_ALREADY_UPLOADED_CODE

@@ -28,7 +28,7 @@ export function useAuthFlow() {
   const finishSignIn = useCallback(async (authResponse) => {
     // Start clean so nothing from a previous account can leak into this one;
     // the stored user is replaced, never merged.
-    clearSession()
+    clearSession('new sign-in (previous local state wiped)')
     setToken(authResponse.tokenId)
     logAuthEvent('login', { userType: authResponse.userType ?? null })
     const user = await getJson('/v1/user/find/logged-in')
@@ -127,7 +127,7 @@ export function useAuthFlow() {
     logAuthEvent('logout', 'user signed out')
     await unregisterPushToken()
     await googleSignOut()
-    clearSession()
+    clearSession('manual logout')
     // No-op on the website; stops the come-back reminder outliving the session.
     cancelDailyNudge()
   }, [])

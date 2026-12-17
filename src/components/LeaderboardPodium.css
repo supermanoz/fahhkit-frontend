@@ -95,8 +95,13 @@
   width: 100%;
   aspect-ratio: 1536 / 1024;
   container-type: inline-size; /* cqw: text and avatars scale with the stage */
+  /* iOS 15 has no cqw units: the JSX sets --cqw (1% of the stage, in px). */
   background-size: 100% 100%;
   background-repeat: no-repeat;
+}
+.lb-podium-block {
+  display: flex;
+  flex-direction: column;
 }
 /* Anchored by the feet: left/top (inline) is the point on the platform. */
 .lb-stage-hero {
@@ -140,96 +145,104 @@
     rgba(0, 0, 0, 0) 72%
   );
 }
-/* Avatar / name / territory stack under each hero, on the rock face.
-   Everything inside is in cqw so it scales with the stage width. */
-.lb-stage-info {
+/* Avatar on the front of each platform (on the artwork). */
+.lb-stage-avatar {
   all: unset;
   box-sizing: border-box;
   position: absolute;
   z-index: 3;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.6cqw;
-  max-width: 30cqw;
-  text-align: center;
+  transform: translate(-50%, -50%);
+  line-height: 0;
   cursor: pointer;
 }
-.lb-stage-info:disabled {
+.lb-stage-avatar:disabled {
   cursor: default;
 }
-.lb-stage-info:focus-visible {
+.lb-stage-avatar:focus-visible,
+.lb-stage-col:focus-visible {
   outline: 2px solid var(--game-gold-light, #ffb15c);
   outline-offset: 2px;
   border-radius: 6px;
 }
-.lb-stage-info .lb-podium-avatar-wrap {
+/* Thin white ring with a dark edge, so the avatar pops off the rock. */
+.lb-stage-avatar .lb-podium-avatar-wrap {
   flex: none;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px #fff,
+    0 0 0 2.5px #1a1530;
 }
-/* White name / gold territory, each with a dark outline + shadow so they read
-   on the artwork. paint-order keeps the stroke outside the glyph. */
+
+/* Names + territory: on the page, below the artwork, one column per platform
+   (centres at 23.6% / 49.2% / 76% like the platforms). Same colours as the
+   list rows; no plate, outline or shadow. */
+.lb-stage-names {
+  display: grid;
+  grid-template-columns: 10.8% 25.6% 25.6% 28%;
+  margin-top: 2px;
+}
+.lb-stage-col {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 0 2px;
+  text-align: center;
+  cursor: pointer;
+}
+.lb-stage-col:disabled {
+  cursor: default;
+}
+.lb-stage-col.place-2 {
+  grid-column: 2;
+}
+.lb-stage-col.place-1 {
+  grid-column: 3;
+}
+.lb-stage-col.place-3 {
+  grid-column: 4;
+}
+/* 1st sits 12px higher than 2nd/3rd; relative so the row height (and the
+   header/list below) don't move. */
+.lb-stage-col.place-1 {
+  position: relative;
+  top: -12px;
+}
 .lb-stage-name,
 .lb-stage-area,
 .lb-stage-area .lb-trophy-stat {
-  -webkit-text-stroke: 0.9cqw #0d0614;
-  paint-order: stroke fill;
-  text-shadow:
-    0 0.3cqw 0 #0d0614,
-    0 0.5cqw 1cqw rgba(0, 0, 0, 0.9);
-  line-height: 1.15;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+  line-height: 1.25;
 }
 .lb-stage-name {
-  max-width: 28cqw;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 0.2cqw 0.4cqw;
-  color: #fff;
-  font-size: 3.7cqw;
+  max-width: 100%;
+  color: var(--lb-cream);
+  font-size: max(13px, calc(3.6 * var(--cqw, 1cqw)));
   font-weight: 800;
 }
-.lb-stage-info.place-1 .lb-stage-name {
-  font-size: 4.1cqw;
+.lb-stage-col.is-player .lb-stage-name {
+  color: var(--gold-text, #a83d00);
 }
 .lb-stage-area,
 .lb-stage-area .lb-trophy-stat {
-  color: #f2a30f;
-  font-size: 3.8cqw;
-  font-weight: 800;
-}
-.lb-stage-info.place-1 .lb-stage-area,
-.lb-stage-info.place-1 .lb-stage-area .lb-trophy-stat {
-  font-size: 4.1cqw;
+  max-width: 100%;
+  font-size: max(12px, calc(3.4 * var(--cqw, 1cqw)));
+  font-weight: 700;
 }
 .lb-stage-area .lb-trophy-stat {
-  gap: 0.8cqw;
+  gap: 4px;
 }
 .lb-stage-area svg {
   width: 1.1em;
   height: 1.1em;
   flex: none;
-  /* Same dark offset + glow as the text, so the flag reads like the km². */
-  filter: drop-shadow(0 0.35cqw 0 #0d0614)
-    drop-shadow(0 0.6cqw 0.9cqw rgba(0, 0, 0, 0.9));
 }
-/* Stronger shadow on the stat than the name: gold needs it for contrast. */
-.lb-stage-area,
-.lb-stage-area .lb-trophy-stat {
-  text-shadow:
-    0 0.5cqw 0 #000,
-    0 0.9cqw 0 rgba(0, 0, 0, 0.7),
-    0 0.8cqw 1.2cqw #000,
-    0 0 2cqw rgba(0, 0, 0, 0.9);
-}
-.lb-stage-info.is-player .lb-stage-name {
-  color: #ffe9b0;
-}
-.lb-stage-info .lb-you-tag {
-  font-size: 2cqw;
-  margin-left: 0.8cqw;
-  -webkit-text-stroke: 0;
-  text-shadow: none;
+.lb-stage-col .lb-you-tag {
+  font-size: 10px;
+  margin-left: 4px;
 }
 
 /* Avatar (or club badge) sizes are set in JS (PODIUM_AVATAR); this keeps it
@@ -495,20 +508,6 @@
 }
 .lb-pinned-you .lb-col-name {
   color: var(--game-ink);
-}
-
-/* Large ranks ("1,178") shrink to fit the round chip; dark plain digits (an
-   outline would smear at this size). */
-.lb-row .lb-col-rank.is-long,
-.lb-row .lb-col-rank.is-xlong {
-  color: var(--game-ink);
-  letter-spacing: -0.03em;
-}
-.lb-row .lb-col-rank.is-long {
-  font-size: 10.5px;
-}
-.lb-row .lb-col-rank.is-xlong {
-  font-size: 9px;
 }
 
 /* Keep the old page visible (dimmed) while the next one loads. */

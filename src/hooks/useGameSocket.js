@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Client } from '@stomp/stompjs'
 import { getActiveApiBaseUrl } from '../api/client'
+import { raidTopic } from '../api/raid'
 import { isAppActive, onAppActivityChange } from '../utils/appActivity'
 
 const RECONNECT_BASE_MS = 2000
@@ -43,13 +44,22 @@ function parse(message) {
 const STALE_AFTER_BACKGROUND_MS = 60_000
 
 // handlers: { onRunProcessed, onMail, onBroadcastMail, onTerritoryEvent,
-// onPvp(eventName, challengeOrQueueEntry), onClubChat(event), onConnect() -
-// fires on every (re)connect, so a screen can refetch what it missed } - all
-// optional. Read through a
+// onPvp(eventName, challengeOrQueueEntry), onClubChat(event), onRaid(live) -
+// { currentScore, targetScore, defeated, defeatedAt } of the raid named by
+// `handlers.raidEventId`, onConnect() - fires on every (re)connect, so a screen can
+// refetch what it missed } - all optional. Read through a
 // ref so passing fresh inline functions each render doesn't reconnect.
+//
+// `handlers.raidEventId` (optional, not a callback): the boss raid to follow on
+// /all/raid/{eventId}. Null = no raid topic at all. Changing it only swaps that
+// one subscription: the socket and every other topic stay up.
 export function useGameSocket(userId, handlers) {
   const handlersRef = useRef(handlers)
   handlersRef.current = handlers
+  const raidEventId = handlers?.raidEventId ?? null
+  const raidEventIdRef = useRef(raidEventId)
+  raidEventIdRef.current = raidEventId
+  const syncRaidRef = useRef(() => {})
 
   useEffect(() => {
     if (!userId) return
@@ -60,6 +70,25 @@ export function useGameSocket(userId, handlers) {
       heartbeatOutgoing: 10000,
       debug: () => {},
     })
+
+    // The raid topic: at most one, kept in step with raidEventIdRef.
+    let raidSub = null
+    const syncRaid = () => {
+      const id = raidEventIdRef.current
+      if (raidSub && raidSub.id === id) return
+      raidSub?.sub.unsubscribe()
+      raidSub = null
+      if (!id || !client.connected) return
+      raidSub = {
+        id,
+        sub: client.subscribe(raidTopic(id), (message) => {
+          const payload = parse(message)
+          if (payload)
+            handlersRef.current?.onRaid?.({ ...payload, eventId: id })
+        }),
+      }
+    }
+    syncRaidRef.current = syncRaid
 
     client.onConnect = () => {
       client.subscribe(`/specific/${userId}`, (message) => {
@@ -88,6 +117,8 @@ export function useGameSocket(userId, handlers) {
         const payload = parse(message)
         if (payload) handlersRef.current?.onClubChat?.(payload)
       })
+      raidSub = null // a new connection starts with no subscriptions
+      syncRaid()
       client.reconnectDelay = RECONNECT_BASE_MS
       handlersRef.current?.onConnect?.()
     }
@@ -132,7 +163,12 @@ export function useGameSocket(userId, handlers) {
     return () => {
       offActivity()
       window.removeEventListener('online', onOnline)
+      syncRaidRef.current = () => {}
       client.deactivate()
     }
   }, [userId])
+
+  useEffect(() => {
+    syncRaidRef.current()
+  }, [raidEventId])
 }

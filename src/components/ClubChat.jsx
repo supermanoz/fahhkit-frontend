@@ -20,6 +20,9 @@ import { getDisplayName } from '../utils/playerName'
 import { ClubError } from './ClubStates'
 import GameButton from './ui/GameButton'
 import { IconTrash } from './GameIcons'
+import { BlockDialog, ReportDialog } from './ReportBlock'
+import { REPORT_TARGETS } from '../api/ugc'
+import { useBlockedMap, withoutBlocked } from '../utils/blockedUsers'
 import './ClubChat.css'
 
 const COUNTER_FROM = 450
@@ -57,7 +60,14 @@ export default function ClubChat({ chat, myRole, className = '' }) {
   const pressTimer = useRef(null)
   const longPressed = useRef(false)
 
-  const messages = useMemo(() => chat?.messages ?? [], [chat?.messages])
+  const blockedMap = useBlockedMap()
+  // Messages from players I blocked are never shown.
+  const messages = useMemo(
+    () => withoutBlocked(chat?.messages ?? [], blockedMap),
+    [chat?.messages, blockedMap]
+  )
+  const [reportTarget, setReportTarget] = useState(null)
+  const [blockTarget, setBlockTarget] = useState(null)
   const shown = useMemo(
     () => messages.slice(-windowSize),
     [messages, windowSize]
@@ -118,6 +128,39 @@ export default function ClubChat({ chat, myRole, className = '' }) {
       setWindowSize((n) => n + PAGE_STEP)
     }
   }
+
+  // On-screen keyboard: size the chat sheet to the VISIBLE viewport so the
+  // composer rides above the keyboard, keep the newest message in view, and
+  // restore everything when the keyboard closes. (Android's WebView resizes
+  // itself; iOS only shrinks visualViewport.)
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return undefined
+    const root = document.documentElement
+    let lastH = vv.height
+    const sync = () => {
+      root.style.setProperty('--cchat-vh', `${Math.round(vv.height)}px`)
+      root.style.setProperty('--cchat-top', `${Math.round(vv.offsetTop)}px`)
+      root.classList.toggle(
+        'cchat-kb-open',
+        window.innerHeight - vv.height > 120
+      )
+      if (vv.height !== lastH) {
+        lastH = vv.height
+        if (stickRef.current) requestAnimationFrame(scrollToBottom)
+      }
+    }
+    sync()
+    vv.addEventListener('resize', sync)
+    vv.addEventListener('scroll', sync)
+    return () => {
+      vv.removeEventListener('resize', sync)
+      vv.removeEventListener('scroll', sync)
+      root.style.removeProperty('--cchat-vh')
+      root.style.removeProperty('--cchat-top')
+      root.classList.remove('cchat-kb-open')
+    }
+  }, [scrollToBottom])
 
   // Older messages were prepended: keep the reader on the same message.
   useLayoutEffect(() => {
@@ -232,6 +275,9 @@ export default function ClubChat({ chat, myRole, className = '' }) {
           const name = getDisplayName({ nickname: m.senderNickname })
           const selected = String(selectedId) === String(m.id)
           const deletable = canDeleteChatMessage(m, userId, myRole)
+          // Someone else's message can always be reported / their sender
+          // blocked (App Store guideline 1.2), so it is always selectable.
+          const actionable = deletable || !mine
           return (
             <div
               key={item.key}
@@ -254,18 +300,46 @@ export default function ClubChat({ chat, myRole, className = '' }) {
                   type="button"
                   className={`cchat-bubble${selected ? ' is-selected' : ''}`}
                   aria-label={`${mine ? 'Your' : `${name}'s`} message`}
-                  onPointerDown={() => deletable && pressStart(m)}
+                  onPointerDown={() => actionable && pressStart(m)}
                   onPointerUp={pressEnd}
                   onPointerLeave={pressEnd}
                   onPointerCancel={pressEnd}
-                  onContextMenu={(e) => deletable && e.preventDefault()}
-                  onClick={() => deletable && tap(m)}
+                  onContextMenu={(e) => actionable && e.preventDefault()}
+                  onClick={() => actionable && tap(m)}
                 >
                   {m.content}
                 </button>
                 <span className="cchat-time">
                   {chatRelativeTime(m.sentAt, now)}
                 </span>
+                {selected && !mine && (
+                  <div className="cchat-safety">
+                    <GameButton
+                      variant="neutral"
+                      size="sm"
+                      onClick={() =>
+                        setReportTarget({
+                          type: REPORT_TARGETS.CHAT_MESSAGE,
+                          id: m.id,
+                          userId: m.senderId,
+                          name,
+                          preview: m.content,
+                        })
+                      }
+                    >
+                      Report
+                    </GameButton>
+                    <GameButton
+                      variant="neutral"
+                      size="sm"
+                      onClick={() =>
+                        setBlockTarget({ userId: m.senderId, name })
+                      }
+                    >
+                      Block
+                    </GameButton>
+                  </div>
+                )}
                 {selected && deletable && (
                   <GameButton
                     variant="danger"
@@ -337,6 +411,17 @@ export default function ClubChat({ chat, myRole, className = '' }) {
           {chat.sendError}
         </p>
       )}
+
+      <ReportDialog
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        onDone={() => setSelectedId(null)}
+      />
+      <BlockDialog
+        target={blockTarget}
+        onClose={() => setBlockTarget(null)}
+        onBlocked={() => setSelectedId(null)}
+      />
 
       <GameModal
         open={Boolean(confirm)}

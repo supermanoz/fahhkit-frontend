@@ -23,6 +23,8 @@ import {
 } from './GameIcons'
 import { playerNameOf } from '../utils/playerName'
 import { formatNumber } from '../utils/format'
+import { rankBadgeClass } from '../utils/rankBadge'
+import './RankBadge.css'
 import GameButton from './ui/GameButton'
 
 // 10 per page - matches the backend's own default noOfRecords for this
@@ -296,7 +298,7 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
                 onClick={() => setExpandedKey(isOpen ? null : rowKey)}
                 aria-expanded={isOpen}
               >
-                <span className="cwr-rank">{i + 1}</span>
+                <span className={rankBadgeClass(i + 1)}>{i + 1}</span>
                 <MemberAvatar
                   player={p}
                   crown={p.userId === mvpUserId ? 'top' : null}
@@ -453,7 +455,7 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
                         <ClubBadge name={w.opponentClubName} size={30} />
                       </span>
                       <span className="game-row-info">
-                        <span className="game-row-name">
+                        <span className="game-row-name club-name">
                           {w.myClubName} vs {w.opponentClubName}
                         </span>
                         <span className="game-row-meta">
@@ -553,7 +555,9 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
             <div className="club-war-vs">
               <div className="club-war-side">
                 <ClubBadge name={detail.myClubName} size={56} />
-                <span className="game-row-name">{detail.myClubName}</span>
+                <span className="game-row-name club-name">
+                  {detail.myClubName}
+                </span>
                 <span className="club-war-score">
                   {formatScore(detail.myScore)}
                 </span>
@@ -561,7 +565,9 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
               <span className="game-card-title club-war-vs-label">VS</span>
               <div className="club-war-side">
                 <ClubBadge name={detail.opponentClubName} size={56} />
-                <span className="game-row-name">{detail.opponentClubName}</span>
+                <span className="game-row-name club-name">
+                  {detail.opponentClubName}
+                </span>
                 <span className="club-war-score">
                   {formatScore(detail.opponentScore)}
                 </span>
@@ -598,7 +604,7 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
                 >
                   <div className="club-war-history-squad-head">
                     <ClubBadge name={squad.name} size={28} />
-                    <span className="club-war-history-squad-name">
+                    <span className="club-war-history-squad-name club-name">
                       {squad.name}
                     </span>
                     <span className="club-war-history-squad-score">

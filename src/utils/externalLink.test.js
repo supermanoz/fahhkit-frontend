@@ -11,7 +11,8 @@ vi.mock('./geo', () => ({
   platform: 'web',
 }))
 
-const { openExternal, openTel } = await import('./externalLink')
+const { openExternal, openPaymentExternal, openTel } =
+  await import('./externalLink')
 
 describe('openExternal', () => {
   beforeEach(() => {
@@ -59,5 +60,51 @@ describe('openExternal', () => {
   it('openTel strips formatting on native', () => {
     native = true
     expect(() => openTel('+977 984-1', { preventDefault() {} })).not.toThrow()
+  })
+})
+
+describe('openPaymentExternal', () => {
+  beforeEach(() => {
+    open.mockReset()
+    open.mockResolvedValue()
+    vi.stubGlobal('open', vi.fn())
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('web: a new tab, never this window (the running game stays up)', async () => {
+    native = false
+    await openPaymentExternal('https://pay.example/checkout?id=1')
+    expect(window.open).toHaveBeenCalledWith(
+      'https://pay.example/checkout?id=1',
+      '_blank',
+      'noopener'
+    )
+  })
+
+  it('native: the in-app browser', async () => {
+    native = true
+    await openPaymentExternal('https://pay.example/checkout')
+    expect(open).toHaveBeenCalledWith({ url: 'https://pay.example/checkout' })
+    expect(window.open).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'http://pay.example/checkout',
+    'javascript:alert(1)',
+    'data:text/html,<script>1</script>',
+    'file:///etc/passwd',
+    'intent://x#Intent;end',
+    'https://user:pass@pay.example/x',
+    'not a url',
+    '',
+    null,
+    undefined,
+  ])('refuses %s: throws, opens nothing', (url) => {
+    for (const n of [false, true]) {
+      native = n
+      expect(() => openPaymentExternal(url)).toThrow('Unexpected payment link')
+    }
+    expect(window.open).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
   })
 })

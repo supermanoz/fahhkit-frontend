@@ -153,3 +153,26 @@ describe('shouldShowRunRewards', () => {
     ).toBe(true)
   })
 })
+
+describe('raid run mode', () => {
+  it('a raid run is its own mode, never Conquer', () => {
+    expect(postRunModeOf({ isRaid: true })).toBe(POST_RUN_MODE.RAID)
+    expect(postRunModeOf({ isRaid: true, eventId: 'e1' })).toBe('raid')
+  })
+  it('raid beats training, loses to war and pvp', () => {
+    expect(postRunModeOf({ isRaid: true, isTraining: true })).toBe('raid')
+    expect(postRunModeOf({ isRaid: true, isRace: true })).toBe('pvp')
+    expect(postRunModeOf({ isRaid: true, isWar: true })).toBe('club_war')
+  })
+  it('never checks territory and never shows a territory message', () => {
+    expect(isTerritoryMode(POST_RUN_MODE.RAID)).toBe(false)
+    const { title, note } = submittedCopy(POST_RUN_MODE.RAID)
+    expect(`${title} ${note}`).not.toMatch(/territor|land|loop/i)
+    expect(
+      showsRejection(POST_RUN_MODE.RAID, { outcome: 'LOOP_NOT_CLOSED' })
+    ).toBe(false)
+    expect(
+      showsRejection(POST_RUN_MODE.RAID, { outcome: 'CHEAT_DETECTED' })
+    ).toBe(true)
+  })
+})

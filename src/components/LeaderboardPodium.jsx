@@ -13,8 +13,10 @@ import MedalMini from '../medals/MedalMini'
 import PodiumHero from './PodiumHero'
 import GameButton from './ui/GameButton'
 import { formatRank } from '../utils/leaderboardPaging'
-import podiumArt from '../assets/podium-top3.png'
+import podiumArt from '../assets/podium-top3.webp'
 import './LeaderboardPodium.css'
+import './RankBadge.css'
+import { rankBadgeClass } from '../utils/rankBadge'
 
 // Streak flame after a name; falls back to the public profile when the
 // leaderboard row doesn't carry one (see hooks/useProfileStreak.js).
@@ -52,15 +54,31 @@ const PODIUM_AVATAR = { 1: 76, 2: 60, 3: 60 }
 const PODIUM_HERO_DELAY_MS = { 1: 0, 2: 450, 3: 900 }
 
 // Hero stage (Top Players): the artwork is 1536x1024 and carries the banners
-// and platforms. Each hero is anchored by its feet at a point on the platform
+// and platforms. Each hero is anchored by its feet at the centre of the platform
 // ring, as % of the stage; hero height is % of the stage height.
 const STAGE_RATIO = 1024 / 1536
 const STAGE_SPOT = {
-  // left/top: hero feet. infoTop: avatar centre of the stack on the rock
-  // face below the platform. avatarPct: avatar width, % of stage width.
-  1: { left: 50, top: 58.5, heightPct: 46, infoTop: 70, avatarPct: 12 },
-  2: { left: 20.5, top: 67, heightPct: 34, infoTop: 74, avatarPct: 11 },
-  3: { left: 79, top: 68, heightPct: 34, infoTop: 74, avatarPct: 11 },
+  // left/top: hero feet, centred on the platform ring. avatarTop: avatar
+  // centre, on the front of the platform. avatarPct: avatar width, % of the
+  // stage width. heightPct: hero height, % of the stage height.
+  // avatarDy: extra px below avatarTop (2nd/3rd sit a little lower than 1st).
+  1: { left: 49.2, top: 58.5, heightPct: 41.5, avatarTop: 74.5, avatarPct: 15 },
+  2: {
+    left: 23.6,
+    top: 64.5,
+    heightPct: 30.5,
+    avatarTop: 78,
+    avatarPct: 14,
+    avatarDy: 12,
+  },
+  3: {
+    left: 76,
+    top: 64.5,
+    heightPct: 30.5,
+    avatarTop: 78,
+    avatarPct: 14,
+    avatarDy: 12,
+  },
 }
 // Used before the stage has been measured (and in jsdom).
 const STAGE_FALLBACK_WIDTH = 360
@@ -111,7 +129,7 @@ function PodiumSpot({ entry, place }) {
       )}
       <span className="lb-podium-place">{PLACE_LABEL[place]}</span>
       <span className="lb-podium-name">
-        <span className="lb-name-text">{entry.name}</span>
+        <span className="lb-name-text club-name">{entry.name}</span>
         <EntryStreak player={entry.player} />
         {entry.isPlayer && <span className="lb-you-tag">You</span>}
       </span>
@@ -151,9 +169,8 @@ function StageHero({ entry, place, hero, stageWidth }) {
   )
 }
 
-// Avatar, name and territory, stacked on the rock face under a hero. The
-// avatar centre sits at (left, infoTop) of the stage; sizes scale with it.
-function StageInfo({ entry, place, stageWidth }) {
+// The avatar, on the front of the platform (over the artwork).
+function StageAvatar({ entry, place, stageWidth }) {
   if (!entry) return null
   const spot = STAGE_SPOT[place]
   const avatarPx = Math.round(
@@ -162,13 +179,16 @@ function StageInfo({ entry, place, stageWidth }) {
   return (
     <button
       type="button"
-      className={`lb-stage-info place-${place} ${entry.isPlayer ? 'is-player' : ''}`}
+      className={`lb-stage-avatar place-${place}`}
       style={{
         left: `${spot.left}%`,
-        top: `calc(${spot.infoTop}% - ${spot.avatarPct / 2}cqw)`,
+        top: spot.avatarDy
+          ? `calc(${spot.avatarTop}% + ${spot.avatarDy}px)`
+          : `${spot.avatarTop}%`,
       }}
       onClick={entry.onClick}
       disabled={!entry.onClick}
+      aria-label={`${PLACE_LABEL[place]}: ${entry.name}`}
     >
       <AvatarWithBorder
         player={entry.player}
@@ -181,6 +201,20 @@ function StageInfo({ entry, place, stageWidth }) {
         className="lb-avatar lb-podium-avatar"
         wrapClassName="lb-podium-avatar-wrap"
       />
+    </button>
+  )
+}
+
+// Name and territory, on the page below the artwork, under their platform.
+function StageNameCol({ entry, place }) {
+  if (!entry) return null
+  return (
+    <button
+      type="button"
+      className={`lb-stage-col place-${place} ${entry.isPlayer ? 'is-player' : ''}`}
+      onClick={entry.onClick}
+      disabled={!entry.onClick}
+    >
       <span className="lb-stage-name">
         <span className="lb-name-text">{entry.name}</span>
         <EntryStreak player={entry.player} />
@@ -199,29 +233,37 @@ function HeroPodium({ first, second, third, heroes }) {
     [first, 1],
     [third, 3],
   ]
+  const stageW = stageWidth || STAGE_FALLBACK_WIDTH
   return (
-    <div
-      className="lb-podium-stage"
-      ref={stageRef}
-      style={{ backgroundImage: `url(${podiumArt})` }}
-    >
-      {slots.map(([entry, place]) => (
-        <StageHero
-          key={`h${place}`}
-          entry={entry}
-          place={place}
-          hero={entry ? heroes[entry.key] : undefined}
-          stageWidth={stageWidth}
-        />
-      ))}
-      {slots.map(([entry, place]) => (
-        <StageInfo
-          key={`i${place}`}
-          entry={entry}
-          place={place}
-          stageWidth={stageWidth}
-        />
-      ))}
+    <div className="lb-podium-block" style={{ '--cqw': `${stageW / 100}px` }}>
+      <div
+        className="lb-podium-stage"
+        ref={stageRef}
+        style={{ backgroundImage: `url(${podiumArt})` }}
+      >
+        {slots.map(([entry, place]) => (
+          <StageHero
+            key={`h${place}`}
+            entry={entry}
+            place={place}
+            hero={entry ? heroes[entry.key] : undefined}
+            stageWidth={stageWidth}
+          />
+        ))}
+        {slots.map(([entry, place]) => (
+          <StageAvatar
+            key={`a${place}`}
+            entry={entry}
+            place={place}
+            stageWidth={stageWidth}
+          />
+        ))}
+      </div>
+      <div className="lb-stage-names">
+        {slots.map(([entry, place]) => (
+          <StageNameCol key={`n${place}`} entry={entry} place={place} />
+        ))}
+      </div>
     </div>
   )
 }
@@ -237,8 +279,6 @@ function RowContent({ entry }) {
     typeof entry.rank === 'number' || entry.rank == null
       ? formatRank(entry.rank)
       : String(entry.rank)
-  const rankSize =
-    rankText.length > 5 ? ' is-xlong' : rankText.length > 3 ? ' is-long' : ''
   // Docked row only: still looking my rank up (small pulse), or not on the
   // board at all ("Unranked": plain text, no number).
   let rankCell
@@ -253,7 +293,16 @@ function RowContent({ entry }) {
   } else if (entry.rankText) {
     rankCell = <span className="lb-col-rank is-text">{entry.rankText}</span>
   } else {
-    rankCell = <span className={`lb-col-rank${rankSize}`}>{rankText}</span>
+    rankCell = (
+      <span
+        className={rankBadgeClass(
+          typeof entry.rank === 'number' ? entry.rank : null,
+          rankText
+        )}
+      >
+        {rankText}
+      </span>
+    )
   }
   return (
     <>
@@ -276,7 +325,9 @@ function RowContent({ entry }) {
         />
       )}
       <span className="lb-col-name">
-        <span className="lb-name-text">{entry.name}</span>
+        <span className={`lb-name-text${entry.badge ? ' club-name' : ''}`}>
+          {entry.name}
+        </span>
         <MedalMini player={entry.player} />
         <EntryStreak player={entry.player} />
         {entry.isPlayer && <span className="lb-you-tag">You</span>}

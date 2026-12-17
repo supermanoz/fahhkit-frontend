@@ -5,6 +5,8 @@ import { GameModal, GameActions } from '../game/ui/GameModal'
 import { formatDistance, formatDuration, formatRunDate } from '../utils/run'
 import { RUN_STATUS } from '../utils/runOutbox'
 import { isTerritoryMode } from '../utils/postRun'
+import { isRaidRecord, isRejectedRaidRecord } from '../utils/raidFight'
+import RaidRejectedDiscardConfirm from './raid/RaidRejectedDiscardConfirm'
 import {
   LATE_TERRITORY_COPY,
   daysLeftToUpload,
@@ -12,14 +14,12 @@ import {
   isLateForTerritory,
   isUploadSoon,
 } from '../utils/runLate'
+import { uploadReasonLine, uploadStatusLabel } from '../utils/runUploadStatus'
+import { copyRunData, sendRunDataToSupport } from '../utils/runDataExport'
 import './OfflineRuns.css'
 
-const LABEL = {
-  [RUN_STATUS.WAITING]: 'Waiting for internet',
-  [RUN_STATUS.UPLOADING]: 'Uploading…',
-  [RUN_STATUS.DONE]: 'Done',
-  [RUN_STATUS.FAILED]: "Couldn't upload",
-}
+const STUCK_COPY =
+  "We tried several times and couldn't upload this run. It's still saved on this phone. Try again later, or send the run data to support so it isn't lost."
 
 // A queued Conquer run still waiting past the territory deadline (or close to it): it
 // will earn XP and score but not territory.
@@ -61,6 +61,8 @@ export default function PendingRunsList({
   now = Date.now(),
 }) {
   const [openId, setOpenId] = useState(null)
+  const [exportNote, setExportNote] = useState(null)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   if (!runs || runs.length === 0) return null
   const waiting = runs.some((r) => r.status === RUN_STATUS.WAITING)
   const detail = runs.find(
@@ -84,6 +86,7 @@ export default function PendingRunsList({
       <ul className="pending-runs-list">
         {runs.map((r) => {
           const note = lateNote(r, now) || expiryNote(r, now)
+          const reason = uploadReasonLine(r)
           const failed = r.status === RUN_STATUS.FAILED
           const row = (
             <>
@@ -92,9 +95,17 @@ export default function PendingRunsList({
                 {formatDuration(r.summary.duration)}
               </span>
               <span className={`pending-run-chip is-${r.status}`}>
-                {LABEL[r.status]}
+                {uploadStatusLabel(r)}
                 {failed ? ' ›' : ''}
               </span>
+              {reason && (
+                <span
+                  className="pending-run-reason"
+                  data-testid="pending-run-reason"
+                >
+                  {reason}
+                </span>
+              )}
               {note && (
                 <span
                   className="pending-run-error"
@@ -112,7 +123,10 @@ export default function PendingRunsList({
                   type="button"
                   className="pending-run is-failed"
                   data-testid="pending-failed-row"
-                  onClick={() => setOpenId(r.clientRunId)}
+                  onClick={() => {
+                    setExportNote(null)
+                    setOpenId(r.clientRunId)
+                  }}
                 >
                   {row}
                 </button>
@@ -127,7 +141,11 @@ export default function PendingRunsList({
         open={Boolean(detail)}
         onClose={() => setOpenId(null)}
         tone="danger"
-        title="Couldn't upload this run"
+        title={
+          detail?.error?.stuck
+            ? 'Upload keeps failing'
+            : "Couldn't upload this run"
+        }
       >
         {detail && (
           <>
@@ -140,8 +158,27 @@ export default function PendingRunsList({
               {formatRunDate(detail.summary.startedAt)}
             </p>
             <p className="game-end-run-summary" data-testid="pending-fail-why">
-              {detail.error?.message || "The server couldn't accept this run."}
+              {detail.error?.stuck
+                ? STUCK_COPY
+                : detail.error?.message ||
+                  "The server couldn't accept this run."}
             </p>
+            {uploadReasonLine(detail) && (
+              <p
+                className="game-end-run-summary pending-run-reason"
+                data-testid="pending-fail-reason"
+              >
+                {uploadReasonLine(detail)}
+              </p>
+            )}
+            {exportNote && (
+              <p
+                className="game-end-run-summary"
+                data-testid="pending-export-note"
+              >
+                {exportNote}
+              </p>
+            )}
             <GameActions stacked>
               {!tooOld && (
                 <GameButton
@@ -155,19 +192,78 @@ export default function PendingRunsList({
                 </GameButton>
               )}
               <GameButton
-                variant="danger"
-                data-testid="pending-delete"
-                onClick={() => {
-                  setOpenId(null)
-                  onDelete(detail.clientRunId)
+                variant="neutral"
+                data-testid="pending-copy-data"
+                onClick={async () => {
+                  const ok = await copyRunData(detail)
+                  setExportNote(
+                    ok ? 'Run data copied.' : "Couldn't copy the run data."
+                  )
                 }}
               >
-                {tooOld ? 'Discard' : 'Delete'}
+                Copy run data
               </GameButton>
+              <GameButton
+                variant="neutral"
+                data-testid="pending-send-support"
+                onClick={async () => {
+                  const res = await sendRunDataToSupport(detail)
+                  setExportNote(
+                    res === 'failed'
+                      ? "Couldn't prepare the run data."
+                      : res === 'downloaded'
+                        ? 'Run data saved - email the file to support.'
+                        : null
+                  )
+                }}
+              >
+                Send to support
+              </GameButton>
+              {/* A boss-raid run is the player's one run: Retry only. Only one
+                  the server refused for good (it did not use the fight) can be
+                  discarded, and only after a confirm. */}
+              {isRejectedRaidRecord(detail) ? (
+                <GameButton
+                  variant="danger"
+                  data-testid="pending-raid-discard"
+                  onClick={() => setConfirmDiscard(true)}
+                >
+                  Discard
+                </GameButton>
+              ) : isRaidRecord(detail) ? (
+                <p
+                  className="game-end-run-summary"
+                  data-testid="pending-raid-note"
+                >
+                  This is your one boss fight, so it stays on this phone until
+                  it is sent.
+                </p>
+              ) : (
+                <GameButton
+                  variant="danger"
+                  data-testid="pending-delete"
+                  onClick={() => {
+                    setOpenId(null)
+                    onDelete(detail.clientRunId)
+                  }}
+                >
+                  {tooOld ? 'Discard' : 'Delete'}
+                </GameButton>
+              )}
             </GameActions>
           </>
         )}
       </GameModal>
+      <RaidRejectedDiscardConfirm
+        open={confirmDiscard && isRejectedRaidRecord(detail)}
+        onCancel={() => setConfirmDiscard(false)}
+        onConfirm={() => {
+          const id = detail.clientRunId
+          setConfirmDiscard(false)
+          setOpenId(null)
+          onDelete(id)
+        }}
+      />
     </section>
   )
 }

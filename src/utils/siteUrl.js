@@ -1,5 +1,5 @@
 import { openExternal } from './externalLink'
-import { isNative, platform } from './geo'
+import { isNative } from './geo'
 
 // The public website's own origin - where /shop (ShopPage.jsx) and
 // /payment-status live, same React app as /game, just different routes.
@@ -44,21 +44,8 @@ export function getSiteUrl(path = '') {
 export const FORGOT_PASSWORD_PATH = '/forgot-password'
 export const getForgotPasswordUrl = () => getSiteUrl(FORGOT_PASSWORD_PATH)
 
-// Apple App Store Review Guideline 3.1.1: an app may not link out to an
-// external purchase flow for a virtual/in-app currency like Fahhcoin - that
-// has to go through Apple's own In-App Purchase, or the app risks
-// rejection. INTENTIONAL gate: on iOS the "Continue to Shop" button is
-// disabled (greyed) unless VITE_IOS_EXTERNAL_SHOP=true. Unset/false (the
-// default) keeps it blocked. .env.production sets it to true so internal /
-// TestFlight builds can reach the web shop.
-//
-// MUST be turned OFF (or replaced by real in-app purchase) before the
-// public App Store release - shipping this link on iOS risks rejection.
-// Android has no equivalent restriction (Google Play allows linking to web
-// purchase flows for this kind of digital good) and the website isn't under
-// App Store review, so this only ever gates the iOS native case.
-export const iosShopRedirectBlocked =
-  platform === 'ios' && import.meta.env.VITE_IOS_EXTERNAL_SHOP !== 'true'
+// Apple App Store Review Guideline 3.1.1: the native apps never link out to a
+// Fahhcoin purchase flow - see config/purchases.js canBuyCoins().
 
 // Opens the website's Fahhcoin shop, preselected to `pack` (the bundle's
 // fahhcoinAmount - ShopPage.jsx reads this back off ?pack= to highlight the
@@ -66,10 +53,8 @@ export const iosShopRedirectBlocked =
 // web (so the running game/map state in the current tab is never torn
 // down), the system/Custom-Tabs browser via @capacitor/browser natively
 // (Capacitor's WebView doesn't handle window.open reliably either - same
-// reasoning as utils/externalLink.js's openExternal). Caller is
-// responsible for the iosShopRedirectBlocked check above - this function
-// doesn't refuse on its own, so a caller that already decided to show the
-// disabled state can still choose not to call it.
+// reasoning as utils/externalLink.js's openExternal). Web only: the
+// caller checks canBuyCoins() (config/purchases.js).
 export function openShopPack(fahhcoinAmount) {
   return openExternal(
     getSiteUrl(`/shop?pack=${encodeURIComponent(fahhcoinAmount)}`)

@@ -143,7 +143,7 @@ export default function MailDetail({
           {facts.map((f) => (
             <div key={f.label} className="mail-fact">
               <dt>{f.label}</dt>
-              <dd>{f.value}</dd>
+              <dd className={f.isClub ? 'club-name' : undefined}>{f.value}</dd>
             </div>
           ))}
         </dl>

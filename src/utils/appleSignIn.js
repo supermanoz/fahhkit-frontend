@@ -37,8 +37,7 @@ export function markAppleLinkedLocally(userId) {
 }
 
 export const APPLE_LINK_COPY = {
-  explain:
-    'Link your Apple ID so you can sign in with Apple and keep this account and progress.',
+  explain: 'Link it to sign in with Apple and keep this account and progress.',
   linked: 'Apple ID linked',
   IDENTITY_IN_USE:
     'This Apple ID is already used by another account with progress. Contact support to merge them.',

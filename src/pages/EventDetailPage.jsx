@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { navigateToPayment } from '../utils/safeUrl'
 import { Link, useParams } from 'react-router-dom'
 import {
   ApiError,
@@ -10,6 +9,7 @@ import {
 } from '../api/client'
 import { useCurrentUser } from '../hooks/useCurrentUser'
 import { useEventRegistrationStatuses } from '../hooks/useRegisteredEvents'
+import { useEventRegistration } from '../hooks/useEventRegistration'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
 import Carousel from '../components/Carousel'
@@ -29,13 +29,17 @@ export default function EventDetailPage() {
   const [event, setEvent] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [registration, setRegistration] = useState(null)
-  const [registering, setRegistering] = useState(false)
-  const [registerError, setRegisterError] = useState(null)
   const [confirmingCancel, setConfirmingCancel] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState(null)
   const [agreedToTerms, setAgreedToTerms] = useState(false)
+  const {
+    registration,
+    setRegistration,
+    registering,
+    registerError,
+    register,
+  } = useEventRegistration({ eventId: id, entryFee: event?.entryFee })
 
   useEffect(() => {
     getJson(`/v1/event/${id}`)
@@ -49,32 +53,6 @@ export default function EventDetailPage() {
       )
       .finally(() => setLoading(false))
   }, [id])
-
-  async function handleRegister() {
-    setRegisterError(null)
-    setRegistering(true)
-    try {
-      const data = await postJson(`/v1/event/${id}/register`)
-      if (Number(event.entryFee) > 0) {
-        const payment = await postJson(
-          `/v1/event/registration/${data.registrationId}/initiate-payment`
-        )
-        navigateToPayment(payment.paymentUrl)
-        return
-      }
-      setRegistration(data)
-    } catch (err) {
-      const message =
-        err instanceof ApiError
-          ? err.message
-          : 'Could not complete registration. Please try again.'
-      if (!message.toLowerCase().includes('already registered')) {
-        setRegisterError(message)
-      }
-    } finally {
-      setRegistering(false)
-    }
-  }
 
   // Only a PENDING registration can be cancelled here (see EventService.cancelRegistration
   // on the backend) - a PAID one is a real registration, not an abandoned payment attempt.
@@ -315,7 +293,7 @@ export default function EventDetailPage() {
                     <button
                       type="button"
                       className="btn btn-primary btn-block"
-                      onClick={handleRegister}
+                      onClick={() => register()}
                       disabled={
                         registering || (!currentStatus && !agreedToTerms)
                       }

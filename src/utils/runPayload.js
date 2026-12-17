@@ -89,12 +89,23 @@ function clientPlatform() {
 export function buildRunPayload(run, { offline = false } = {}) {
   const version = import.meta.env.VITE_APP_VERSION
   return {
-    eventId: null,
+    // Only the boss raid fight is logged against an event from here (that
+    // run is the one a player gets); every other run stays eventId: null.
+    // Never combined with `mode`: the server routes it by the event.
+    eventId: run.isRaid && run.eventId ? run.eventId : null,
     points: thinPoints(
       pointsWithinRun(run.points, epochMs(run.startedAt), epochMs(run.endedAt))
     ),
-    distance: run.distance,
+    // One decimal (duration is already whole seconds): no 16-digit floats.
+    distance: Math.round(run.distance * 10) / 10,
     duration: run.duration,
+    // The tracker's own numbers, unrounded, for the server to keep next to
+    // its own: distance as the distance filter credited it, `duration` named
+    // for what it is (moving time), and wall clock minus manual pauses. The
+    // server ignores fields it does not know yet.
+    clientDistance: run.distance,
+    movingTimeSeconds: run.duration,
+    elapsedSeconds: run.elapsedSeconds,
     startedAt: toLocalDateTimeString(new Date(run.startedAt)),
     endedAt: toLocalDateTimeString(new Date(run.endedAt)),
     // Time-zone-safe times: the strings above carry no offset, the server
@@ -113,7 +124,13 @@ export function buildRunPayload(run, { offline = false } = {}) {
     // docs/indoor-training-backend-ask.md); today it is ignored.
     indoor: run.isIndoor ? true : undefined,
     distanceSource: run.isIndoor ? run.distanceSource || 'manual' : undefined,
-    offline: offline ? true : undefined,
+    // Whole-run audit flag from stop() (fast on average, no running gait);
+    // absent when unknown.
+    suspectedVehicle:
+      typeof run.suspectedVehicle === 'boolean'
+        ? run.suspectedVehicle
+        : undefined,
+    offline: Boolean(offline),
     appVersion: version ? String(version).slice(0, 32) : undefined,
     platform: clientPlatform(),
   }
@@ -134,6 +151,8 @@ export function buildRunSummary(run) {
     steps: stepsForPayload(run) ?? null,
     challengeId: run.challengeId || null,
     clubWarId: run.clubWarId || null,
+    // The raid's event for the one-run guard (null for every other run).
+    eventId: run.isRaid && run.eventId ? run.eventId : null,
   }
 }
 

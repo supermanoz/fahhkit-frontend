@@ -385,6 +385,9 @@
         numbers only. */
 :is(
   .gm-panel-inner,
+  .run-report-card,
+  .rrc-stats,
+  .rrc-compact,
   .game-confirm-card,
   .g-panel.g-modal,
   .bcast-card,
@@ -445,6 +448,8 @@
   .game-btn,
   .g-badge,
   .gm-ribbon,
+  .rrc-ribbon,
+  .rrc-coin,
   .club-war-banner,
   .g-modal-ribbon,
   .hero-modal-ribbon

@@ -120,3 +120,34 @@ describe('territory history helpers', () => {
     expect(mapFocusBlockedReason({ runBusy: false, offline: false })).toBeNull()
   })
 })
+
+describe('focusFromRow holes', () => {
+  it('carries inner rings as {lat,lng} so the overlay can leave them unfilled', () => {
+    const f = focusFromRow(
+      {
+        id: 'r',
+        outline: [
+          [0, 0],
+          [0, 1],
+          [1, 1],
+          [0, 0],
+        ],
+        holes: [
+          [
+            [0.2, 0.2],
+            [0.2, 0.4],
+            [0.4, 0.4],
+          ],
+        ],
+      },
+      {}
+    )
+    expect(f.holes).toEqual([
+      [
+        { lat: 0.2, lng: 0.2 },
+        { lat: 0.4, lng: 0.2 },
+        { lat: 0.4, lng: 0.4 },
+      ],
+    ])
+  })
+})

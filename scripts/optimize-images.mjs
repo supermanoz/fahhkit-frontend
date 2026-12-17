@@ -43,7 +43,27 @@ const TEAM = [
   quality: 82,
 }))
 
-const JOBS = [...TEAM]
+// Large bundled images converted to WebP at their NATIVE pixel size (no
+// resize): same pixels on screen and in memory, fewer bytes to ship/load.
+// Flat / alpha art is lossless (pixel-identical); photos (JFIF) are q90.
+// The supported targets (iOS 15+, Chrome 90+) all decode WebP, so no PNG/JPG
+// fallback is kept.
+const lossless = (file) => ({ file, lossless: true })
+const photo = (file) => ({ file, quality: 90 })
+const FULL_SIZE = [
+  lossless('assets/podiums/podium-default.png'),
+  lossless('assets/podiums/podium-blaze.png'),
+  lossless('assets/podiums/podium-phantom.png'),
+  lossless('assets/images/pvp-vs-arena.png'),
+  lossless('assets/avatars/bolt.png'),
+  lossless('assets/ui/brand/run_conquest_logo-1200.png'),
+  photo('assets/images/founding-members.jfif'),
+  photo('assets/images/Fahhkit-Banner.jfif'),
+  photo('assets/images/Sunday-Runday.jfif'),
+  photo('assets/images/sponsors/Image (4).jfif'),
+]
+
+const JOBS = [...TEAM, ...FULL_SIZE]
 
 function mb(n) {
   return (n / 1024 / 1024).toFixed(2)
@@ -62,16 +82,18 @@ for (const job of JOBS) {
   }
   const size = fs.statSync(from).size
   let img = sharp(from).rotate() // honour EXIF orientation before cropping
-  img = job.height
-    ? img.resize(job.width, job.height, { fit: job.fit || 'cover' })
-    : img.resize({ width: job.width, withoutEnlargement: true })
+  if (job.width) {
+    img = job.height
+      ? img.resize(job.width, job.height, { fit: job.fit || 'cover' })
+      : img.resize({ width: job.width, withoutEnlargement: true })
+  }
   const buf = await img
     .webp(job.lossless ? { lossless: true } : { quality: job.quality ?? 82 })
     .toBuffer()
   before += size
   after += buf.length
   console.log(
-    `${job.file}: ${mb(size)} MB -> ${mb(buf.length)} MB (${job.width}${job.height ? 'x' + job.height : 'w'})`
+    `${job.file}: ${mb(size)} MB -> ${mb(buf.length)} MB (${job.width ? job.width + (job.height ? 'x' + job.height : 'w') : 'native size'})`
   )
   if (dry) continue
   const backup = path.join(BACKUP, job.file)

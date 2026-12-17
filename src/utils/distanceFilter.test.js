@@ -261,3 +261,79 @@ describe('rebase and calibration stats', () => {
     ])
   })
 })
+
+describe('no chip speed: a jog at poor accuracy is credited, a still phone is not', () => {
+  // Deterministic, mildly autocorrelated GPS noise (sigma ~ 0.45 x accuracy).
+  function noisy(seed) {
+    let s = seed
+    const rnd = () => {
+      s = (s * 1664525 + 1013904223) % 4294967296
+      return s / 4294967296
+    }
+    const gauss = () =>
+      Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd())
+    let ex = 0
+    let ey = 0
+    return (sigma) => {
+      ex = 0.5 * ex + Math.sqrt(0.75) * sigma * gauss()
+      ey = 0.5 * ey + Math.sqrt(0.75) * sigma * gauss()
+      return [ex, ey]
+    }
+  }
+
+  function jog(v, accuracy, seed, seconds = 1200) {
+    const f = createDistanceFilter()
+    const noise = noisy(seed)
+    let total = 0
+    for (let t = 0; t <= seconds; t += 3) {
+      const [ex, ey] = noise(0.45 * accuracy)
+      total += f.process(fix(ey, t, accuracy, null, v * t + ex), {
+        secondsSinceStep: 0.4,
+      }).meters
+    }
+    total += f.flushTail()
+    return (100 * (total - v * seconds)) / (v * seconds)
+  }
+
+  const SEEDS = [1, 2, 3, 4, 5]
+  for (const v of [1.0, 1.4, 2.8]) {
+    for (const accuracy of [13, 15]) {
+      it(`${v} m/s at ${accuracy} m accuracy credits within 3% (mean of ${SEEDS.length} runs)`, () => {
+        const mean =
+          SEEDS.map((s) => jog(v, accuracy, s * 7919)).reduce((a, b) => a + b) /
+          SEEDS.length
+        expect(Math.abs(mean)).toBeLessThanOrEqual(3)
+      })
+    }
+  }
+
+  it('a still phone at 15 m accuracy for 10 minutes credits under 5 m', () => {
+    for (const seed of SEEDS) {
+      const f = createDistanceFilter()
+      const noise = noisy(seed * 104729)
+      let total = 0
+      for (let t = 0; t <= 600; t += 3) {
+        const [ex, ey] = noise(0.45 * 15)
+        total += f.process(fix(ey, t, 15, null, ex), {
+          secondsSinceStep: 30,
+        }).meters
+      }
+      total += f.flushTail()
+      expect(total).toBeLessThan(5)
+    }
+  })
+
+  it('a still phone with NO step sensor at 15 m accuracy also credits under 5 m', () => {
+    for (const seed of SEEDS) {
+      const f = createDistanceFilter()
+      const noise = noisy(seed * 104729)
+      let total = 0
+      for (let t = 0; t <= 600; t += 3) {
+        const [ex, ey] = noise(0.45 * 15)
+        total += f.process(fix(ey, t, 15, null, ex)).meters
+      }
+      total += f.flushTail()
+      expect(total).toBeLessThan(5)
+    }
+  })
+})

@@ -11,6 +11,7 @@
 // background there.
 import { getDb, STORE_TILES } from './offlineDb'
 import { isOnline } from './connectivity'
+import { netStats, trackEnd, trackStart } from './netStats'
 
 export const MAP_PROTOCOL = 'fahhmap'
 const PREFIX = `${MAP_PROTOCOL}://`
@@ -107,8 +108,35 @@ async function networkFetch(url, signal) {
   }
 }
 
-// The protocol handler: (params, abortController) -> { data }.
-export async function loadMapResource(params, abortController, now = Date.now) {
+// The base map and the labels map are two MapLibre instances on the same style,
+// so each tile used to be read, fetched, parsed and saved twice. Concurrent
+// requests for one url now share one load; each caller gets its own copy (the
+// buffer may be transferred to a worker and detached).
+const inflight = new Map()
+const copyOf = (data) =>
+  data instanceof ArrayBuffer
+    ? data.slice(0)
+    : typeof data === 'object' && data !== null
+      ? structuredClone(data)
+      : data
+
+export function loadMapResource(params, abortController, now = Date.now) {
+  const key = `${params.type}|${params.url}`
+  const shared = inflight.get(key)
+  if (shared) {
+    netStats.tiles.deduped += 1
+    return shared.then((r) => ({ data: copyOf(r.data) }))
+  }
+  trackStart('tiles')
+  const p = loadMapResourceOnce(params, abortController, now).finally(() => {
+    inflight.delete(key)
+    trackEnd('tiles')
+  })
+  inflight.set(key, p)
+  return p.then((r) => ({ data: copyOf(r.data) }))
+}
+
+async function loadMapResourceOnce(params, abortController, now) {
   const url = unwrapMapUrl(params.url)
   const type = params.type
   const saved = await getDb()

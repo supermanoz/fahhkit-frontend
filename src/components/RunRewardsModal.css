@@ -17,6 +17,9 @@
   width: min(360px, 100%);
   max-height: calc(100vh - 32px);
   max-height: calc(
+    100vh - max(16px, var(--overlay-top)) - max(16px, var(--overlay-bottom))
+  );
+  max-height: calc(
     100dvh - max(16px, var(--overlay-top)) - max(16px, var(--overlay-bottom))
   );
   overflow-y: auto;
@@ -401,6 +404,7 @@
   width: auto !important;
   max-width: 100%;
   /* 16px more than before: the title row it gave up. */
+  height: clamp(160px, calc(100vh - 384px), 520px) !important;
   height: clamp(160px, calc(100dvh - 384px), 520px) !important;
 }
 

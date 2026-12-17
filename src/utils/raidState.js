@@ -1,0 +1,236 @@
+import { getDisplayName } from './playerName'
+
+// Pure rules of the boss raid - no React, no network - so every screen (chip,
+// raid screen, fight view, popups) reads the SAME answer and they can never
+// disagree. The server stays the only authority on the real numbers; the
+// damage estimate below is only ever shown as an estimate and is replaced by
+// the server's number on the result.
+
+// A raid is live until it is defeated or its end time passes.
+export function isRaidLive(raid, now = Date.now()) {
+  if (!raid || raid.defeated) return false
+  const ends = new Date(raid.endsAt).getTime()
+  return Number.isFinite(ends) && ends > now
+}
+
+// Milliseconds left (0 when over or unknown).
+export function raidMsLeft(raid, now = Date.now()) {
+  const ends = new Date(raid?.endsAt).getTime()
+  return Number.isFinite(ends) ? Math.max(0, ends - now) : 0
+}
+
+// The main-screen chip: only while a raid is live, or once it is over for a
+// player who took part (it then says "Fought ✓", with a crown if defeated).
+// Never for a raid that ended without this player fighting.
+export function isChipVisible(raid, now = Date.now()) {
+  if (!raid) return false
+  return isRaidLive(raid, now) || Boolean(raid.iHaveFought)
+}
+
+// "Boss Raid · Coming soon" is for a CONFIRMED empty answer only: the first
+// /v1/raid/latest answer has arrived (`loaded`) and it was null. An error, a
+// 404, being offline or not having asked yet all leave `loaded` false (the
+// store keeps what it had), so none of them shows it.
+export const isComingSoonVisible = ({ loaded, raid } = {}) =>
+  Boolean(loaded) && !raid
+
+export const RAID_ACTION = Object.freeze({
+  JOIN: 'join',
+  PAY: 'pay',
+  FIGHT: 'fight',
+  FOUGHT: 'fought',
+  DEFEATED: 'defeated',
+})
+
+// What the big button on the raid screen is. `entryFee` (number, 0 / absent =
+// free) is not on the raid itself: the screen takes it from the event.
+//   over (defeated or ended)  -> DEFEATED (shows my damage + rank if I fought)
+//   I have fought             -> FOUGHT   (one run per player: no second go)
+//   not registered            -> PAY if the raid has an entry fee, else JOIN
+//   registered, not fought    -> FIGHT
+export function raidAction(raid, { entryFee = 0, now = Date.now() } = {}) {
+  if (!raid) return null
+  if (!isRaidLive(raid, now)) return RAID_ACTION.DEFEATED
+  if (raid.iHaveFought) return RAID_ACTION.FOUGHT
+  if (!raid.iAmRegistered) {
+    return entryFee > 0 ? RAID_ACTION.PAY : RAID_ACTION.JOIN
+  }
+  return RAID_ACTION.FIGHT
+}
+
+// Share of the boss's HP still standing, 0..1 (1 = untouched).
+export function hpRemainingFraction(currentScore, targetScore) {
+  const target = Number(targetScore)
+  if (!(target > 0)) return 1
+  const dealt = Math.max(0, Number(currentScore) || 0)
+  return Math.min(1, Math.max(0, 1 - dealt / target))
+}
+
+// Below this share of HP left the boss cracks and turns red.
+export const CRITICAL_HP_FRACTION = 0.25
+// The view only changes when this flips, never per tick.
+export function hpPhase(remainingFraction) {
+  return remainingFraction < CRITICAL_HP_FRACTION ? 'critical' : 'normal'
+}
+
+// The server pushes HP only about every 5 minutes. Until my own run is in the
+// server's number, the fight view adds my estimated hit on top of it.
+export function optimisticScore({
+  serverScore,
+  targetScore,
+  myEstimate = 0,
+  myRunCounted = false,
+}) {
+  const base = Math.max(0, Number(serverScore) || 0)
+  const total = base + (myRunCounted ? 0 : Math.max(0, myEstimate || 0))
+  const target = Number(targetScore)
+  return target > 0 ? Math.min(total, target) : total
+}
+
+// A live push ({currentScore,targetScore,defeated,defeatedAt}) onto the raid I
+// hold. HP only ever goes down and a defeat is never undone, so a late or
+// out-of-order push cannot bring the boss back.
+export function mergeLiveRaid(raid, live) {
+  if (!raid || !live) return raid
+  const currentScore = Math.max(
+    Number(raid.currentScore) || 0,
+    Number(live.currentScore) || 0
+  )
+  const targetScore =
+    Number(live.targetScore) > 0 ? live.targetScore : raid.targetScore
+  const defeated = Boolean(raid.defeated || live.defeated)
+  if (
+    currentScore === raid.currentScore &&
+    targetScore === raid.targetScore &&
+    defeated === raid.defeated
+  ) {
+    return raid
+  }
+  return {
+    ...raid,
+    currentScore,
+    targetScore,
+    defeated,
+    defeatedAt: live.defeatedAt ?? raid.defeatedAt,
+  }
+}
+
+// "2d 5h" / "5h 12m" / "12m" / "under 1m" (0 = "ended"). Display only.
+export function formatTimeLeft(ms) {
+  const total = Math.floor((Number(ms) || 0) / 60000)
+  if (total <= 0) return Number(ms) > 0 ? 'under 1m' : 'ended'
+  const d = Math.floor(total / 1440)
+  const h = Math.floor((total % 1440) / 60)
+  const m = total % 60
+  if (d > 0) return `${d}d ${h}h`
+  if (h > 0) return `${h}h ${m}m`
+  return `${m}m`
+}
+
+// HP still standing as a whole number (never 0 while the boss is alive).
+export function remainingHp(raid) {
+  const target = Number(raid?.targetScore) || 0
+  if (raid?.defeated) return 0
+  const left = target - (Number(raid?.currentScore) || 0)
+  return Math.max(0, Math.ceil(left))
+}
+
+// The fighters list, whatever wrapper the server puts it in -> rows for the
+// screen: [{ key, rank, name, photo, damage, isMe }]. Names follow the app's
+// one naming rule (nickname, else first name).
+export function normalizeTopFighters(resp, myUserId = null) {
+  const list = Array.isArray(resp)
+    ? resp
+    : resp?.content || resp?.entries || resp?.items || []
+  if (!Array.isArray(list)) return []
+  return list.map((row, i) => {
+    const userId = row?.userId ?? row?.athleteId ?? row?.id ?? null
+    const damage = Number(row?.damage ?? row?.score ?? row?.totalScore)
+    return {
+      key: userId ?? `row-${i}`,
+      rank: Number(row?.rank) > 0 ? Number(row.rank) : i + 1,
+      name: getDisplayName(row, 'Runner'),
+      photo: row?.profilePhotoUrl || row?.photoUrl || row?.avatarUrl || null,
+      damage: Number.isFinite(damage) ? damage : 0,
+      isMe: myUserId != null && userId != null && userId === myUserId,
+    }
+  })
+}
+
+// ---- damage estimate -------------------------------------------------------
+// The backend's formula (about 40 per run at most):
+//   damage = 20 * paceScore(avgPace) * heroPaceMult
+//          + 2 * min(km, 10) * heroBaseEffortMult
+//   paceScore = 1 when avgPace (min/km) is within [4, 12], otherwise
+//               max(0, 1 - distanceOutsideBand / 8)
+//   avgPace   = moving time / distance
+export const PACE_BAND_FAST = 4
+export const PACE_BAND_SLOW = 12
+const PACE_FALLOFF = 8
+const PACE_POINTS = 20
+const EFFORT_POINTS_PER_KM = 2
+const EFFORT_KM_CAP = 10
+
+export function paceScore(avgPaceMinPerKm) {
+  const p = Number(avgPaceMinPerKm)
+  if (!Number.isFinite(p) || p <= 0) return 0
+  if (p >= PACE_BAND_FAST && p <= PACE_BAND_SLOW) return 1
+  const outside = p < PACE_BAND_FAST ? PACE_BAND_FAST - p : p - PACE_BAND_SLOW
+  return Math.max(0, 1 - outside / PACE_FALLOFF)
+}
+
+// -> { total, pace, effort, paceScore } (0s until there is a distance).
+// Hero multipliers default to 1.0 (the app does not know them client-side).
+export function estimateDamage({
+  distanceMeters,
+  movingSeconds,
+  heroPaceMult = 1,
+  heroBaseEffortMult = 1,
+}) {
+  const km = Math.max(0, Number(distanceMeters) || 0) / 1000
+  const secs = Math.max(0, Number(movingSeconds) || 0)
+  if (km <= 0) return { total: 0, pace: 0, effort: 0, paceScore: 0 }
+  const score = paceScore(secs / 60 / km)
+  const pace = PACE_POINTS * score * heroPaceMult
+  const effort =
+    EFFORT_POINTS_PER_KM * Math.min(km, EFFORT_KM_CAP) * heroBaseEffortMult
+  return { total: pace + effort, pace, effort, paceScore: score }
+}
+
+// One decimal, always (+20.0, 2.4): damage per run is small, so no rounding
+// to whole numbers and no inflated look. Unknown -> a dash.
+export function formatDamage(value) {
+  if (value == null || value === '') return '—'
+  const n = Number(value)
+  return Number.isFinite(n) ? n.toFixed(1) : '—'
+}
+
+// ---- the fight's result ----------------------------------------------------
+
+// The damage the SERVER gave a raid run: pace part + base-effort part of its
+// run score. Falls back to the plain total (a raid run's score is only those
+// two parts) and to null while the score has not arrived.
+export function raidDamageOf(breakdown) {
+  if (!breakdown) return null
+  const pace = Number(breakdown.paceComponent)
+  const effort = Number(breakdown.baseEffortComponent)
+  const hasPace = breakdown.paceComponent != null && Number.isFinite(pace)
+  const hasEffort =
+    breakdown.baseEffortComponent != null && Number.isFinite(effort)
+  if (hasPace || hasEffort) {
+    return (hasPace ? pace : 0) + (hasEffort ? effort : 0)
+  }
+  const total = Number(breakdown.totalScore)
+  return breakdown.totalScore != null && Number.isFinite(total) ? total : null
+}
+
+// "0.5% of the boss" from a 0..1 share of the boss's HP (the server's
+// shareOfTarget). Under 0.1% reads "<0.1%"; unknown -> null.
+export function formatShareOfBoss(share) {
+  const n = Number(share)
+  if (share == null || !Number.isFinite(n) || n < 0) return null
+  if (n === 0) return '0%'
+  const pct = n * 100
+  if (pct < 0.1) return '<0.1%'
+  return `${pct >= 10 ? Math.round(pct) : pct.toFixed(1)}%`
+}

@@ -1,26 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 
-vi.mock('../api/territory', () => ({ getParcelCapturePace: vi.fn() }))
+vi.mock('../api/territory', () => ({
+  getParcelPaceToBeat: vi.fn(),
+  getParcelCapturePace: vi.fn(),
+}))
 
 import TerritoryPopup from './TerritoryPopup'
-import { getParcelCapturePace } from '../api/territory'
+import { getParcelPaceToBeat } from '../api/territory'
 import { clearCapturePaceCache } from '../hooks/useCapturePace'
 
 const NULLS = {
   fastestPaceMinPerKm: null,
   slowestPaceMinPerKm: null,
-  scoreToBeat: null,
-  maxPossibleScore: null,
   shieldedUntil: null,
-  invalidReason: null,
 }
 const STATUSES = [
   'ANY_PACE',
   'WINDOW',
   'IMPOSSIBLE',
   'SHIELDED',
-  'INVALID_LOOP',
   'OWN_PARCEL',
   'SOMETHING_NEW',
   undefined,
@@ -55,11 +54,9 @@ afterEach(() => {
 
 describe('TerritoryPopup never throws on capture-pace data', () => {
   it.each(STATUSES)('status %s with every field null', async (status) => {
-    getParcelCapturePace.mockResolvedValue({
-      capturePace: { status, ...NULLS },
-    })
+    getParcelPaceToBeat.mockResolvedValue({ status, ...NULLS })
     renderPopup()
-    await waitFor(() => expect(getParcelCapturePace).toHaveBeenCalled())
+    await waitFor(() => expect(getParcelPaceToBeat).toHaveBeenCalled())
     await new Promise((r) => setTimeout(r, 400))
     expect(screen.getByTestId('territory-popup')).toBeTruthy()
   })
@@ -68,28 +65,20 @@ describe('TerritoryPopup never throws on capture-pace data', () => {
     ['rejected fetch', () => Promise.reject(new Error('net'))],
     ['null response', () => Promise.resolve(null)],
     ['empty object', () => Promise.resolve({})],
-    ['null capturePace', () => Promise.resolve({ capturePace: null })],
-    [
-      'status only',
-      () => Promise.resolve({ capturePace: { status: 'WINDOW' } }),
-    ],
-  ])('%s hides the card without crashing', async (_n, impl) => {
-    getParcelCapturePace.mockImplementation(impl)
-    renderPopup({ loopMetrics: null })
-    await waitFor(() => expect(getParcelCapturePace).toHaveBeenCalled())
-    await new Promise((r) => setTimeout(r, 400))
+    ['status only', () => Promise.resolve({ status: 'WINDOW' })],
+  ])('%s shows a quiet message without crashing', async (_n, impl) => {
+    getParcelPaceToBeat.mockImplementation(impl)
+    renderPopup()
+    await waitFor(() => expect(screen.getByTestId('cp-error')).toBeTruthy())
     expect(screen.getByTestId('territory-popup')).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('works with a null parcelId and with partial loop metrics', async () => {
-    getParcelCapturePace.mockResolvedValue({
-      capturePace: { status: 'ANY_PACE' },
-    })
+  it('works with a null parcelId (no request, no card)', async () => {
     renderPopup({ parcelId: null })
-    cleanup()
-    renderPopup({ loopMetrics: { distanceMeters: 4000 } })
-    await new Promise((r) => setTimeout(r, 400))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(getParcelPaceToBeat).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('cp-loading')).toBeNull()
     expect(screen.getByTestId('territory-popup')).toBeTruthy()
   })
 })

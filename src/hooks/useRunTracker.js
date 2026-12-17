@@ -8,6 +8,11 @@ import {
 } from '../utils/run'
 import { createLivePace, livePaceLabel } from '../utils/livePace'
 import { createRunCurve } from '../utils/runCurve'
+import { suspectedVehicle } from '../utils/vehicleSuspicion'
+import {
+  usableAltitude,
+  withoutFirstFixElevationJump,
+} from '../utils/gpsElevation'
 import { LIVE_REFRESH_MS } from '../constants/livePace'
 import {
   ACCESSIBILITY_SPEED_MULTIPLIER,
@@ -55,6 +60,7 @@ import {
   stopRunNotification,
 } from '../utils/runNotification'
 import { getRunMode, getRunModeLabel } from '../utils/runModeLabel'
+import { getDebugFlag } from '../utils/mapDebugFlags'
 import {
   VEHICLE_NOTIFICATION_HEADER,
   alertVehicleDiscarded,
@@ -71,21 +77,15 @@ const BACKGROUND_GAP_THRESHOLD_MS = 10000
 // its own point double(or more)-counts that stretch of ground, inflating
 // distance with noise instead of real movement. Throttling to at most one
 // accepted point per MIN_POINT_INTERVAL_MS collapses those redundant fixes;
-// the floor is 1 s so a 1 Hz stream is kept whole.
+// a real run never needs sub-1s point density anyway.
 const MIN_POINT_INTERVAL_MS = 1000
 
 // A fix stamped earlier than the run's start by more than this is a cached /
 // stale one (the OS replaying its last location): never part of the run.
 const STALE_FIX_SLACK_MS = 5000
-// The run's FIRST point anchors everything after it, so it waits for a good
-// one: accuracy at or better than this, or until the wait below has passed
-// (poor GPS must not block a run forever).
-const FIRST_FIX_GOOD_ACCURACY_M = 10
-const FIRST_FIX_MAX_WAIT_MS = 8000
-
-// A fix stamped earlier than the run's start by more than this is a cached /
-// stale one (the OS replaying its last location): never part of the run.
-const STALE_FIX_SLACK_MS = 5000
+// A fix older than this is history, not "where the runner is now": it is
+// recorded in the run but never shown / used for heading.
+const DISPLAY_FIX_MAX_AGE_MS = 5000
 // The run's FIRST point anchors everything after it, so it waits for a good
 // one: accuracy at or better than this, or until the wait below has passed
 // (poor GPS must not block a run forever).
@@ -181,7 +181,7 @@ export function useRunTracker() {
   const distanceFilterRef = useRef(null)
   // Debug only (isAntiCheatDebugEnabled): every raw fix + why it was dropped.
   const rawTraceRef = useRef(null)
-  // The single source for distance / moving time / avg pace / splits: one
+  // The single source for distance / moving time / avg pace: one
   // curve fed once per accepted fix (utils/runCurve.js).
   const metricsRef = useRef(createRunCurve())
   // Timestamp of the first fix seen this run (the first-fix wait is measured from it).
@@ -226,6 +226,10 @@ export function useRunTracker() {
   // only when this is true. Persisted the same way as challengeId/
   // clubWarId so a reload mid-run (or mid-pause) still knows to show it.
   const isTrainingRef = useRef(false)
+  // The one run of a boss raid (eventId is the raid's event). Persisted the
+  // same way, so a reload mid-run still knows this is the raid fight - and so
+  // a stopped, not-yet-uploaded run can never be mistaken for a plain one.
+  const isRaidRef = useRef(false)
   const fixCountRef = useRef(0)
   // Fixes dropped for being worse than MAX_ACCEPTABLE_ACCURACY_METERS.
   const lowAccuracyFixCountRef = useRef(0)
@@ -262,6 +266,7 @@ export function useRunTracker() {
     getRunModeLabel(
       getRunMode({
         isTraining: isTrainingRef.current,
+        isRaid: isRaidRef.current,
         clubWarId: clubWarIdRef.current,
         challengeId: challengeIdRef.current,
       }),
@@ -484,7 +489,9 @@ export function useRunTracker() {
         distance: distanceRef.current,
         pace: livePaceRef.current.read(Date.now()),
       }
-      setLive(snapshot)
+      // Hidden debug switch (utils/mapDebugFlags): HUD updates off = no
+      // once-a-second re-render of the page; the run itself is unaffected.
+      if (getDebugFlag('hud')) setLive(snapshot)
       if (!pausedRef.current) {
         updateRunNotification({
           distanceMeters: snapshot.distance,
@@ -496,6 +503,7 @@ export function useRunTracker() {
     liveTimerRef.current = setInterval(publishLive, LIVE_REFRESH_MS)
 
     timerRef.current = setInterval(() => {
+      if (!getDebugFlag('hud')) return
       const now = Date.now()
       setElapsedSeconds(
         Math.round((now - startedAtRef.current.getTime()) / 1000)
@@ -514,8 +522,15 @@ export function useRunTracker() {
         // A late fix after stop()/pause()/a vehicle discard must never
         // re-create the run it just ended.
         if (watchCancelledRef.current) return
-        const { latitude, longitude, altitude, accuracy, speed, heading } =
-          position.coords
+        const {
+          latitude,
+          longitude,
+          altitude,
+          altitudeAccuracy,
+          accuracy,
+          speed,
+          heading,
+        } = position.coords
         fixCountRef.current += 1
         lastAccuracyRef.current = accuracy ?? null
         const traced = rawTraceRef.current?.add({
@@ -527,14 +542,19 @@ export function useRunTracker() {
           ts: position.timestamp,
         })
         // Every raw fix, unfiltered, for the heading-up map (see gpsFeed).
-        publishFix({
-          lat: latitude,
-          lng: longitude,
-          accuracy: accuracy ?? null,
-          speed: validDeviceSpeed(speed),
-          heading: Number.isFinite(heading) && heading >= 0 ? heading : null,
-          t: position.timestamp,
-        })
+        // Only LIVE ones: after a background the native plugin hands over the
+        // buffered fixes in one burst, and the heading/run-view machines time
+        // fixes by arrival - a replayed old fix would spin the hero or jump
+        // the marker. The run itself still records every one of them below.
+        if (Date.now() - position.timestamp <= DISPLAY_FIX_MAX_AGE_MS)
+          publishFix({
+            lat: latitude,
+            lng: longitude,
+            accuracy: accuracy ?? null,
+            speed: validDeviceSpeed(speed),
+            heading: Number.isFinite(heading) && heading >= 0 ? heading : null,
+            t: position.timestamp,
+          })
         if (
           startedAtRef.current &&
           position.timestamp <
@@ -557,7 +577,7 @@ export function useRunTracker() {
           timestamp: position.timestamp,
           // iOS reports -1 for "unknown" - never pass that on as a speed.
           speed: validDeviceSpeed(speed),
-          elevation: altitude ?? null,
+          elevation: usableAltitude(altitude, altitudeAccuracy),
           // The GPS chip's own course-over-ground, when the device/browser
           // can determine one (null when stationary or on a non-GPS
           // location provider, e.g. desktop WiFi positioning) - far more
@@ -609,6 +629,10 @@ export function useRunTracker() {
         wobbleDropsRef.current = 0
         if (traced) traced.accepted = true
 
+        // A cold-start altitude on the very first fix: drop it once the
+        // second fix shows it was off (see utils/gpsElevation.js).
+        if (previous && pointsRef.current.length === 1)
+          pointsRef.current = [withoutFirstFixElevationJump(previous, point)]
         pointsRef.current = [...pointsRef.current, point]
         setPath(pointsRef.current)
         // What the distance filter sees (the route keeps the raw `point`).
@@ -750,6 +774,7 @@ export function useRunTracker() {
           challengeId: challengeIdRef.current,
           clubWarId: clubWarIdRef.current,
           isTraining: isTrainingRef.current,
+          isRaid: isRaidRef.current,
           heroId: heroIdRef.current,
           points: pointsRef.current,
           distance: distanceRef.current,
@@ -807,6 +832,7 @@ export function useRunTracker() {
         challengeId: saved.challengeId ?? null,
         clubWarId: saved.clubWarId ?? null,
         isTraining: saved.isTraining ?? false,
+        isRaid: saved.isRaid ?? false,
         heroId: saved.heroId ?? null,
         isIndoor: saved.isIndoor ?? false,
         points: saved.points ?? [],
@@ -814,7 +840,6 @@ export function useRunTracker() {
         duration: saved.duration ?? 0,
         elapsedSeconds: saved.elapsedSeconds ?? null,
         avgPaceMinPerKm: saved.avgPaceMinPerKm ?? null,
-        splits: saved.splits ?? [],
         startedAt: savedStartedAt,
         endedAt: savedEndedAt,
         fixCount: saved.fixCount ?? saved.points.length,
@@ -842,6 +867,7 @@ export function useRunTracker() {
     challengeIdRef.current = saved.challengeId ?? null
     clubWarIdRef.current = saved.clubWarId ?? null
     isTrainingRef.current = saved.isTraining ?? false
+    isRaidRef.current = saved.isRaid ?? false
     heroIdRef.current = saved.heroId ?? null
     pausedMsRef.current = saved.pausedMs || 0
     distanceFilterRef.current = newDistanceFilter()
@@ -940,6 +966,7 @@ export function useRunTracker() {
         challengeId = null,
         clubWarId = null,
         isTraining = false,
+        isRaid = false,
         heroId = null,
       } = {}
     ) => {
@@ -992,6 +1019,7 @@ export function useRunTracker() {
       challengeIdRef.current = challengeId
       clubWarIdRef.current = clubWarId
       isTrainingRef.current = isTraining
+      isRaidRef.current = isRaid
       heroIdRef.current = heroId
 
       saveActiveRun({
@@ -1001,6 +1029,7 @@ export function useRunTracker() {
         challengeId: challengeIdRef.current,
         clubWarId: clubWarIdRef.current,
         isTraining: isTrainingRef.current,
+        isRaid: isRaidRef.current,
         heroId: heroIdRef.current,
         paused: false,
         pausedMs: 0,
@@ -1028,6 +1057,7 @@ export function useRunTracker() {
       challengeId: result.challengeId,
       clubWarId: result.clubWarId,
       isTraining: result.isTraining,
+      isRaid: result.isRaid ?? false,
       heroId: result.heroId ?? null,
       isIndoor: result.isIndoor ?? false,
       points: result.points,
@@ -1037,7 +1067,6 @@ export function useRunTracker() {
       duration: result.duration,
       elapsedSeconds: result.elapsedSeconds ?? null,
       avgPaceMinPerKm: result.avgPaceMinPerKm ?? null,
-      splits: result.splits ?? [],
       fixCount: result.fixCount,
       lowAccuracyFixCount: result.lowAccuracyFixCount,
       lastAccuracy: result.lastAccuracy,
@@ -1054,158 +1083,175 @@ export function useRunTracker() {
     })
   }, [])
 
-  const stop = useCallback(() => {
-    clearTimers()
-    wakeLock.release()
-    setStatus('idle')
-    setBackgroundGapSeconds(null)
-    pendingNotifyRef.current = null
-    stopRunNotification()
+  // stop({ discard: true }): the run is being thrown away - same teardown (GPS
+  // watcher, timers, wake lock, notification, pedometer first), but nothing is
+  // saved and no "GPS problem" issue is raised for it. Strict check: stop is
+  // also used as a plain callback, so an event argument must not count.
+  const stop = useCallback(
+    (opts) => {
+      const discarding = opts?.discard === true
+      clearTimers()
+      wakeLock.release()
+      setStatus('idle')
+      setBackgroundGapSeconds(null)
+      pendingNotifyRef.current = null
+      stopRunNotification()
 
-    const endedAt = new Date()
-    const startedAt = startedAtRef.current ?? endedAt
-    // Ending while still paused (no explicit resume() first) folds that
-    // open pause's own span in too - time spent paused never counts as
-    // moving time either way.
-    const totalPausedMs =
-      pausedAtRef.current != null
-        ? pausedMsRef.current + (endedAt.getTime() - pausedAtRef.current)
-        : pausedMsRef.current
-    pausedAtRef.current = null
-    setPaused(false)
-    const segments = compressSegments(segmentsRef.current)
-    const vehicleExcludedMeters = vehicleExcludedMetersRef.current
-    // The smoothed path trails the real position by a few hops: credit that
-    // tail once, unless the run is in a vehicle state (nothing to credit).
-    if (
-      distanceFilterRef.current &&
-      detectorRef.current?.getState() === VehicleState.RUNNING
-    ) {
-      distanceRef.current += distanceFilterRef.current.flushTail()
-      const lastTs = pointsRef.current[pointsRef.current.length - 1]?.timestamp
-      if (lastTs != null)
-        metricsRef.current.observe(lastTs, distanceRef.current)
-    }
-    const finalDistance = distanceRef.current
-    // Moving time / avg pace / splits all come from the one metrics curve, the
-    // same stream the distance is. (No GPS curve - e.g. a run that never got a
-    // second fix - falls back to wall clock minus manual pauses.)
-    const metrics = metricsRef.current
-    const hasCurve = metrics.samples().length > 1
-    const consideredMeters = finalDistance + vehicleExcludedMeters
-    const vehicleSuspiciousRatio =
-      consideredMeters > 0 ? vehicleExcludedMeters / consideredMeters : 0
-    const stepSelection = resolveSteps(pedStepsRef.current)
-    const result = {
-      eventId: eventIdRef.current,
-      clientRunId: clientRunIdRef.current,
-      challengeId: challengeIdRef.current,
-      clubWarId: clubWarIdRef.current,
-      isTraining: isTrainingRef.current,
-      heroId: heroIdRef.current,
-      points: pointsRef.current,
-      distance: finalDistance,
-      // Moving time, not wall clock - see pause()/resume() and the
-      // movingSeconds state above. Identical to the old plain elapsed
-      // calculation for any run that never paused (totalPausedMs stays 0).
-      duration: hasCurve
-        ? Math.round(metrics.movingSeconds())
-        : computeRunDurationSeconds(
-            startedAt.getTime(),
-            endedAt.getTime(),
-            totalPausedMs
-          ),
-      // Wall clock minus manual pauses, kept separately from the moving time.
-      elapsedSeconds: computeRunDurationSeconds(
-        startedAt.getTime(),
-        endedAt.getTime(),
-        totalPausedMs
-      ),
-      avgPaceMinPerKm: hasCurve ? metrics.avgPaceMinPerKm() : null,
-      splits: hasCurve ? metrics.splits() : [],
-      startedAt,
-      endedAt,
-      fixCount: fixCountRef.current,
-      lowAccuracyFixCount: lowAccuracyFixCountRef.current,
-      lastAccuracy: lastAccuracyRef.current,
-      // Anti-cheat telemetry sent with the run (see api/runs.js createRun) -
-      // the backend re-validates independently and never trusts this alone.
-      segments,
-      vehicleExcludedMeters,
-      vehicleSuspiciousRatio,
-      isVehicleInvalid: vehicleSuspiciousRatio > VEHICLE_RUN_INVALID_RATIO,
-      maxSpeedMps: maxSpeedMpsRef.current || null,
-      avgSpeedMps:
-        traceSecondsRef.current > 0
-          ? traceMetersRef.current / traceSecondsRef.current
-          : null,
-      // The pedometer's count when it is available and allowed, else the
-      // accelerometer's; null = no reliable source (denied / unsupported /
-      // counted nothing): the payload then omits steps rather than sending a
-      // fake 0. A final pedometer read (below) refines it a moment later.
-      stepCount: stepSelection.steps,
-      stepsSource: stepSelection.source,
-      disputes: disputesRef.current,
-    }
-    // Calibration log (debug flag only, off by default): raw vs credited
-    // length, fixes held as drift, accuracy histogram - for tuning
-    // DISTANCE_FILTER_CONFIG against real-phone runs.
-    if (isAntiCheatDebugEnabled() && distanceFilterRef.current) {
-      const st = distanceFilterRef.current.getStats()
-      console.info('[distance-calibration]', {
-        rawPathMeters: Math.round(st.rawMeters),
-        countedMeters: Math.round(st.countedMeters),
-        driftFixesDropped: st.driftDrops,
-        fixesRejectedForAccuracy: st.accuracyDropped,
-        accuracyHistogram: Object.fromEntries(
-          histogramLabels().map((label, i) => [label, st.histogram[i]])
+      const endedAt = new Date()
+      const startedAt = startedAtRef.current ?? endedAt
+      // Ending while still paused (no explicit resume() first) folds that
+      // open pause's own span in too - time spent paused never counts as
+      // moving time either way.
+      const totalPausedMs =
+        pausedAtRef.current != null
+          ? pausedMsRef.current + (endedAt.getTime() - pausedAtRef.current)
+          : pausedMsRef.current
+      pausedAtRef.current = null
+      setPaused(false)
+      const segments = compressSegments(segmentsRef.current)
+      const vehicleExcludedMeters = vehicleExcludedMetersRef.current
+      // The smoothed path trails the real position by a few hops: credit that
+      // tail once, unless the run is in a vehicle state (nothing to credit).
+      if (
+        distanceFilterRef.current &&
+        detectorRef.current?.getState() === VehicleState.RUNNING
+      ) {
+        distanceRef.current += distanceFilterRef.current.flushTail()
+        const lastTs =
+          pointsRef.current[pointsRef.current.length - 1]?.timestamp
+        if (lastTs != null)
+          metricsRef.current.observe(lastTs, distanceRef.current)
+      }
+      const finalDistance = distanceRef.current
+      // Moving time / avg pace all come from the one metrics curve, the
+      // same stream the distance is. (No GPS curve - e.g. a run that never got a
+      // second fix - falls back to wall clock minus manual pauses.)
+      const metrics = metricsRef.current
+      const hasCurve = metrics.samples().length > 1
+      const consideredMeters = finalDistance + vehicleExcludedMeters
+      const vehicleSuspiciousRatio =
+        consideredMeters > 0 ? vehicleExcludedMeters / consideredMeters : 0
+      const stepSelection = resolveSteps(pedStepsRef.current)
+      const result = {
+        eventId: eventIdRef.current,
+        clientRunId: clientRunIdRef.current,
+        challengeId: challengeIdRef.current,
+        clubWarId: clubWarIdRef.current,
+        isTraining: isTrainingRef.current,
+        isRaid: isRaidRef.current,
+        heroId: heroIdRef.current,
+        points: pointsRef.current,
+        distance: finalDistance,
+        // Moving time, not wall clock - see pause()/resume() and the
+        // movingSeconds state above. Identical to the old plain elapsed
+        // calculation for any run that never paused (totalPausedMs stays 0).
+        duration: hasCurve
+          ? Math.round(metrics.movingSeconds())
+          : computeRunDurationSeconds(
+              startedAt.getTime(),
+              endedAt.getTime(),
+              totalPausedMs
+            ),
+        // Wall clock minus manual pauses, kept separately from the moving time.
+        elapsedSeconds: computeRunDurationSeconds(
+          startedAt.getTime(),
+          endedAt.getTime(),
+          totalPausedMs
         ),
-      })
-    }
-    applyVehicleState(VehicleState.RUNNING, null)
-
-    if (result.points.length === 0) {
-      // Nothing worth retrying — clear rather than leaving an empty pending record behind.
-      clearActiveRun()
-      setPendingRun(null)
-      setRunIssue(describeGpsShortfall(result))
-    } else {
-      persistStopped(result)
-      setPendingRun(result)
-    }
-
-    // The phone's count can lag the last second or two: read it once more and
-    // update the run waiting to be saved (long before anyone taps Submit).
-    pedLiveRef.current = false
-    const stoppedAtMs = startedAt.getTime()
-    if (pedStatusRef.current.permission === 'granted') {
-      readPedometer(stoppedAtMs)
-        .then((res) => {
-          if (res?.steps == null || result.points.length === 0) return
-          // The run may have been discarded or submitted while the pedometer
-          // was being read: re-saving it now would resurrect it as an
-          // unfinished run on the next app open.
-          const onDisk = loadActiveRun()
-          if (!onDisk?.stopped || onDisk.clientRunId !== result.clientRunId)
-            return
-          const refined = resolveSteps(res.steps)
-          const updated = {
-            ...result,
-            stepCount: refined.steps,
-            stepsSource: refined.source,
-          }
-          persistStopped(updated)
-          setPendingRun((p) =>
-            p && p.clientRunId === result.clientRunId ? updated : p
-          )
+        avgPaceMinPerKm: hasCurve ? metrics.avgPaceMinPerKm() : null,
+        startedAt,
+        endedAt,
+        fixCount: fixCountRef.current,
+        lowAccuracyFixCount: lowAccuracyFixCountRef.current,
+        lastAccuracy: lastAccuracyRef.current,
+        // Anti-cheat telemetry sent with the run (see api/runs.js createRun) -
+        // the backend re-validates independently and never trusts this alone.
+        segments,
+        vehicleExcludedMeters,
+        vehicleSuspiciousRatio,
+        isVehicleInvalid: vehicleSuspiciousRatio > VEHICLE_RUN_INVALID_RATIO,
+        maxSpeedMps: maxSpeedMpsRef.current || null,
+        avgSpeedMps:
+          traceSecondsRef.current > 0
+            ? traceMetersRef.current / traceSecondsRef.current
+            : null,
+        // The pedometer's count when it is available and allowed, else the
+        // accelerometer's; null = no reliable source (denied / unsupported /
+        // counted nothing): the payload then omits steps rather than sending a
+        // fake 0. A final pedometer read (below) refines it a moment later.
+        stepCount: stepSelection.steps,
+        stepsSource: stepSelection.source,
+        disputes: disputesRef.current,
+      }
+      // Whole-run audit flag (fast on average, no running gait); null = unknown.
+      result.suspectedVehicle = suspectedVehicle(result)
+      // Calibration log (debug flag only, off by default): raw vs credited
+      // length, fixes held as drift, accuracy histogram - for tuning
+      // DISTANCE_FILTER_CONFIG against real-phone runs.
+      if (isAntiCheatDebugEnabled() && distanceFilterRef.current) {
+        const st = distanceFilterRef.current.getStats()
+        console.info('[distance-calibration]', {
+          rawPathMeters: Math.round(st.rawMeters),
+          countedMeters: Math.round(st.countedMeters),
+          driftFixesDropped: st.driftDrops,
+          fixesRejectedForAccuracy: st.accuracyDropped,
+          accuracyHistogram: Object.fromEntries(
+            histogramLabels().map((label, i) => [label, st.histogram[i]])
+          ),
         })
-        .finally(() => stopPedometer())
-    } else {
-      stopPedometer()
-    }
+      }
+      applyVehicleState(VehicleState.RUNNING, null)
 
-    return result
-  }, [clearTimers, wakeLock, applyVehicleState, resolveSteps, persistStopped])
+      if (discarding) {
+        // Never written to disk, never shown as a pending run.
+        setPendingRun(null)
+        setRunIssue(null)
+      } else if (result.points.length === 0) {
+        // Nothing worth retrying — clear rather than leaving an empty pending record behind.
+        clearActiveRun()
+        setPendingRun(null)
+        setRunIssue(describeGpsShortfall(result))
+      } else {
+        persistStopped(result)
+        setPendingRun(result)
+      }
+
+      // The phone's count can lag the last second or two: read it once more and
+      // update the run waiting to be saved (long before anyone taps Submit).
+      pedLiveRef.current = false
+      const stoppedAtMs = startedAt.getTime()
+      if (pedStatusRef.current.permission === 'granted') {
+        readPedometer(stoppedAtMs)
+          .then((res) => {
+            if (discarding || res?.steps == null || result.points.length === 0)
+              return
+            // The run may have been discarded or submitted while the pedometer
+            // was being read: re-saving it now would resurrect it as an
+            // unfinished run on the next app open.
+            const onDisk = loadActiveRun()
+            if (!onDisk?.stopped || onDisk.clientRunId !== result.clientRunId)
+              return
+            const refined = resolveSteps(res.steps)
+            const updated = {
+              ...result,
+              stepCount: refined.steps,
+              stepsSource: refined.source,
+            }
+            updated.suspectedVehicle = suspectedVehicle(updated)
+            persistStopped(updated)
+            setPendingRun((p) =>
+              p && p.clientRunId === result.clientRunId ? updated : p
+            )
+          })
+          .finally(() => stopPedometer())
+      } else {
+        stopPedometer()
+      }
+
+      return result
+    },
+    [clearTimers, wakeLock, applyVehicleState, resolveSteps, persistStopped]
+  )
 
   // Resolves once both stores (localStorage + IndexedDB mirror) are cleared and
   // the run is tombstoned: await it before reporting a save/discard as done.
@@ -1225,7 +1271,7 @@ export function useRunTracker() {
   useEffect(() => {
     if (vehicleState !== VehicleState.DISCARDED) return
     if (statusRef.current !== 'tracking') return
-    stop()
+    stop({ discard: true })
     clearPendingRun()
     setVehicleDiscarded(true)
     alertVehicleDiscarded()
@@ -1274,6 +1320,7 @@ export function useRunTracker() {
       challengeId: challengeIdRef.current,
       clubWarId: clubWarIdRef.current,
       isTraining: isTrainingRef.current,
+      isRaid: isRaidRef.current,
       heroId: heroIdRef.current,
       points: pointsRef.current,
       distance: distanceRef.current,
@@ -1339,11 +1386,29 @@ export function useRunTracker() {
     [persistStopped]
   )
 
+  // A look at the run's numbers RIGHT NOW, straight from the refs: no state, no
+  // render. For views that poll on their own clock (the boss-raid fight view
+  // reads this once a second) so they never depend on `live` / `distance`
+  // re-rendering the page. Stable identity, so a memoized child that receives
+  // it as a prop is never re-rendered because of it.
+  const readLiveSample = useCallback(
+    () => ({
+      distance: distanceRef.current,
+      movingSeconds: metricsRef.current.movingSeconds(),
+      paused: pausedRef.current,
+      status: statusRef.current,
+    }),
+    []
+  )
+
   return {
+    readLiveSample,
+    eventId: eventIdRef.current,
     // Read on render (status/distance changes re-render often enough).
     challengeId: challengeIdRef.current,
     clubWarId: clubWarIdRef.current,
     isTraining: isTrainingRef.current,
+    isRaid: isRaidRef.current,
     heroId: heroIdRef.current,
     status,
     elapsedSeconds,

@@ -1,5 +1,5 @@
 import blazeAvatar from '../assets/avatars/blaze.png'
-import boltAvatar from '../assets/avatars/bolt.png'
+import boltAvatar from '../assets/avatars/bolt.webp'
 import novaAvatar from '../assets/avatars/nova.png'
 import pulseAvatar from '../assets/avatars/pulse.png'
 import cometAvatar from '../assets/avatars/comet.png'

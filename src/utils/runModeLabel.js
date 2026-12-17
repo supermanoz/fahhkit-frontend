@@ -24,11 +24,12 @@ export function getRunMode({
   clubWarId,
   challengeId,
   bossId,
+  isRaid,
 } = {}) {
   if (isTraining) return RUN_MODE.TRAINING
   if (clubWarId != null) return RUN_MODE.CLUB_WAR
   if (challengeId != null) return RUN_MODE.PVP
-  if (bossId != null) return RUN_MODE.BOSS
+  if (isRaid || bossId != null) return RUN_MODE.BOSS
   return RUN_MODE.CONQUER
 }
 

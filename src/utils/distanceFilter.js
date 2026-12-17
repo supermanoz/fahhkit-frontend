@@ -18,15 +18,28 @@
 //               plus low speed holds the anchor regardless. Not confirmed =
 //               drift (anchor stays, nudged slowly towards the mean).
 //   MOVING      each fix adds its own increment (see estimate()); 3 fixes in a
-//               row at ~0 speed (or all inside the radius when the chip gives
-//               no speed) go back to STATIONARY.
+//               row at ~0 speed go back to STATIONARY. With no chip speed: 3
+//               fixes all within anchorMinRadiusM (8 m) of their centroid whose
+//               path is slower than stopPathSpeedMs (1 m/s). (Accuracy-sized
+//               radii would read a slow jog as stopped.)
 //   On confirming movement the increments held since the anchor are credited,
 //   so nothing is lost at the start of a walk.
-//   estimate(): fixes worse than GOOD accuracy use the chip's own (Doppler)
-//   speed x dt, which wobble cannot inflate; precise fixes (or no chip speed)
-//   use the chord between lightly smoothed positions, decimated to a minimum
-//   vertex spacing so tiny zigzags do not add length. Every increment is
-//   capped at maxSpeed x dt.
+//   estimate(): POSITION-FIRST for every fix: the chord between lightly
+//               smoothed positions (EMA 0.5, 0.25 for fixes worse than
+//               dopplerAboveAccuracyM), decimated to a minimum vertex spacing
+//               (max(vertexMinM, 1.5 x accuracy)) and deflated by 0.22 x
+//               accuracy in quadrature so wobble adds no length. The
+//               chip's (Doppler) speed is only a CAP (1.5 x speed x time), never
+//               credited as speed x dt; every increment is also capped at
+//               maxSpeed x dt.
+//
+// TUNED CONSTANTS (calibrated against src/test/fraudSim.js, 20 seeds, no chip
+// speed, 13-15 m accuracy) - the existing fraudSim thresholds bound them:
+//   vertexAccuracyFactor 1.5   min vertex spacing = max(3 m, 1.5 x accuracy)
+//   hopNoiseFactor       0.22  each chord loses 0.22 x accuracy in quadrature
+//   bufferMax            8     20 breaks the "chip stuck at 0.5 m/s" test
+// Known bias: +2-3 % mean at 1.0 m/s (worst single run ~ +5 %), +0.3-2 % at
+// 1.4-2.8 m/s. Raising spacing/deflation further breaks the stop-and-go test.
 import { haversineDistance } from './run'
 import { validDeviceSpeed } from './vehicleDetection'
 import { GAP_SECONDS } from '../constants/antiCheat'
@@ -80,10 +93,15 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   // wobble smaller than the uncertainty must not add length).
   smoothingAlpha: 0.5,
   smoothingAlphaPoor: 0.25,
-  vertexMinM: 2,
-  vertexAccuracyFactor: 0.5,
+  vertexMinM: 3,
+  vertexAccuracyFactor: 1.5,
+  // Each credited chord loses hopNoiseFactor x accuracy of noise in quadrature.
+  hopNoiseFactor: 0.22,
   // Fixes in a row at ~0 speed that end MOVING.
   stopConfirmFixes: 3,
+  // No chip speed: the stop-confirming fixes must also trace a path slower
+  // than this (m/s) - see process().
+  stopPathSpeedMs: 1,
   // Longer than this between fixes = signal gap: the straight line is NOT
   // credited beyond gapCreditSpeedMs x dt (0 when stationary), and the filter
   // restarts from the new fix.
@@ -189,7 +207,11 @@ export function createDistanceFilter(overrides = {}) {
     const minHop = Math.max(cfg.vertexMinM, cfg.vertexAccuracyFactor * accuracy)
     if (hop < minHop) return 0
     const sinceVertex = Math.max(dt, (fix.timestamp - vertexTs) / 1000)
-    let credited = Math.min(hop, cfg.maxSpeedMs * sinceVertex)
+    // A chord between two noisy positions reads ~sqrt(L^2 + noise^2): take the
+    // noise's share out in quadrature (as flushTail() does for the tail).
+    const noise = cfg.hopNoiseFactor * accuracy
+    const trueHop = Math.sqrt(Math.max(0, hop * hop - noise * noise))
+    let credited = Math.min(trueHop, cfg.maxSpeedMs * sinceVertex)
     if (speed != null) {
       credited = Math.min(
         credited,
@@ -316,13 +338,24 @@ export function createDistanceFilter(overrides = {}) {
     if (quietNow) stopped = true
     else if (speed != null) stopped = speed < cfg.stillSpeedMs
     else {
+      // No chip speed: judge from the last fixes alone. Wobble-sized radii
+      // (1.5 x accuracy) swallow a real 1-1.5 m/s jog, so the fixes must sit
+      // within the fixed anchorMinRadiusM of their centroid AND the path they
+      // trace must be slow (< stopPathSpeedMs x elapsed time).
       const c = {
         lat: recent.reduce((s, f) => s + f.lat, 0) / recent.length,
         lng: recent.reduce((s, f) => s + f.lng, 0) / recent.length,
       }
+      let pathM = 0
+      for (let i = 1; i < recent.length; i++) {
+        pathM += haversineDistance(recent[i - 1], recent[i])
+      }
+      const elapsedS =
+        (recent[recent.length - 1].timestamp - recent[0].timestamp) / 1000
       stopped =
         recent.length >= cfg.stopConfirmFixes &&
-        recent.every((f) => haversineDistance(c, f) <= radiusFor(f))
+        recent.every((f) => haversineDistance(c, f) <= cfg.anchorMinRadiusM) &&
+        pathM < cfg.stopPathSpeedMs * elapsedS
     }
     lowSpeedStreak = stopped ? lowSpeedStreak + 1 : 0
     stats.countedMeters += est

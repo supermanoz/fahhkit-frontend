@@ -214,14 +214,6 @@
   -webkit-text-stroke-width: 0;
   text-shadow: none;
 }
-.game-root .club-page .club-rank {
-  min-width: 22px;
-  text-align: center;
-  font-family: var(--font-display);
-  color: var(--text-muted-dark);
-  -webkit-text-stroke-width: 0;
-  text-shadow: none;
-}
 .club-page .club-row-more {
   margin-left: auto;
   min-width: 44px;
@@ -656,4 +648,16 @@
 .club-page .club-nearby-btn {
   align-self: stretch;
   margin-top: 8px;
+}
+
+/* Club names keep the display face on the redesigned (body-font) club page.
+   Doubled class beats the .game-card-title / .game-row-name resets above. */
+.game-root .club-page .club-name.club-name {
+  font-family: var(--font-display);
+  font-weight: 400;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.game-root .club-page .club-name.club-name-hero {
+  font-size: 28px;
 }

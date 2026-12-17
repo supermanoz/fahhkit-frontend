@@ -1,4 +1,6 @@
-import { lazy } from 'react'
+import { lazy, useEffect } from 'react'
+import AOS from 'aos'
+import 'aos/dist/aos.css'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import GamePage from './pages/GamePage'
 import GameLegalPage from './pages/GameLegalPage'
@@ -42,6 +44,7 @@ const GameMechanicsPage = lazy(() => import('./pages/GameMechanicsPage'))
 const FraudFlagsPage = lazy(() => import('./pages/FraudFlagsPage'))
 const GrowthReportPage = lazy(() => import('./pages/GrowthReportPage'))
 const SponsorReportPage = lazy(() => import('./pages/SponsorReportPage'))
+const RaidManagerPage = lazy(() => import('./pages/RaidManagerPage'))
 
 // Every website route (marketing home, events, shop, admin, ...). Lazy-loaded
 // from App.jsx and only on the website build: the native app build
@@ -67,6 +70,11 @@ const staffOnly = (page) => (
 )
 
 export default function WebShell() {
+  // Scroll animations are website-only (data-aos); the game never uses them,
+  // so the native-app bundle neither loads AOS nor its CSS.
+  useEffect(() => {
+    AOS.init({ duration: 700, once: true, offset: 40 })
+  }, [])
   return (
     <>
       <LiveEventRunPrompt />
@@ -76,6 +84,10 @@ export default function WebShell() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        {/* Public Run Conquest legal pages (the App Store / Play listing URLs).
+            /terms/:type below is the separate FahhKit website terms. */}
+        <Route path="/terms" element={<GameLegalPage doc="terms" />} />
+        <Route path="/privacy" element={<GameLegalPage doc="privacy" />} />
         <Route path="/terms/:type" element={<TermsPage />} />
         <Route path="/update-password" element={<UpdatePasswordPage />} />
         <Route
@@ -133,6 +145,10 @@ export default function WebShell() {
         <Route
           path="/admin/fraud-flags"
           element={staffOnly(<FraudFlagsPage />)}
+        />
+        <Route
+          path="/admin/raid-manager"
+          element={staffOnly(<RaidManagerPage />)}
         />
         <Route path="/admin/growth" element={staffOnly(<GrowthReportPage />)} />
         <Route

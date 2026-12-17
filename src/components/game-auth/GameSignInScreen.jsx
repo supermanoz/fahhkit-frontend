@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { useEffect, useRef, useState } from 'react'
 import GameButton from '../../game/ui/GameButton'
+import GameLegalNotice from './GameLegalNotice'
 import {
   AuthBanner,
   AuthField,
@@ -141,6 +142,7 @@ export default function GameSignInScreen({
           </GameButton>
         </div>
       </form>
+      <GameLegalNotice />
       {fallbackUrl && (
         <ForgotLinkFallback
           url={fallbackUrl}

@@ -189,8 +189,8 @@ describe('credited distance (the tracker uses utils/distanceFilter.js)', () => {
   })
 })
 
-describe('one stream: distance, moving time, avg pace and splits agree', () => {
-  it('splits sum to the submitted distance and moving time; pace = moving time / distance', async () => {
+describe('one stream: distance, moving time and avg pace agree', () => {
+  it('pace = moving time / distance', async () => {
     const { result } = await begin()
     // ~1.6 km at 3 m/s with a 30 s stand-still in the middle (auto-paused).
     const fixes = []
@@ -207,11 +207,6 @@ describe('one stream: distance, moving time, avg pace and splits agree', () => {
       result.current.stop()
     })
     const run = result.current.pendingRun
-    const sumM = run.splits.reduce((s, x) => s + x.meters, 0)
-    const sumS = run.splits.reduce((s, x) => s + x.seconds, 0)
-    expect(run.splits.length).toBeGreaterThanOrEqual(2)
-    expect(sumM).toBeCloseTo(run.distance, 6)
-    expect(Math.abs(sumS - run.duration)).toBeLessThanOrEqual(0.5) // duration is rounded
     expect(run.avgPaceMinPerKm).toBeCloseTo(
       run.duration / 60 / (run.distance / 1000),
       1

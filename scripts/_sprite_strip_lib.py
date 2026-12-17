@@ -119,7 +119,8 @@ def build_map_strip(frame_paths, crop_box, out_path):
         strip.paste(resized, (i * cell_w + x_off, 0), resized)
 
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    strip.save(out_path, optimize=True)
+    # Lossless WebP (pixel-identical to the PNG this used to write, ~25% smaller).
+    strip.save(out_path, "WEBP", lossless=True, quality=100, method=6)
     print("saved", out_path, strip.size, "frames=", len(frame_paths))
     return {"frames": len(frame_paths), "frameWidth": cell_w, "frameHeight": cell_h}
 
@@ -293,9 +294,9 @@ def build_hero_pack(hero, src_root, out_root, idle_frames=IDLE_FRAMES, run_frame
         src_root,
         [f"{idle_folder}/{idle_front}"],
         idle_frames,
-        os.path.join(out_root, "map", "idle.png"),
+        os.path.join(out_root, "map", "idle.webp"),
     )
-    manifest["map"]["idle"] = {"file": "map/idle.png", **idle_result}
+    manifest["map"]["idle"] = {"file": "map/idle.webp", **idle_result}
 
     running_folder = find_category(src_root, ("running",))
     run_back = (
@@ -308,9 +309,9 @@ def build_hero_pack(hero, src_root, out_root, idle_frames=IDLE_FRAMES, run_frame
             src_root,
             [f"{running_folder}/{run_back}"],
             run_frames,
-            os.path.join(out_root, "map", "run.png"),
+            os.path.join(out_root, "map", "run.webp"),
         )
-        manifest["map"]["run"] = {"file": "map/run.png", **run_result}
+        manifest["map"]["run"] = {"file": "map/run.webp", **run_result}
     else:
         print(f"WARNING: {hero}: no 'Running' top-back angle found - map.run skipped")
 

@@ -1,0 +1,336 @@
+/* Winter season. Every rule is under .season-winter; delete this file to remove it.
+   Motion is transform/opacity only, no filters, and runs only while the app is
+   in the foreground, not in low-memory mode and without reduced-motion. */
+
+/* ---- Candy-cane frames (45deg stripes) ---- */
+.season-winter {
+  --candy-6: repeating-linear-gradient(45deg, #d63438 0 8px, #faf8f4 8px 16px);
+  --candy-9: repeating-linear-gradient(45deg, #d63438 0 9px, #faf8f4 9px 18px);
+}
+
+/* ---- Level badge + XP bar in the main HUD (the .game-hud-level button only;
+   the Me tab / profiles keep the stock look). Same sizes, positions and fill
+   logic; no outer shadows, no animation. ---- */
+.season-winter .game-hud-level .game-hud-level-badge {
+  border: 6px solid transparent;
+  background:
+    linear-gradient(180deg, #e23c40 0%, #aa1c26 100%) padding-box,
+    var(--candy-6) border-box;
+  box-shadow: inset 0 0 0 1px #2a2438; /* keyline between frame and face */
+}
+.season-winter .game-hud-level .game-hud-level-badge::before {
+  inset: 1px;
+  background: #ffe2e2;
+}
+.season-winter .game-hud-level .game-hud-level-num {
+  color: #fff;
+  text-shadow:
+    1.5px 0 0 #2a2438,
+    -1.5px 0 0 #2a2438,
+    0 1.5px 0 #2a2438,
+    0 -1.5px 0 #2a2438,
+    1px 1px 0 #2a2438,
+    -1px -1px 0 #2a2438,
+    1px -1px 0 #2a2438,
+    -1px 1px 0 #2a2438;
+}
+.season-winter .game-hud-level .game-hud-level-bar {
+  border: 4px solid transparent;
+  background:
+    linear-gradient(#f8f6f2, #f8f6f2) padding-box,
+    var(--candy-6) border-box;
+  box-shadow: inset 0 0 0 1px #2a2438;
+}
+.season-winter .game-hud-level .game-hud-level-bar::after {
+  display: none; /* the stock sheen is for the translucent track */
+}
+.season-winter .game-hud-level .game-hud-level-bar-fill {
+  background: linear-gradient(
+    180deg,
+    #ef6a6d 0%,
+    #ef6a6d 40%,
+    #d63438 42%,
+    #d63438 82%,
+    #aa1c26 100%
+  );
+  box-shadow: none;
+}
+
+/* ---- Popups: candy-cane frame + thin outer keyline, snow on the ribbon.
+   GameModal / GameSheet (.gm-dialog) and the run result card. Contents, tone
+   colours and buttons are untouched. ---- */
+.season-winter .gm-dialog {
+  padding: 9px;
+  background: var(--candy-9);
+  box-shadow: 0 0 0 2px #1a1620;
+}
+.season-winter .gm-dialog > .gm-panel-inner {
+  border-radius: calc(var(--gm-r-lg) - 9px);
+}
+.season-winter .run-report-card {
+  border: 9px solid transparent;
+  background:
+    linear-gradient(var(--rrc-cream), var(--rrc-cream)) padding-box,
+    var(--candy-9) border-box;
+  box-shadow: 0 0 0 2px var(--rrc-ink);
+}
+.season-winter .run-report-card .rrc-ribbon {
+  margin-top: -31px; /* keeps the ribbon where it was with the thicker frame */
+}
+.season-winter .gm-ribbon .season-snow,
+.season-winter .rrc-ribbon .season-snow {
+  position: absolute;
+  left: 7.5%;
+  width: 85%;
+  height: auto;
+  aspect-ratio: 200 / 22;
+  bottom: calc(100% - 7px);
+  pointer-events: none;
+}
+
+/* ---- Menu header (the dropdown bar with the tab icon, title and chevron).
+   Red gradient face, 10px candy frame, thin outer keyline, snow drift on its
+   top edge and a holly sprig on the top-left corner. The 10px frame sits in
+   the space the old 3px border + padding took, so the icon disc, title and
+   chevron keep their x positions (only the height grows by 4px). Static. ---- */
+.season-winter {
+  --candy-10: repeating-linear-gradient(
+    45deg,
+    #d63438 0 10px,
+    #faf8f4 10px 20px
+  );
+}
+.season-winter .game-menu-picker-current,
+.season-winter .game-menu-picker-current:active,
+.season-winter .game-menu-picker-current.is-static:active {
+  border: 10px solid transparent;
+  padding: 2px 1px 2px 0;
+  background:
+    linear-gradient(180deg, #ec4c50 0%, #ba2630 100%) padding-box,
+    var(--candy-10) border-box;
+  box-shadow: 0 0 0 2px #1a1620; /* thin keyline, no blur */
+}
+.season-winter .game-menu-picker-current .game-menu-picker-label {
+  color: #fff;
+  text-shadow:
+    1px 0 0 var(--game-ink),
+    -1px 0 0 var(--game-ink),
+    0 1px 0 var(--game-ink),
+    0 -1px 0 var(--game-ink),
+    0 2px 0 var(--game-ink);
+}
+.season-winter .game-menu-picker-current .season-snow-header {
+  position: absolute;
+  left: 20%;
+  width: 60%;
+  height: auto;
+  aspect-ratio: 200 / 22;
+  bottom: calc(100% - 9px);
+  pointer-events: none;
+}
+.season-winter .game-menu-picker-current .season-holly {
+  position: absolute;
+  left: -9px;
+  top: -22px;
+  width: 36px;
+  height: auto;
+  overflow: visible;
+  pointer-events: none;
+}
+@media (max-width: 560px) {
+  .season-winter .game-menu-picker-current:not(.is-static) {
+    padding-right: 37px; /* was 44px + the old 3px border = 47px in from the edge */
+  }
+}
+/* the PvP header (PvpPanel.css: 58px + 3px border) keeps its room for the X */
+.season-winter .game-menu-picker-current.is-static {
+  padding-right: 51px;
+}
+
+/* ---- Holly ring on the big round menu button. The ring art carries its own
+   orange ball, so the old button face and icon are hidden; the <button> keeps
+   its size, tap area and press animation. ---- */
+.season-winter .game-menu-btn {
+  --fab: 60px;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.season-winter .game-menu-btn:active,
+.season-winter .game-menu-btn.is-open {
+  box-shadow: none;
+}
+.season-winter .game-menu-btn .game-menu-btn-icon {
+  opacity: 0;
+}
+@media (max-width: 520px) {
+  .season-winter .game-menu-btn {
+    --fab: 56px;
+  }
+}
+/* the art's dark ball (r=56 of 200) lines up with the button's outer edge */
+.season-winter .season-ring {
+  --ring: calc(var(--fab) * 1.7857);
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--ring);
+  height: var(--ring);
+  margin: calc(var(--ring) / -2) 0 0 calc(var(--ring) / -2);
+  pointer-events: none;
+}
+.season-winter .season-ring-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transition:
+    transform 150ms ease,
+    opacity 150ms ease;
+}
+.season-winter .season-ring-closed {
+  opacity: 1;
+  transform: rotate(0deg);
+}
+.season-winter .season-ring-open {
+  opacity: 0;
+  transform: rotate(-45deg);
+}
+.season-winter .season-ring.is-open .season-ring-closed {
+  opacity: 0;
+  transform: rotate(45deg);
+}
+.season-winter .season-ring.is-open .season-ring-open {
+  opacity: 1;
+  transform: rotate(0deg);
+}
+
+/* ---- Daily reward gift box. Reuses the HUD button's sweep + sparkles. ---- */
+.season-winter .dc-hud-img.season-gift {
+  filter: none;
+}
+.season-winter .dc-hud-neutral .dc-hud-img.season-gift {
+  filter: none;
+  opacity: 0.65;
+}
+.season-winter .dc-hud-shine {
+  display: none; /* its mask is the chest's lid */
+}
+.season-winter .dc-hud-sheen {
+  -webkit-mask: url('../assets/season/gift-box.svg') center / contain no-repeat;
+  mask: url('../assets/season/gift-box.svg') center / contain no-repeat;
+}
+.season-winter .dc-hud-sweep,
+.season-winter .dc-hud-claimable .dc-hud-sweep {
+  animation-duration: 3s; /* a diagonal highlight every ~3 s */
+}
+.season-winter .dc-hud-s4,
+.season-winter .dc-hud-s5 {
+  display: none; /* 3 sparkles */
+}
+
+/* ---- Stop the motion when it shouldn't run ---- */
+.season-winter[data-low-memory] .dc-hud-sweep,
+.season-winter[data-low-memory] .dc-hud-spark,
+.season-winter[data-app-hidden] .dc-hud-sweep,
+.season-winter[data-app-hidden] .dc-hud-spark {
+  animation: none;
+}
+.season-winter[data-low-memory] .season-ring-img {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .season-winter .season-ring-img {
+    transition: none;
+  }
+  .season-winter .dc-hud-sweep {
+    animation: none;
+  }
+}
+
+/* Small phones: the thicker frame takes 10px of width, so trim the popup's side
+   padding by the same amount so three stat chips still fit on one row. */
+@media (max-width: 380px) {
+  .season-winter .gm-dialog > .gm-panel-inner {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+}
+
+/* ---- Boss raid: the main-screen chip and the raid screen. Static (no
+   motion): candy-cane frame on the chip card, a frosty night sky behind the
+   boss, the snow drift (drawn by the screen itself) on the panel's edge. ---- */
+.season-winter .raid-chip-body {
+  border: 5px solid transparent;
+  background:
+    linear-gradient(#f8f6f2, #f8f6f2) padding-box,
+    var(--candy-6) border-box;
+  box-shadow: inset 0 0 0 1px #2a2438;
+}
+.season-winter .raid-chip.is-defeated .raid-chip-body {
+  background:
+    linear-gradient(#fff6d6, #fff6d6) padding-box,
+    var(--candy-6) border-box;
+}
+.season-winter .raid-chip.is-soon .raid-chip-body {
+  background:
+    linear-gradient(#ece8f1, #ece8f1) padding-box,
+    var(--candy-6) border-box;
+}
+.season-winter .raid-screen {
+  --raid-night-a: #3d5fa8;
+  --raid-night-b: #1a2450;
+}
+.season-winter .raid-body {
+  background: #f8f6f2;
+}
+
+/* ---- Boss raid: the in-run boss view. Static: a frosted stats card with the
+   candy frame, an icy HP track. No motion added. ---- */
+.season-winter .raid-fight {
+  --raid-hp-track: #27406e;
+}
+.season-winter .rf-card {
+  border: 5px solid transparent;
+  background:
+    linear-gradient(#f8f6f2, #f8f6f2) padding-box,
+    var(--candy-6) border-box;
+  box-shadow: inset 0 0 0 1px #2a2438;
+}
+.season-winter .rf-hp-bar {
+  border-color: #1a2450;
+}
+.season-winter .rf-dmg[data-kind='km'] {
+  color: #e8f4ff;
+}
+
+/* ---- Boss raid: defeat popup + reward picker (static) ---- */
+.season-winter .raid-defeat-stat,
+.season-winter .raid-group {
+  border: 5px solid transparent;
+  background:
+    linear-gradient(#f8f6f2, #f8f6f2) padding-box,
+    var(--candy-6) border-box;
+  box-shadow: inset 0 0 0 1px #2a2438;
+}
+.season-winter .raid-option.is-picked {
+  background: #e8f4ff;
+  box-shadow: 0 0 0 3px #4aa8f0;
+}
+
+/* ---- Territory card arrows: the candy frame on the round buttons and the
+   "2 / 4" counter. Static (no motion). ---- */
+.season-winter .tf-step {
+  border: 5px solid transparent;
+  background:
+    linear-gradient(#f8f6f2, #f8f6f2) padding-box,
+    var(--candy-6) border-box;
+  box-shadow: inset 0 0 0 1px #2a2438;
+}
+.season-winter .tf-step:disabled {
+  opacity: 0.45;
+}
+.season-winter .tf-count {
+  background: #ffe9a8;
+}

@@ -25,9 +25,10 @@ import {
   drawShareCard,
   exportShareCardBlob,
 } from '../utils/shareCanvas'
+import { hasKmSplits } from '../utils/kmSplits'
 import './ShareRunCarousel.css'
 
-const SLIDES = [
+const ALL_SLIDES = [
   {
     // The default: full-bleed hero poster with the stats on the right.
     variant: SHARE_VARIANTS.HERO_POSTER,
@@ -72,6 +73,18 @@ const SLIDES = [
     mime: 'image/jpeg',
     quality: 0.92,
   },
+  {
+    // Transparent story card with one bar per km. Needs the server's splits: hidden
+    // for old runs (null) and runs under 1 km ([]).
+    variant: SHARE_VARIANTS.KM_SPLITS,
+    label: 'KM Splits',
+    badge: 'PNG',
+    ext: 'png',
+    mime: 'image/png',
+    // Transparent PNG: the preview sits on the dark checkerboard.
+    checkerboard: true,
+    needsSplits: true,
+  },
 ]
 
 // Swipeable set of downloadable share-card styles for a completed run.
@@ -85,6 +98,11 @@ const runCapture = (run) => ({
 
 export default function ShareRunCarousel({ run, heroFallback = null }) {
   const [index, setIndex] = useState(0)
+  const showSplits = hasKmSplits(run?.splits)
+  const SLIDES = useMemo(
+    () => ALL_SLIDES.filter((slide) => showSplits || !slide.needsSplits),
+    [showSplits]
+  )
   // Only the run's owner may save/share an image of it (see runExportGuard).
   const canExport = canExportRun(run)
   // loadout -> hero saved on the run -> equipped hero (see utils/heroPoster).
@@ -151,6 +169,7 @@ export default function ShareRunCarousel({ run, heroFallback = null }) {
       size: slide.size,
       heroKey,
       capture: runCapture(run),
+      splits: run.splits,
     })
   }
   const fileNameFor = (slide) =>
@@ -158,7 +177,9 @@ export default function ShareRunCarousel({ run, heroFallback = null }) {
       ? `run-conquest-hero-${run.id}.png`
       : slide.variant === SHARE_VARIANTS.OVERLAY
         ? `run-conquest-overlay-${run.id}.png`
-        : `run-conquest-run-${run.id}-${slide.variant}.${slide.ext}`
+        : slide.variant === SHARE_VARIANTS.KM_SPLITS
+          ? `run-conquest-splits-${run.id}.png`
+          : `run-conquest-run-${run.id}-${slide.variant}.${slide.ext}`
 
   // One export per button (ExportButton / useExportAction own the loading,
   // success and error states). Each returns what the hook needs to report.
@@ -334,6 +355,7 @@ function ShareCardPreview({ run, slide, heroKey, locked = false }) {
       variant: slide.variant,
       heroKey,
       capture: runCapture(run),
+      splits: run.splits,
     }).catch(() => {})
   }, [run, slide.variant, slide.size, heroKey])
 

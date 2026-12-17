@@ -1,8 +1,15 @@
 import { formatDistance, formatDurationLabel, formatPace } from './run'
 import { formatArea } from './formatArea'
-import brandLogoSrc from '../assets/ui/brand/run_conquest_logo-1200.png'
+import brandLogoSrc from '../assets/ui/brand/run_conquest_logo-1200.webp'
 import { mapConfig } from '../config/mapProvider'
 import { acquirePoster, posterConfig } from './heroPoster'
+import {
+  formatSplitLabel,
+  formatSplitPace,
+  paceExtremes,
+  splitBarFractions,
+  splitRowPitch,
+} from './kmSplits'
 
 // Fixed logical card size (9:16, matches an Instagram Story frame so the
 // download drops straight into a story with no cropping/letterboxing).
@@ -24,6 +31,8 @@ export const SHARE_VARIANTS = {
   HERO_POSTER: 'hero-poster',
   // Black card: neon route alone, white stats running up the right edge.
   MINIMAL_ROUTE: 'minimal-route',
+  // Black story card: one orange bar per km with its pace (server splits).
+  KM_SPLITS: 'km-splits',
 }
 
 // Logical sizes (432 wide, exported at EXPORT_SCALE -> 1080 wide). The
@@ -1002,6 +1011,108 @@ function drawMinimalRouteCard(
   })
 }
 
+// --- KM Splits card (1080x1920 layout, scaled to the card) ---------------
+const KMS = {
+  left: 96, // km numbers / title left edge
+  right: 984, // paces right edge
+  barX: 226,
+  barW: 600, // 100% bar width
+  bar: ROUTE_NEON, // same neon red as the route line
+  fastest: '#FF5C7A', // lighter hot pink so the best km stands out
+  titlePx: 72,
+  titleGap: 52, // title baseline -> first row top
+  logoW: 380,
+  logoGap: 56, // last row -> logo
+}
+
+async function ensureKmSplitsFontsLoaded() {
+  if (typeof document === 'undefined' || !document.fonts) return
+  try {
+    await Promise.all([
+      document.fonts.load('72px "Lilita One"'),
+      document.fonts.load('800 36px Nunito'),
+    ])
+  } catch {
+    // falls back to a system font
+  }
+}
+
+// White text with a thin dark outline and a soft dark edge, so it stays
+// readable over a bright photo. Uses the current font / alignment / fillStyle.
+function fillReadableText(ctx, text, x, y) {
+  const k = shadowScale(ctx)
+  ctx.save()
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 5
+  ctx.strokeStyle = OVERLAY_INK
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)'
+  ctx.shadowBlur = 10 * k
+  ctx.shadowOffsetY = 2 * k
+  ctx.strokeText(text, x, y)
+  ctx.restore()
+  ctx.fillText(text, x, y)
+}
+
+function drawKmSplitsCard(ctx, { width, height, splits, logo }) {
+  const rows = Array.isArray(splits) ? splits : []
+  const k = width / POSTER_W
+  ctx.save()
+  ctx.scale(k, k)
+  const W = POSTER_W
+  const H = height / k
+  // No background: the PNG keeps its alpha so it can sit over a photo.
+
+  const safeTop = STORY_SAFE.top
+  const safeBottom = H - STORY_SAFE.bottom
+  const logoH = KMS.logoW * (logo.naturalHeight / logo.naturalWidth)
+  const fixed = KMS.titlePx + KMS.titleGap + KMS.logoGap + logoH
+  const pitch = splitRowPitch(rows.length, safeBottom - safeTop - fixed)
+  const rowsH = rows.length * pitch
+  const blockH = fixed + rowsH
+  const top = safeTop + (safeBottom - safeTop - blockH) / 2
+
+  // Title: Lilita One, white, left aligned.
+  ctx.fillStyle = '#fff'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+  ctx.font = `${KMS.titlePx}px 'Lilita One', sans-serif`
+  fillReadableText(ctx, 'KM Splits', KMS.left, top + KMS.titlePx * 0.86)
+
+  const { fastest } = paceExtremes(rows)
+  const fractions = splitBarFractions(rows)
+  const barH = Math.round(pitch * 0.5)
+  const fontPx = Math.min(36, Math.round(pitch * 0.55))
+  const rowsTop = top + KMS.titlePx + KMS.titleGap
+  ctx.textBaseline = 'middle'
+  ctx.font = `800 ${fontPx}px Nunito, sans-serif`
+  rows.forEach((s, i) => {
+    const cy = rowsTop + i * pitch + pitch / 2
+    ctx.fillStyle = '#fff'
+    ctx.textAlign = 'left'
+    fillReadableText(ctx, formatSplitLabel(s), KMS.left, cy)
+    ctx.textAlign = 'right'
+    fillReadableText(ctx, formatSplitPace(s.paceSecPerKm), KMS.right, cy)
+    ctx.fillStyle = i === fastest ? KMS.fastest : KMS.bar
+    roundRect(
+      ctx,
+      KMS.barX,
+      cy - barH / 2,
+      Math.max(barH, KMS.barW * fractions[i]),
+      barH,
+      barH / 2
+    )
+    ctx.fill()
+  })
+
+  drawBrandLogo(ctx, logo, {
+    x: W / 2,
+    y: rowsTop + rowsH + KMS.logoGap,
+    width: KMS.logoW,
+    align: 'center',
+  })
+  ctx.restore()
+}
+
 export async function drawShareCard(
   ctx,
   {
@@ -1016,6 +1127,7 @@ export async function drawShareCard(
     heroKey,
     area,
     capture,
+    splits,
   }
 ) {
   const [, logo] = await Promise.all([
@@ -1023,6 +1135,11 @@ export async function drawShareCard(
     loadBrandLogo(),
   ])
   ctx.clearRect(0, 0, width, height)
+  if (variant === SHARE_VARIANTS.KM_SPLITS) {
+    await ensureKmSplitsFontsLoaded()
+    drawKmSplitsCard(ctx, { width, height, splits, logo })
+    return
+  }
 
   const padding = 40
   const logoW = brandLogoWidth(width)
@@ -1261,6 +1378,7 @@ export async function exportShareCardBlob({
   heroKey,
   area,
   capture,
+  splits,
 }) {
   const { w, h } = cardSize(variant, size)
   const canvas = document.createElement('canvas')
@@ -1280,6 +1398,7 @@ export async function exportShareCardBlob({
     heroKey,
     area,
     capture,
+    splits,
   })
   return new Promise((resolve, reject) => {
     canvas.toBlob(

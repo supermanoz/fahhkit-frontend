@@ -7,6 +7,9 @@
     "useLegacyBridge": true,
     "webContentsDebuggingEnabled": false
   },
+  "ios": {
+    "webContentsDebuggingEnabled": true
+  },
   "server": {
     "androidScheme": "https",
     "allowNavigation": ["cafebizarre.com.np"]

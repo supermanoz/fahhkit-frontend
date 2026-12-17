@@ -1,4 +1,4 @@
-"""Builds Blaze's MAP MARKER pack only (map/idle.png + map/run.png, the
+"""Builds Blaze's MAP MARKER pack only (map/idle.webp + map/run.webp, the
 continuously-moving overlay on the live territory map) straight into
 src/assets/heroes/blaze/, from the unified
 "/home/jozan/Documents/Characters/<Hero>/" asset drop (not checked into

@@ -1,7 +1,7 @@
+import './utils/polyfills.js'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
-import 'aos/dist/aos.css'
 import './index.css'
 import App from './App.jsx'
 import { ThemeProvider } from './context/ThemeContext.jsx'
@@ -9,7 +9,10 @@ import { initNativeShell } from './utils/nativeShell.js'
 import { removeLegacyReminders } from './utils/legacyReminderCleanup.js'
 import { hydrateAuthStorage } from './utils/authStorage.js'
 import { start as startConnectivity } from './utils/connectivity.js'
+import { start as startServerStatus } from './utils/serverStatus.js'
+import ServerStatusGate from './components/ServerStatusGate.jsx'
 import { recoverActiveRun } from './utils/run.js'
+import { getToken } from './api/client.js'
 import { startSessionKeeper } from './utils/sessionKeeper.js'
 import './utils/appActivity.js'
 import { installBorderStyles } from './avatarBorders/animation.js'
@@ -17,16 +20,25 @@ import { installPageZoomGuard } from './utils/pageZoomGuard.js'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { installGlobalErrorHandlers } from './utils/globalErrors.js'
 import { logEvent, mergeNativeLog } from './utils/crashLog.js'
+import { resetStaleStorage } from './utils/storageVersion.js'
+import { installMemoryPressure } from './utils/memoryPressure.js'
+import { initSeason } from './theme/season.js'
+import { installDevicePerf } from './utils/devicePerf.js'
 import {
-  installMemoryPressure,
-  markMemoryPressure,
-} from './utils/memoryPressure.js'
+  describePreviousSession,
+  previousSessionEndedUncleanly,
+} from './utils/sessionSnapshot.js'
 import {
   installMapBreadcrumbFlush,
   reportPreviousMapBreadcrumb,
 } from './utils/mapBreadcrumb.js'
 
 installGlobalErrorHandlers()
+resetStaleStorage()
+// Read before anything of this session overwrites it.
+const previousSession = describePreviousSession() || 'no snapshot'
+installDevicePerf()
+initSeason()
 installMemoryPressure()
 logEvent('boot', 'app start')
 reportPreviousMapBreadcrumb()
@@ -41,14 +53,25 @@ removeLegacyReminders()
 hydrateAuthStorage()
   // Lines native code wrote while JS was dead. A killed WebView means the
   // device is short on memory: come back up with the heavy layers off.
-  .then(() => mergeNativeLog())
+  .then((source) => {
+    logEvent(
+      'boot',
+      `token present: ${getToken() ? 'yes' : 'no'} (session from ${source})`
+    )
+    return mergeNativeLog()
+  })
   .then((native) => {
-    if (
-      native.some((l) =>
-        /render-process-gone|content-process-terminated/.test(l)
+    // Never leaves a "low memory" flag behind: a kill says nothing about the
+    // device, and a flag set here used to freeze every hero on the next load.
+    // (Only a live memory warning, in memory, ever degrades anything.)
+    const nativeSaysKilled = native.some((l) =>
+      /render-process-gone|content-process-terminated/.test(l)
+    )
+    if (nativeSaysKilled || previousSessionEndedUncleanly()) {
+      logEvent(
+        'crash',
+        `reloaded after kill (${nativeSaysKilled ? 'native report' : 'no clean exit'}); ${previousSession}`
       )
-    ) {
-      markMemoryPressure('webview-restart')
     }
   })
   .catch(() => {})
@@ -56,6 +79,7 @@ hydrateAuthStorage()
   .finally(() => {
     startSessionKeeper()
     startConnectivity()
+    startServerStatus()
     createRoot(document.getElementById('root')).render(
       <StrictMode>
         <ErrorBoundary name="app">
@@ -63,6 +87,7 @@ hydrateAuthStorage()
             <BrowserRouter>
               <App />
             </BrowserRouter>
+            <ServerStatusGate />
           </ThemeProvider>
         </ErrorBoundary>
       </StrictMode>

@@ -30,3 +30,15 @@ export const SHOW_PVP_IN_DROPDOWN = import.meta.env?.VITE_SHOW_PVP_IN_DROPDOWN
 export const MAP_ROTATION_ENABLED = import.meta.env?.VITE_MAP_ROTATION
   ? import.meta.env.VITE_MAP_ROTATION === 'true'
   : true
+
+// Boss raid (co-op boss fight): the main-screen chip, the raid screen, the
+// one-run fight and its rewards. ON by default. With no raid (or a backend
+// without the endpoint) it stays invisible: one small request, then one every
+// 5 minutes - no chip, no toast, no socket topic, no image. Kill switch: build
+// with VITE_RAID=false and nothing of it is mounted, no request is made and no
+// socket topic is opened.
+export const parseRaidFlag = (value) =>
+  String(value ?? '')
+    .trim()
+    .toLowerCase() !== 'false'
+export const RAID_ENABLED = parseRaidFlag(import.meta.env?.VITE_RAID)

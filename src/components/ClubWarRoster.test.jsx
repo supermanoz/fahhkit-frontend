@@ -130,7 +130,7 @@ describe('completed roster', () => {
         heroLabel={() => 'Comet'}
       />
     )
-    expect(document.querySelector('.cwr-rank')).toBeNull()
+    expect(document.querySelector('.rank-badge')).toBeNull()
     expect(document.querySelector('.cwr-score')).toBeNull()
   })
 })

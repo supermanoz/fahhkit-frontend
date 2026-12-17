@@ -105,8 +105,8 @@ describe('buildRunPayload backend fields (offline / steps / elevation)', () => {
     })
     expect(body.endedAtEpochMs).toBe(Date.parse('2025-01-01T10:07:00Z'))
   })
-  it('offline marker only when queued; platform is one the server accepts', () => {
-    expect(buildRunPayload(base).offline).toBeUndefined()
+  it('offline is false online and true when queued; platform is one the server accepts', () => {
+    expect(buildRunPayload(base).offline).toBe(false)
     expect(buildRunPayload(base, { offline: true }).offline).toBe(true)
     expect(['ios', 'android', 'web']).toContain(buildRunPayload(base).platform)
   })
@@ -210,5 +210,29 @@ describe('20000-point cap', () => {
       { lat: 1, lng: 1, timestamp: 2 },
     ]
     expect(pointsWithinRun(p, 9e12, 9e12 + 1)).toBe(p)
+  })
+})
+
+describe('buildRunPayload raid run', () => {
+  const raidRun = { ...base, isRaid: true, eventId: 'evt-1' }
+  it('is logged against the raid event and never sends a mode', () => {
+    const body = buildRunPayload(raidRun)
+    expect(body.eventId).toBe('evt-1')
+    expect(body.mode).toBeUndefined()
+    expect(JSON.parse(JSON.stringify(body))).not.toHaveProperty('mode')
+  })
+  it('an offline-queued raid run still carries the event', () => {
+    expect(buildRunPayload(raidRun, { offline: true }).eventId).toBe('evt-1')
+  })
+  it('a raid flag without an event, or an event without the flag, sends none', () => {
+    expect(buildRunPayload({ ...base, isRaid: true }).eventId).toBeNull()
+    expect(buildRunPayload({ ...base, eventId: 'evt-1' }).eventId).toBeNull()
+  })
+  it('the queue summary names the raid event and its mode', async () => {
+    const { buildRunSummary } = await import('./runPayload')
+    const s = buildRunSummary(raidRun)
+    expect(s.eventId).toBe('evt-1')
+    expect(s.mode).toBe('raid')
+    expect(buildRunSummary(base).eventId).toBeNull()
   })
 })

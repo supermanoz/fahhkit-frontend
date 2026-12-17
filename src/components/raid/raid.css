@@ -1,0 +1,997 @@
+/* Boss raid: the main-screen chip and the raid screen. Tokens come from
+   game/styles/tokens.css (ink, red, gold, panel, Lilita One / Nunito); the
+   winter look is in theme/season-winter.css like every other season rule.
+   Motion is transform/opacity only - no filters, no canvas, no blend modes. */
+
+.raid-chip,
+.raid-screen {
+  --raid-cream: #f3ecdc;
+  --raid-night-a: #4a2f78;
+  --raid-night-b: #1f1533;
+  --raid-hp-track: #3a2d4a;
+  /* Text on the light panels: ink for primary, a softer violet-grey for
+     secondary (the stroke is only for big titles and numbers). */
+  --raid-ink: #2a2438;
+  --raid-ink-2: #6b6480;
+}
+
+/* ---- chip (main screen, under the level bar) ---- */
+.raid-chip {
+  position: absolute;
+  top: calc(var(--hud-top) + 62px);
+  left: max(16px, env(safe-area-inset-left, 0px));
+  /* Under the level bar / HUD (600) so any popup or menu covers it. */
+  z-index: 590;
+  display: flex;
+  align-items: center;
+  max-width: min(230px, calc(100% - 96px));
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: transform 0.1s ease;
+}
+.raid-chip:active {
+  transform: translateY(2px);
+}
+.raid-chip-face {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 3px solid var(--ink);
+  background: radial-gradient(circle at 50% 35%, #6a4aa8, var(--raid-night-b));
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.raid-chip-art {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 4px;
+  object-fit: contain;
+}
+.raid-chip-crown {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 22px;
+  height: 22px;
+  color: #ffc21a;
+}
+.raid-chip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-left: -16px;
+  padding: 5px 12px 6px 22px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: var(--raid-cream);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+}
+.raid-chip-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 1.05;
+  color: var(--raid-ink);
+  letter-spacing: 0.02em;
+}
+.raid-chip-sub {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--raid-ink-2);
+  white-space: nowrap;
+}
+.raid-chip-check {
+  width: 14px;
+  height: 14px;
+  color: var(--green-700);
+}
+.raid-chip-bar {
+  position: relative;
+  display: block;
+  height: 9px;
+  margin-top: 2px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--raid-hp-track);
+  overflow: hidden;
+}
+.raid-chip-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(180deg, var(--red-300), var(--red-500));
+  transform-origin: left center;
+  transition: transform 0.6s ease;
+}
+.raid-chip.is-over .raid-chip-fill {
+  background: #9a96a8;
+}
+.raid-chip.is-defeated .raid-chip-body {
+  background: #fff6d6;
+}
+
+/* ---- "Coming soon" placeholder chip: the same frame, muted. The portrait is a
+   locked silhouette drawn by the component (no image). Static: no motion. ---- */
+.raid-chip.is-soon .raid-chip-face {
+  background: radial-gradient(circle at 50% 35%, #8b82a3, #3a3350);
+}
+.raid-chip.is-soon .raid-chip-body {
+  background: #ece8f1;
+}
+.raid-soon-art {
+  opacity: 0.9;
+}
+.raid-soon-lock {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40%;
+  height: 40%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  /* The icon's own fill must not paint a block behind the strokes. */
+  fill: none;
+}
+.raid-soon-lock * {
+  fill: none;
+}
+.raid-soon-lock-ink {
+  color: var(--raid-ink);
+  stroke-width: 4.4;
+}
+.raid-soon-lock-white {
+  color: #fff;
+  stroke-width: 2.2;
+}
+/* Takes the bar's place, invisibly: same height, no empty bar. */
+.raid-chip.is-soon .raid-soon-spacer {
+  visibility: hidden;
+}
+.raid-soon-text {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--raid-ink, #2a2438);
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  paint-order: normal;
+}
+
+/* ---- raid screen ---- */
+.raid-screen {
+  position: absolute;
+  inset: 0;
+  /* Above the HUD and chip, below modals (1400) and toasts. */
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: var(--raid-night-b);
+  color: var(--ink);
+  font-family: var(--font-body);
+}
+.raid-hero {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  /* Art, then name, then tagline - stacked, never layered. The top padding
+     clears the status bar and the back button. */
+  padding: calc(var(--safe-top, 0px) + 12px) 16px 24px;
+  background:
+    radial-gradient(
+      ellipse at 50% 34%,
+      rgba(170, 130, 255, 0.55),
+      transparent 66%
+    ),
+    linear-gradient(180deg, var(--raid-night-a), var(--raid-night-b));
+}
+.raid-back {
+  position: absolute;
+  top: calc(var(--safe-top, 0px) + 12px);
+  left: max(14px, env(safe-area-inset-left, 0px));
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--raid-cream);
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+.raid-back svg {
+  width: 22px;
+  height: 22px;
+}
+.raid-hero-art {
+  display: block;
+  flex: 0 0 auto;
+  /* Capped so the HP and the fighters stay on screen on a short phone. */
+  max-height: clamp(110px, 24vh, 200px);
+  max-width: min(70%, 270px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  /* Soft drop shadow that follows the art's own outline (static, no motion). */
+  filter: drop-shadow(0 8px 14px rgba(8, 4, 30, 0.45));
+}
+/* Opaque art (a photo, not a cut-out) gets soft corners instead of a hard
+   square; the box hugs the picture, so a cut-out PNG looks the same as before. */
+img.raid-hero-art {
+  border-radius: 18px;
+}
+/* The built-in placeholder has no size of its own. */
+svg.raid-hero-art {
+  width: clamp(110px, 24vh, 200px);
+  height: clamp(110px, 24vh, 200px);
+}
+.raid-name {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 34px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-align: center;
+  color: #fff;
+  -webkit-text-stroke: 5px var(--ink);
+  paint-order: stroke fill;
+}
+.raid-tagline {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  max-width: 90%;
+  padding: 3px 14px;
+  border: 2px solid var(--raid-ink);
+  border-radius: 999px;
+  background: #ffd75e;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--raid-ink);
+}
+.raid-snow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  width: 100%;
+  height: 22px;
+  pointer-events: none;
+}
+
+.raid-body {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: -14px;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-radius: 24px 24px 0 0;
+  background: var(--raid-cream);
+}
+
+.raid-hp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.raid-hp-label,
+.raid-top-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--raid-ink-2);
+}
+.raid-time-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 2px solid var(--raid-ink);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--raid-ink);
+  white-space: nowrap;
+}
+.raid-time-icon {
+  width: 13px;
+  height: 13px;
+}
+.raid-hp-big {
+  font-family: var(--font-display);
+  color: var(--raid-ink);
+}
+.raid-hp-num {
+  font-size: 16px;
+}
+.raid-hp-num b {
+  font-size: 28px;
+  font-weight: 400;
+}
+.raid-hp-unit {
+  font-size: 14px;
+}
+.raid-hp-pct {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--raid-ink-2);
+}
+.raid-hp-bar {
+  height: 24px;
+  margin: 4px 0 6px;
+  border: 3px solid var(--raid-ink);
+  border-radius: 999px;
+  background: var(--raid-hp-track);
+  overflow: hidden;
+}
+.raid-hp-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    180deg,
+    var(--red-300),
+    var(--red-500) 55%,
+    var(--red-700)
+  );
+  transform-origin: left center;
+  transition: transform 0.8s ease;
+}
+.raid-hp-sub {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--raid-ink-2);
+}
+
+.raid-top {
+  border: 3px solid var(--raid-ink);
+  border-radius: 18px;
+  background: #fff;
+  overflow: hidden;
+}
+.raid-top-title {
+  padding: 10px 14px 6px;
+}
+.raid-top-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 178px;
+  overflow-y: auto;
+}
+.raid-fighter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-top: 1px solid #ece7f2;
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--raid-ink);
+}
+.raid-fighter.is-me {
+  background: #ffe9d2;
+}
+/* Rank medals: gold / silver / bronze, plain numbers after that. */
+.raid-rank {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--raid-ink);
+  border-radius: 50%;
+  background: #fff;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--raid-ink);
+}
+.raid-rank-1 {
+  background: #ffd75e;
+}
+.raid-rank-2 {
+  background: #d9dde6;
+}
+.raid-rank-3 {
+  background: #e9a566;
+}
+.raid-fighter-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.raid-fighter-dmg {
+  flex-shrink: 0;
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.raid-top-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 14px 16px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--raid-ink-2);
+}
+.raid-top-empty-icon {
+  width: 34px;
+  height: 34px;
+  color: var(--raid-ink-2);
+}
+.raid-you {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 3px solid var(--raid-ink);
+  background: #ffe9d2;
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--raid-ink);
+}
+
+.raid-note,
+.raid-error {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--raid-ink-2);
+}
+.raid-error {
+  color: var(--red-text);
+}
+.raid-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 900;
+  color: var(--red-text);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.raid-action {
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .raid-chip,
+  .raid-chip-fill,
+  .raid-hp-fill {
+    transition: none;
+  }
+}
+
+/* ---- fight result (inside the run-rewards card) ---- */
+.raid-result {
+  margin-top: 8px;
+  text-align: center;
+}
+.raid-result-rank {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  color: var(--ink);
+}
+.raid-result-note {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-muted-dark);
+}
+
+/* ---- small text is plain ----
+   Everything in /game gets a white-on-black stroke + shadow from a global
+   rule. That is right for titles and big numbers (the boss name, the Fight
+   button, damage numbers) and muddy on small text, so the small text of the
+   raid screen and chip opts out. */
+.raid-hp-label,
+.raid-time-pill,
+.raid-time-pill *,
+.raid-hp-big,
+.raid-hp-big *,
+.raid-hp-pct,
+.raid-hp-sub,
+.raid-tagline,
+.raid-top-title,
+.raid-fighter,
+.raid-fighter *,
+.raid-rank,
+.raid-top-empty,
+.raid-you,
+.raid-you *,
+.raid-note,
+.raid-error,
+.raid-hint,
+.raid-link,
+.raid-screen .terms-agreement,
+.raid-screen .terms-agreement *,
+.raid-chip-title,
+.raid-chip-sub {
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  paint-order: normal;
+}
+/* "Already fought" / "Raid over": a clear grey button, not a faded one. */
+.gbtn.raid-btn-done,
+.gbtn.raid-btn-done:disabled {
+  --b-a: #d4d8e4;
+  --b-b: #aab0c4;
+  --b-c: #858ca6;
+  opacity: 1;
+}
+.raid-btn-done-check {
+  width: 22px;
+  height: 22px;
+  margin-left: 6px;
+  vertical-align: -4px;
+}
+
+/* ---- join: the terms box uses the raid card look, not the website's dark
+   glass, so the whole area does not read as disabled ---- */
+.raid-screen .terms-agreement {
+  margin: 0;
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  background: #faf6ea;
+  color: var(--ink);
+  font-weight: 700;
+}
+.raid-screen .terms-agreement-link {
+  color: var(--red-text);
+  font-weight: 900;
+  text-decoration: underline;
+}
+.raid-hint {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 900;
+  text-align: center;
+  color: var(--red-text);
+}
+
+/* ---- in-run boss view ----
+   Sits over the live map (which stays mounted underneath). Everything that
+   moves is transform / opacity, started from JS with element.animate(): no
+   filters, no blend modes, no canvas. pointer-events are off so the map and the
+   run controls underneath stay usable. */
+.raid-fight {
+  --rf-hp: #e8452f;
+  position: absolute;
+  left: 0;
+  right: 0;
+  /* Under the HUD row (level / XP / coins / chest): --hud-bottom is the
+     HUD's own bottom edge, safe area included. */
+  top: calc(var(--hud-bottom, 70px) + 8px);
+  z-index: 560;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0 max(12px, env(safe-area-inset-left, 0px));
+  pointer-events: none;
+  font-family: var(--font-body, 'Nunito', sans-serif);
+}
+.raid-fight[data-phase='hurt'] {
+  --rf-hp: #f2a325;
+}
+.raid-fight[data-phase='critical'] {
+  --rf-hp: #ff3b30;
+}
+.rf-hp {
+  width: min(420px, 100%);
+}
+.rf-hp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(31, 21, 51, 0.85);
+}
+.rf-hp-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 18px;
+}
+/* "HP / total" is never cut or wrapped; the name gives way instead. */
+.rf-hp-num {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 800;
+}
+.rf-hp-bar {
+  position: relative;
+  height: 16px;
+  overflow: hidden;
+  border: 3px solid var(--ink, #2b2a24);
+  border-radius: 999px;
+  background: var(--raid-hp-track, #3a2d4a);
+}
+.rf-hp-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--rf-hp);
+  transform-origin: left center;
+  transition: transform 0.6s ease-out;
+  will-change: transform;
+}
+.rf-hp-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(255, 255, 255, 0.7);
+}
+.rf-lost {
+  min-height: 0;
+  margin: 3px 0 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  text-align: center;
+  text-shadow: 0 1px 0 rgba(31, 21, 51, 0.85);
+}
+.rf-lost:empty {
+  display: none;
+}
+.rf-stage {
+  position: relative;
+  /* About 270px wide, never more than 38% of the screen height, so the map
+     and the stats card stay visible. */
+  width: min(270px, calc(38 * var(--dvh, 1vh)), 100%);
+  aspect-ratio: 1 / 1;
+}
+.rf-boss {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+}
+.rf-boss-img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+/* Cut-out art keeps its shape; opaque art sits in a rounded frame, not a hard
+   square (the box hugs the picture). */
+img.rf-boss-img {
+  border-radius: 18px;
+}
+svg.rf-boss-img {
+  width: 100%;
+  height: 100%;
+}
+.rf-flash,
+.rf-tint,
+.rf-cracks {
+  position: absolute;
+  inset: 8%;
+  border-radius: 40%;
+  pointer-events: none;
+}
+.rf-flash {
+  background: rgba(255, 255, 255, 0.9);
+  opacity: 0;
+}
+/* Red tint: a plain translucent layer, not a filter. */
+.rf-tint {
+  background: rgba(232, 48, 31, 0.28);
+}
+/* Cracks: one small inline drawing, shown only below 25% HP. */
+.rf-cracks {
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='%231f1533' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M50 8 L44 28 L54 40 L42 58 L50 70'/><path d='M54 40 L72 46 L80 62'/><path d='M42 58 L26 56 L18 70'/><path d='M44 28 L30 22'/></g></svg>")
+    center / contain no-repeat;
+}
+.rf-dmg {
+  position: absolute;
+  left: 50%;
+  top: 28%;
+  margin-left: -40px;
+  width: 80px;
+  text-align: center;
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 28px;
+  color: #ffd84a;
+  -webkit-text-stroke: 1px var(--ink, #2b2a24);
+  text-shadow: 0 2px 0 var(--ink, #2b2a24);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.rf-dmg[data-kind='km'] {
+  font-size: 22px;
+  color: #fff;
+}
+.rf-hero {
+  position: absolute;
+  left: 50%;
+  bottom: -4%;
+  margin-left: -64px;
+  background-repeat: no-repeat;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.rf-card {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 4px 14px;
+  padding: 8px 14px;
+  border: 3px solid var(--ink, #2b2a24);
+  border-radius: 14px;
+  background: var(--raid-cream, #f3ecdc);
+  box-shadow: 0 3px 0 var(--ink, #2b2a24);
+}
+.rf-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+.rf-stat-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: #6a5f4e;
+}
+.rf-stat-value {
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 18px;
+  color: var(--ink, #2b2a24);
+  white-space: nowrap;
+}
+.rf-stat-main .rf-stat-value {
+  color: #c4241a;
+  font-size: 22px;
+}
+@media (max-width: 360px) {
+  .rf-card {
+    gap: 4px 8px;
+    padding: 8px 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rf-hp-fill {
+    transition: none;
+  }
+}
+
+/* ---- defeat popup + reward picker (tokens only: ink, cream, gold, red) ---- */
+.raid-defeat {
+  text-align: center;
+}
+.raid-defeat-art {
+  display: block;
+  width: min(46vw, 180px);
+  height: auto;
+  margin: 0 auto 4px;
+  opacity: 0.92;
+}
+.raid-defeat-name {
+  margin: 0 0 8px;
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 20px;
+  color: var(--ink, #2b2a24);
+}
+.raid-defeat-stats {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+.raid-defeat-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 110px;
+  padding: 8px 12px;
+  border: 3px solid var(--ink, #2b2a24);
+  border-radius: 14px;
+  background: var(--raid-cream, #f3ecdc);
+  box-shadow: 0 3px 0 var(--ink, #2b2a24);
+}
+.raid-defeat-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: #6a5f4e;
+}
+.raid-defeat-value {
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 26px;
+  color: #c4241a;
+}
+.raid-defeat-sub {
+  font-size: 12px;
+  font-weight: 800;
+  color: #6a5f4e;
+}
+.raid-defeat-rewards {
+  margin-top: 12px;
+  text-align: left;
+}
+.raid-defeat-rewards ul,
+.raid-options {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.raid-defeat-rewards li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-weight: 800;
+  color: var(--ink, #2b2a24);
+}
+.raid-reward-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 3px solid var(--ink, #2b2a24);
+  border-radius: 50%;
+  background: var(--raid-cream, #f3ecdc);
+  color: var(--ink, #2b2a24);
+  overflow: hidden;
+}
+.raid-reward-icon b {
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 13px;
+}
+.raid-reward-icon img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+.raid-reward-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.raid-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.raid-group {
+  padding: 10px;
+  border: 3px solid var(--ink, #2b2a24);
+  border-radius: 14px;
+  background: var(--raid-cream, #f3ecdc);
+}
+.raid-group-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.raid-group-label {
+  margin: 0;
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 18px;
+  color: var(--ink, #2b2a24);
+}
+.raid-group-meta {
+  font-size: 12px;
+  font-weight: 800;
+  color: #6a5f4e;
+}
+.raid-options {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.raid-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 3px solid var(--ink, #2b2a24);
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  font-weight: 800;
+  text-align: left;
+  color: var(--ink, #2b2a24);
+  cursor: pointer;
+}
+.raid-option.is-picked {
+  background: #ffe68a;
+  box-shadow: 0 0 0 3px #f2a325;
+}
+.raid-option.is-locked {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.raid-option-name {
+  flex: 1;
+  min-width: 0;
+}
+.raid-option-lock {
+  font-size: 12px;
+  font-weight: 800;
+  color: #c4241a;
+}
+.raid-group-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #6a5f4e;
+}
+.raid-group-note.is-ok {
+  color: #1f7a3a;
+}
+.raid-group-note.is-error {
+  color: #c4241a;
+}
+.raid-defeat-rewards li.is-locked {
+  opacity: 0.6;
+}
+.raid-defeat-rewards li .raid-option-lock {
+  margin-left: auto;
+}

@@ -1,3 +1,4 @@
+import { trackEnd, trackStart } from '../utils/netStats'
 import { harvestBorders } from '../avatarBorders/harvestBorders'
 import { dedupe } from '../utils/requestCache'
 import {
@@ -10,6 +11,7 @@ import {
   formDataFileBytes,
 } from '../utils/imageCompress'
 import { googleSignOut } from '../utils/googleSession'
+import { logEvent } from '../utils/crashLog'
 import { buildLoginPath } from '../utils/safeNext'
 import {
   TOKEN_KEY,
@@ -32,6 +34,11 @@ import {
   reportNetworkSuccess,
   setProbeUrlProvider,
 } from '../utils/connectivity'
+import {
+  reportApiFailure,
+  reportApiResponse,
+  setHealthUrlProvider,
+} from '../utils/serverStatus'
 
 // All backend URLs come from config/backend.js (per-mode env files).
 const PRIMARY_API_BASE_URL = API_BASE_URL
@@ -42,13 +49,67 @@ const ACTIVE_BASE_URL_KEY = 'fahhkit_active_api_base_url'
 // (/v1/ping needn't exist - any HTTP answer, even a 404, proves we're online.)
 setProbeUrlProvider(() => `${getActiveApiBaseUrl()}/v1/ping`)
 
+// "Is our server down / in maintenance?" asks GET /v1/health, a public GET whose
+// real status and body it can read (the /v1/ping probe above is no-cors, so a
+// Cloudflare 522 looks like success to it). Any answer that isn't 502/503/504/
+// 520-524 means up - unless its body says maintenance: true (utils/serverStatus.js).
+setHealthUrlProvider(
+  () =>
+    `${getActiveApiBaseUrl()}${import.meta.env.VITE_HEALTH_PATH || '/v1/health'}`
+)
+
 const REQUEST_TIMEOUT_MS = 45_000
 
 // AbortSignal.timeout is missing on older WebViews - then no timeout (as before).
-function timeoutSignal() {
+function timeoutSignal(ms = REQUEST_TIMEOUT_MS) {
   return typeof AbortSignal !== 'undefined' && AbortSignal.timeout
-    ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    ? AbortSignal.timeout(ms)
     : undefined
+}
+
+// A caller's AbortSignal (map requests cancelled by the next one) plus the
+// usual timeout, so a cancellable request can still not hang forever.
+function withTimeout(signal, ms) {
+  const timeout = timeoutSignal(ms)
+  if (!signal) return timeout
+  if (timeout && typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([signal, timeout])
+  }
+  return signal
+}
+
+// At most MAX_CONCURRENT_REQUESTS API calls in flight; the rest wait their
+// turn (a cancelled one leaves the queue). Session recovery (refresh/probe)
+// calls fetchWithFallback directly and is never queued behind them.
+const MAX_CONCURRENT_REQUESTS = 6
+let activeRequests = 0
+const waitingRequests = []
+
+function limited(task, signal) {
+  return new Promise((resolve, reject) => {
+    const run = () => {
+      if (signal?.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'))
+        drain()
+        return
+      }
+      activeRequests++
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeRequests--
+          drain()
+        })
+    }
+    if (activeRequests < MAX_CONCURRENT_REQUESTS) run()
+    else waitingRequests.push(run)
+  })
+}
+
+function drain() {
+  while (activeRequests < MAX_CONCURRENT_REQUESTS && waitingRequests.length) {
+    waitingRequests.shift()()
+  }
 }
 
 function getCandidateBaseUrls() {
@@ -71,7 +132,9 @@ function getCandidateBaseUrls() {
 // only on a network-level failure (server unreachable), not on HTTP error
 // responses. Remembers whichever one last worked so subsequent calls don't
 // re-probe a dead server every time.
-async function fetchWithFallback(path, options) {
+// `noFallbackOnTimeout`: a big upload that timed out is not re-sent to the
+// fallback host (it would only time out again, after another full upload).
+async function fetchWithFallback(path, { noFallbackOnTimeout, ...options }) {
   const candidates = getCandidateBaseUrls()
   let lastError
   for (const baseUrl of candidates) {
@@ -87,12 +150,18 @@ async function fetchWithFallback(path, options) {
         // storage blocked
       }
       reportNetworkSuccess() // any HTTP answer = the server is reachable
+      reportApiResponse(response.status) // 502-504 / 520-524 count as down
       return response
     } catch (err) {
+      // The caller cancelled it (map moved on): not a dead server - no
+      // fallback host, no offline probe.
+      if (err?.name === 'AbortError') throw err
       lastError = err
+      if (noFallbackOnTimeout && err?.name === 'TimeoutError') break
     }
   }
   reportNetworkFailure() // asks the connectivity store to confirm with a probe
+  reportApiFailure() // no answer at all: counts toward "server down"
   throw lastError
 }
 
@@ -135,10 +204,24 @@ export function toClubRoleWords(text) {
   )
 }
 
+// Why a request got no HTTP answer (status 0): 'timeout' (our own timer),
+// 'offline' (the device says it has no connection) or 'network' (the device
+// is online but the request failed: DNS, TLS, reset, or a proxy answer the
+// WebView hides - e.g. nginx's CORS-less 413 for a too-large body).
+export function networkErrorKind(err) {
+  if (err?.name === 'TimeoutError') return 'timeout'
+  if (typeof navigator !== 'undefined' && navigator.onLine === false)
+    return 'offline'
+  return 'network'
+}
+
 export class ApiError extends Error {
-  constructor(message, status, errorCode = null) {
+  // `kind`: 'http' for a real HTTP answer, else see networkErrorKind (null =
+  // unknown, treated as offline).
+  constructor(message, status, errorCode = null, kind = null) {
     super(toClubRoleWords(message))
     this.status = status
+    this.kind = kind ?? (status > 0 ? 'http' : null)
     // The backend's stable machine code (body.errorCode, e.g. NONCE_MISMATCH),
     // when it sent one. Never shown to players; callers map it to a message.
     this.errorCode = typeof errorCode === 'string' ? errorCode : null
@@ -227,6 +310,8 @@ const USER_SCOPED_KEYS = [
   'fahhkit_territory_avatar_id',
   'fahhkit_seen_medal_ids',
   'fahhkit_pvp_discoverable',
+  // Apple authorizationCode kept for account deletion (utils/appleAuthCode.js).
+  'fahhkit_apple_auth',
   // An unfinished indoor (treadmill) run and the ids of indoor runs belong to
   // the account that made them (hooks/useIndoorRun.js, utils/indoorRuns.js).
   'fahhkit_indoor_run_v1',
@@ -242,7 +327,8 @@ const USER_SCOPED_PREFIXES = [
 
 // Synchronous, idempotent wipe of the signed-in player's local state. Used by
 // logout, the 401 auto-logout and the start of every sign-in.
-export function clearSession() {
+export function clearSession(reason = 'unspecified') {
+  logEvent('logout', `session wiped: ${reason}`)
   try {
     USER_SCOPED_KEYS.forEach((key) => localStorage.removeItem(key))
     Object.keys(localStorage)
@@ -333,6 +419,7 @@ export function logTokenExpiry(token, label = 'token') {
 // One line per redirect to login / sign-out, with the reason.
 export function logAuthRedirect(reason, detail) {
   console.warn(`[auth] redirect to login - ${reason}`, detail ?? '')
+  logEvent('logout', `redirect to login: ${reason}`)
   // Kept after the wipe so "why was I logged out?" can be answered from the
   // device (DevTools / Safari inspector): localStorage.fahhkit_last_auth_end.
   try {
@@ -359,6 +446,7 @@ export function isRefreshSupported() {
 // One dev-log line per token event. Never prints the token itself.
 export function logAuthEvent(event, detail) {
   console.info(`[auth] ${event}`, detail ?? '')
+  logEvent('auth', event)
 }
 
 // -> 'refreshed' | 'unsupported' | 'rejected' (401: the server says the token
@@ -452,6 +540,7 @@ async function probeSession(token) {
       return 'unknown'
     }
   }
+  logAuthEvent(`probe: ${PROBE_ATTEMPTS} rejections in a row - session dead`)
   return 'dead'
 }
 
@@ -459,7 +548,7 @@ const verifying = new Map()
 
 // -> 'retry' (a newer token exists - resend), 'dead', 'alive', 'unknown' or
 // 'gone' (already signed out meanwhile).
-async function doVerify(tokenUsed) {
+async function doVerify(tokenUsed, background = false) {
   const current = getToken()
   if (current !== tokenUsed) return current ? 'retry' : 'gone'
   const refreshed = await refreshSession(tokenUsed)
@@ -471,18 +560,28 @@ async function doVerify(tokenUsed) {
   // whose clock says it is long dead (a phone offline for 8 days still owns its
   // session until the SERVER says otherwise).
   if (refreshed === 'unreachable') return 'unknown'
+  // A map / read / background request never ends a session on anything but
+  // the refresh endpoint's own 401 (handled above): a 403 or a 401 under a
+  // flood of parallel calls is not proof the session is gone.
+  if (background) {
+    logAuthEvent(`background request rejected, refresh -> ${refreshed}: kept`)
+    return 'unknown'
+  }
   // Past expiry AND past the grace window: the server could not refresh it.
-  if (!isTokenUsable(tokenUsed)) return 'dead'
+  if (!isTokenUsable(tokenUsed)) {
+    logAuthEvent('token unusable (past expiry + grace): treated as dead')
+    return 'dead'
+  }
   // Old backend without a refresh endpoint, or a 403: ask the server whether
   // the session is alive.
   return probeSession(tokenUsed)
 }
 
-function verifySession(tokenUsed) {
+function verifySession(tokenUsed, background = false) {
   if (!verifying.has(tokenUsed)) {
     verifying.set(
       tokenUsed,
-      doVerify(tokenUsed).finally(() => verifying.delete(tokenUsed))
+      doVerify(tokenUsed, background).finally(() => verifying.delete(tokenUsed))
     )
   }
   return verifying.get(tokenUsed)
@@ -494,7 +593,7 @@ function verifySession(tokenUsed) {
 // "redirect to login loop". On the website, send them to the login page.
 function endSession(reason, detail) {
   logAuthRedirect(reason, detail)
-  clearSession()
+  clearSession(reason)
   googleSignOut()
   if (import.meta.env.VITE_APP_SHELL === 'true') return
   if (
@@ -537,21 +636,51 @@ async function parseResponse(response, conditional = false) {
   return body?.data
 }
 
-// Every API call goes through here.
-async function request(
+// Every API call goes through here (counted for utils/mapStats.js).
+async function request(path, opts) {
+  trackStart('api')
+  try {
+    return await requestInner(path, opts)
+  } finally {
+    trackEnd('api')
+  }
+}
+
+async function requestInner(
   path,
-  { method, headers = {}, body, unreachable, conditional = false, cache }
+  {
+    method,
+    headers = {},
+    body,
+    unreachable,
+    conditional = false,
+    cache,
+    signal,
+    background = false,
+    timeoutMs,
+    noFallbackOnTimeout = false,
+  }
 ) {
   const sent = getToken()
   const send = (token) =>
-    fetchWithFallback(path, {
-      method,
-      headers: { ...headers, ...authHeaders(token) },
-      ...(cache ? { cache } : {}),
-      ...(body === undefined ? {} : { body }),
-    }).catch(() => {
-      throw new ApiError(unreachable, 0)
+    limited(
+      () =>
+        fetchWithFallback(path, {
+          method,
+          headers: { ...headers, ...authHeaders(token) },
+          ...(cache ? { cache } : {}),
+          ...(body === undefined ? {} : { body }),
+          signal: withTimeout(signal, timeoutMs),
+          noFallbackOnTimeout,
+        }),
+      signal
+    ).catch((err) => {
+      if (err?.name === 'AbortError') throw err
+      throw new ApiError(unreachable, 0, null, networkErrorKind(err))
     })
+  // Reads and map lookups are "background": see doVerify.
+  const isBackground =
+    background || method === 'GET' || path.startsWith('/v1/territory/parcel')
 
   // An already-expired token is refreshed BEFORE the call (the backend would
   // answer it as anonymous and we would only learn that after a wasted trip).
@@ -577,7 +706,9 @@ async function request(
   console.warn(
     `[auth] ${response.status} ${method} ${path} - token ${describeTokenExpiry(first)}`
   )
-  const verdict = await verifySession(first)
+  // Path only: no query string, no body, no token.
+  logEvent('http', `${response.status} ${method} ${path.split('?')[0]}`)
+  const verdict = await verifySession(first, isBackground)
   if (verdict === 'retry') {
     return parseResponse(await send(getToken()), conditional)
   }
@@ -613,6 +744,20 @@ export async function postForm(path, rawFormData) {
   })
 }
 
+// POST with a body that is already serialised (a JSON string, or a gzip Blob
+// with its Content-Encoding header) - for uploads that measure their size.
+// opts: { timeoutMs, noFallbackOnTimeout }.
+export function postJsonBody(path, body, extraHeaders = {}, opts = {}) {
+  return request(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
+    body,
+    unreachable: UNREACHABLE,
+    timeoutMs: opts.timeoutMs,
+    noFallbackOnTimeout: Boolean(opts.noFallbackOnTimeout),
+  })
+}
+
 export function postJson(path, payload, extraHeaders = {}) {
   return request(path, {
     method: 'POST',
@@ -625,9 +770,11 @@ export function postJson(path, payload, extraHeaders = {}) {
 // Concurrent identical GETs (same path, same session) share one request.
 // `fresh` skips the sharing: the caller needs an answer to a request made NOW
 // (e.g. a balance read right after a payout), not one already in flight.
-export function getJson(path, { fresh = false } = {}) {
-  if (fresh) {
-    return request(path, { method: 'GET', unreachable: UNREACHABLE })
+export function getJson(path, { fresh = false, signal } = {}) {
+  // A cancellable request is never shared: aborting it must not cancel
+  // someone else's identical call.
+  if (fresh || signal) {
+    return request(path, { method: 'GET', unreachable: UNREACHABLE, signal })
   }
   return dedupe(`GET ${getToken() || ''} ${path}`, () =>
     request(path, { method: 'GET', unreachable: UNREACHABLE })
@@ -657,8 +804,12 @@ export function putJson(path, payload) {
   })
 }
 
-export function deleteJson(path) {
-  return request(path, { method: 'DELETE', unreachable: UNREACHABLE })
+export function deleteJson(path, extraHeaders = {}) {
+  return request(path, {
+    method: 'DELETE',
+    headers: extraHeaders,
+    unreachable: UNREACHABLE,
+  })
 }
 
 // Fire-and-forget GET for tracking pings (banner clicks): never awaited by

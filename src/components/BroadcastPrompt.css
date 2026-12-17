@@ -55,6 +55,7 @@
 }
 
 .bcast-hero.has-image {
+  height: clamp(120px, 24vh, 172px);
   height: clamp(120px, 24dvh, 172px);
 }
 
@@ -194,6 +195,7 @@
 
 .bcast-scroll {
   min-height: 0;
+  max-height: min(30vh, 240px);
   max-height: min(30dvh, 240px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -419,6 +421,7 @@
     height: 72px;
   }
   .bcast-scroll {
+    max-height: min(26vh, 180px);
     max-height: min(26dvh, 180px);
   }
   .bcast-title {

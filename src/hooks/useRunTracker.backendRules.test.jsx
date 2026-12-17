@@ -116,7 +116,7 @@ describe('what the app sends fits the backend run rules', () => {
     expect(body.clientRunId).toBeTruthy()
     expect(body.startedAtEpochMs).toBe(result.startedAt.getTime())
     expect(body.endedAtEpochMs).toBe(result.endedAt.getTime())
-    expect(body.offline).toBeUndefined() // online submit
+    expect(body.offline).toBe(false) // online submit
     // the fixes above are stamped around T0; the run window is "now"
     // (faked) - shift the window to the fixes like a real run has it
     const aligned = {

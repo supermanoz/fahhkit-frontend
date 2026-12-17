@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, useAnimationControls, useReducedMotion } from 'framer-motion'
 import GameButton from './ui/GameButton'
 import Price from './Price'
-import ShieldArt, { tierTile } from './ShieldArt'
+import { tierTile } from './ShieldArt'
+import ShieldIcon from './ShieldIcon'
 import { Skeleton } from '../game/ui/Misc'
 import { GameModal, GameActions } from '../game/ui/GameModal'
 import { useNumberRollup } from '../game/ui/useNumberRollup'
@@ -101,7 +102,7 @@ function StoreCard({
       >
         <span className="sh-frame">
           <span className="sh-window" style={{ background: tierTile(index) }}>
-            <ShieldArt tier={index} size={44 + index * 4} />
+            <ShieldIcon item={item} tier={index} size={44 + index * 4} fill />
           </span>
           <span className="sh-info-i" aria-hidden="true">
             i
@@ -163,7 +164,7 @@ function ShieldInfoModal({ info, onClose }) {
             className="sh-info-tile"
             style={{ background: tierTile(shown.index) }}
           >
-            <ShieldArt tier={shown.index} size={64 + shown.index * 6} />
+            <ShieldIcon item={shown.item} tier={shown.index} size={72} />
           </div>
           <p className="sh-info-lead">
             Protects one of your territories from capture.
@@ -232,7 +233,7 @@ function MyRow({ item, index, qty, onUse, onInfo, blockedReason }) {
           className="sh-tile is-small"
           style={{ background: tierTile(index) }}
         >
-          <ShieldArt tier={index} size={32 + index * 4} />
+          <ShieldIcon item={item} tier={index} size={44} />
         </div>
         <div className="sh-main">
           <strong className="sh-name">{shieldDisplayName(item)}</strong>

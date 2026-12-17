@@ -61,20 +61,6 @@
   box-shadow: 0 3px 0 var(--gold-700);
 }
 
-.cwr-rank {
-  flex-shrink: 0;
-  min-width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: var(--ink);
-  color: var(--white);
-  font-size: 12px;
-  font-weight: 900;
-}
-
 /* AvatarWithBorder's box must not shrink or clip the border art. */
 .cwr-avatar {
   flex-shrink: 0;
@@ -337,13 +323,6 @@
   min-height: 56px;
 }
 
-.cwr-rank {
-  min-width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  font-size: 12px;
-}
-
 /* Room for the badges that overhang the avatar's corners. */
 .cwr-avatar {
   position: relative;
@@ -538,7 +517,6 @@
   flex: none;
 }
 
-.cwr-rank,
 .cwr-score {
   flex: none;
 }
@@ -613,12 +591,6 @@
   overflow: visible;
   gap: 5px;
   padding: 6px;
-}
-
-.cwr-rank {
-  min-width: 22px;
-  height: 22px;
-  font-size: 12px;
 }
 
 .cwr-avatar {
