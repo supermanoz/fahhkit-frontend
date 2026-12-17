@@ -11,7 +11,7 @@ import './ServerStatusGate.css'
 //    the moment the server answers.
 //  - server down, run in progress: never covered - only a small notice.
 export default function ServerStatusGate() {
-  const { down, runActive } = useServerStatus()
+  const { down, runActive, message } = useServerStatus()
   if (!down || typeof document === 'undefined') return null
 
   if (runActive) {
@@ -36,7 +36,8 @@ export default function ServerStatusGate() {
         />
         <h1 className="server-down-title">Under maintenance</h1>
         <p className="server-down-text">
-          We&apos;re making Run Conquest better. Please check back soon.
+          {message ||
+            "We're making Run Conquest better. Please check back soon."}
         </p>
       </div>
     </div>,

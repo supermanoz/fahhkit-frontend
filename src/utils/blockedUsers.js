@@ -63,18 +63,50 @@ export function isBlocked(userId) {
   return userId != null && String(userId) in read()
 }
 
-export function blockLocally(userId, name = '') {
+// `pending`: the server has not confirmed this block yet (offline / failed),
+// so syncBlockedUsers() sends it again instead of dropping it.
+export function blockLocally(userId, name = '', { pending = true } = {}) {
   if (userId == null) return
   write({
     ...read(),
-    [String(userId)]: { name: String(name || ''), at: Date.now() },
+    [String(userId)]: { name: String(name || ''), at: Date.now(), pending },
   })
+}
+
+export function markBlockSynced(userId) {
+  const cur = read()[String(userId)]
+  if (!cur || !cur.pending) return
+  write({ ...read(), [String(userId)]: { ...cur, pending: false } })
 }
 
 export function unblockLocally(userId) {
   const next = { ...read() }
   delete next[String(userId)]
   write(next)
+}
+
+// The server's list is the truth for confirmed blocks; blocks it has not seen
+// yet (pending) are kept so they can be re-sent. -> the pending ids.
+export function applyServerBlocks(rows) {
+  const local = read()
+  const next = {}
+  for (const r of rows) {
+    const id = String(r.userId)
+    next[id] = {
+      name: r.name || local[id]?.name || '',
+      at: local[id]?.at ?? Date.now(),
+      pending: false,
+    }
+  }
+  const pendingIds = []
+  for (const [id, v] of Object.entries(local)) {
+    if (v?.pending && !(id in next)) {
+      next[id] = v
+      pendingIds.push(id)
+    }
+  }
+  write(next)
+  return pendingIds
 }
 
 function subscribe(cb) {

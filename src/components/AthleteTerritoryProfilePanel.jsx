@@ -26,7 +26,8 @@ import TerritoryHistory from './TerritoryHistory'
 import MedalShelf from '../medals/MedalShelf'
 import { LoadFailed } from './ScreenSkeletons'
 import { canInviteToMyClub } from '../utils/clubPermissions'
-import { BlockDialog, ReportDialog, unblockPlayer } from './ReportBlock'
+import { BlockDialog, ReportDialog } from './ReportBlock'
+import { unblockPlayer } from '../utils/syncBlocks'
 import { REPORT_TARGETS } from '../api/ugc'
 import { useIsBlocked } from '../utils/blockedUsers'
 
@@ -102,6 +103,7 @@ export default function AthleteTerritoryProfilePanel({
   const [actionError, setActionError] = useState(null)
   const [reportTarget, setReportTarget] = useState(null)
   const [blockTarget, setBlockTarget] = useState(null)
+  const [blockError, setBlockError] = useState(false)
   const blocked = useIsBlocked(userId)
   const shownName = playerName(nickname, fullName === 'You' ? '' : fullName)
 
@@ -488,15 +490,23 @@ export default function AthleteTerritoryProfilePanel({
                 <GameButton
                   size="sm"
                   variant="neutral"
-                  onClick={() =>
-                    blocked
-                      ? unblockPlayer(userId)
-                      : setBlockTarget({ userId, name: shownName })
-                  }
+                  onClick={async () => {
+                    if (!blocked) {
+                      setBlockTarget({ userId, name: shownName })
+                      return
+                    }
+                    setBlockError(false)
+                    if (!(await unblockPlayer(userId))) setBlockError(true)
+                  }}
                 >
                   {blocked ? 'Unblock' : 'Block'}
                 </GameButton>
               </div>
+            )}
+            {!isSelf && blockError && (
+              <p className="game-controls-hint game-controls-hint-error">
+                Couldn&apos;t unblock - check your connection and try again.
+              </p>
             )}
           </>
         )}

@@ -7,10 +7,9 @@ import {
   REPORT_REASONS,
   blockUserOnServer,
   reportContent,
-  unblockUserOnServer,
 } from '../api/ugc'
 import { GAME_CONTACT_EMAIL } from '../constants/gameLegal'
-import { blockLocally, unblockLocally } from '../utils/blockedUsers'
+import { blockLocally, markBlockSynced } from '../utils/blockedUsers'
 import './ReportBlock.css'
 
 // Report a player / photo / chat message (App Store guideline 1.2).
@@ -166,8 +165,9 @@ export function BlockDialog({ target, onClose, onBlocked }) {
     blockLocally(target.userId, target.name)
     try {
       await blockUserOnServer(target.userId)
+      markBlockSynced(target.userId)
     } catch {
-      // kept locally; the server sync is best effort
+      // kept locally as pending; syncBlockedUsers() re-sends it later
     }
     setBusy(false)
     onBlocked?.(target)
@@ -194,13 +194,4 @@ export function BlockDialog({ target, onClose, onBlocked }) {
       </GameActions>
     </GameModal>
   )
-}
-
-export async function unblockPlayer(userId) {
-  unblockLocally(userId)
-  try {
-    await unblockUserOnServer(userId)
-  } catch {
-    // local unblock stands
-  }
 }

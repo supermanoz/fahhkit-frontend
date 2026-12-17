@@ -10,8 +10,16 @@ export const NICKNAME_PATTERN = /^[a-zA-Z0-9_]{3,20}$/
 // Self-service account deletion (App Store guideline 5.1.1(v)):
 // DELETE /v1/user/me deletes the CALLER's own account - no id in the request.
 // The caller clears the session and returns to sign-in afterwards.
-export function deleteMyAccount() {
-  return deleteJson('/v1/user/me')
+//
+// Apple accounts: `authorizationCode` (from Sign in with Apple) goes in the
+// X-Apple-Authorization-Code header so the backend can revoke the Apple token.
+// Missing = a plain delete (never blocks the deletion).
+export const APPLE_CODE_HEADER = 'X-Apple-Authorization-Code'
+export function deleteMyAccount({ authorizationCode } = {}) {
+  return deleteJson(
+    '/v1/user/me',
+    authorizationCode ? { [APPLE_CODE_HEADER]: authorizationCode } : {}
+  )
 }
 
 // Link an Apple ID to the signed-in account. Same body as Apple sign-in, but

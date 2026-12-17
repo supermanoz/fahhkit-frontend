@@ -17,6 +17,12 @@ import {
 } from './serverStatus'
 
 const res = (status) => Promise.resolve({ status })
+const health = (data, status = 200) =>
+  Promise.resolve({
+    status,
+    ok: status < 300,
+    json: async () => ({ status, data }),
+  })
 const netFail = () => Promise.reject(new TypeError('Failed to fetch'))
 const flush = () => vi.advanceTimersByTimeAsync(0)
 
@@ -183,5 +189,69 @@ describe('server status', () => {
     for (let i = 0; i < 6; i++) reportApiResponse(522)
     expect(localStorage.getItem('fahhkit_token')).toBe('keep-me')
     localStorage.removeItem('fahhkit_token')
+  })
+})
+
+describe('maintenance from GET /v1/health', () => {
+  it('maintenance:true goes down at launch with the server message', async () => {
+    __setFetchForTests(() =>
+      health({ status: 'UP', maintenance: true, message: 'Back at 6 pm' })
+    )
+    start()
+    await flush()
+    expect(getServerStatus()).toMatchObject({
+      down: true,
+      message: 'Back at 6 pm',
+    })
+  })
+
+  it('maintenance:true with no message is still down (default text)', async () => {
+    __setFetchForTests(() =>
+      health({ status: 'UP', maintenance: true, message: null })
+    )
+    start()
+    await flush()
+    expect(getServerStatus()).toMatchObject({ down: true, message: null })
+  })
+
+  it('maintenance:false is up; a bare non-JSON 200 is up', async () => {
+    __setFetchForTests(() =>
+      health({ status: 'UP', maintenance: false, message: null })
+    )
+    start()
+    await flush()
+    expect(getServerStatus().down).toBe(false)
+    __resetForTests()
+    setHealthUrlProvider(() => 'https://api.test/v1/health')
+    __setFetchForTests(() => res(200))
+    start()
+    await flush()
+    expect(getServerStatus().down).toBe(false)
+  })
+
+  it('a network error also asks /v1/health and shows maintenance', async () => {
+    __setFetchForTests(() =>
+      health({ status: 'UP', maintenance: true, message: 'Upgrading' })
+    )
+    reportApiFailure()
+    await flush()
+    expect(getServerStatus()).toMatchObject({
+      down: true,
+      message: 'Upgrading',
+    })
+  })
+
+  it('keeps re-checking, updates the message, and lifts when it ends', async () => {
+    let body = { maintenance: true, message: 'one' }
+    __setFetchForTests(() => health(body))
+    start()
+    await flush()
+    expect(getServerStatus().message).toBe('one')
+    body = { maintenance: true, message: 'two' }
+    await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS)
+    expect(getServerStatus().message).toBe('two')
+    body = { maintenance: false, message: null }
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS)
+    expect(getServerStatus()).toMatchObject({ down: false, message: null })
   })
 })

@@ -83,3 +83,30 @@ describe('native store gate', () => {
     expect(s.getRaidSnapshot().raid).not.toBeNull()
   })
 })
+
+// RaidCurrentResponse as the backend serialises it (GET /v1/raid/latest, after
+// the client unwraps { status, data }) plus the new top-level `entered`.
+const REAL = (entered) => ({
+  eventId: 'ev-1',
+  name: 'Frost Wyrm raid',
+  boss: { id: 'b1', name: 'Frost Wyrm', tagline: 't', portraitUrl: '/p.png' },
+  targetScore: 5000.0,
+  currentScore: 1200.5,
+  endsAt: '2026-12-31T18:00:00',
+  defeated: false,
+  iAmRegistered: true,
+  iHaveFought: false,
+  ...(entered === undefined ? {} : { entered }),
+})
+
+describe('against the real /v1/raid/latest shape (native)', () => {
+  it('entered:true passes the whole response through untouched', () => {
+    const r = REAL(true)
+    expect(gateRaid(r, true)).toBe(r)
+  })
+  it('entered:false, null (Java Boolean) and absent are all hidden', () => {
+    expect(gateRaid(REAL(false), true)).toBeNull()
+    expect(gateRaid(REAL(null), true)).toBeNull()
+    expect(gateRaid(REAL(undefined), true)).toBeNull()
+  })
+})

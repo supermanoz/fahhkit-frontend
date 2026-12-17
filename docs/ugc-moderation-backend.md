@@ -29,7 +29,7 @@ Until it does: a **block** still hides the player's chat on that phone (local li
 
 - `POST /v1/user/block/{userId}` - idempotent, 204.
 - `DELETE /v1/user/block/{userId}` - idempotent, 204.
-- `GET /v1/user/blocks` - `[{ userId, nickname, blockedAt }]` (the app does not call it yet; add it so a reinstall / second device restores the list - then wire it into `utils/blockedUsers.js`).
+- `GET /v1/user/blocks` - `[{ userId, nickname, blockedAt }]` (the app calls it after login: `utils/syncBlocks.js` replaces confirmed local blocks with this list and re-sends blocks the server never confirmed; unblock is server-first).
 - Server side, for a blocked pair: drop their messages from `GET /v1/club-chat/messages` and the STOMP club-chat topic for the blocker; hide them from the blocker's leaderboard / nearby / challenge lists; refuse invites and PvP challenges between them.
 - Block must not be undone by logout; delete rows when either account is deleted.
 

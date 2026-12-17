@@ -18,12 +18,13 @@ import {
   markAppleLinkedLocally,
 } from '../utils/appleSignIn'
 import { DELETE_ACCOUNT_COPY } from '../utils/deleteAccount'
+import { resolveAppleDeleteCode } from '../utils/appleAuthCode'
 import { googleSignOut } from '../utils/googleSession'
 import { isNative } from '../utils/geo'
 import { getStoredPushToken } from '../utils/push'
 import { readCrashLog } from '../utils/crashLog'
 import { useBlockedMap } from '../utils/blockedUsers'
-import { unblockPlayer } from './ReportBlock'
+import { unblockPlayer } from '../utils/syncBlocks'
 import { DEBUG_INFO } from '../config/debugInfo'
 import { toggleMapDebug } from '../utils/mapDebug'
 import {
@@ -249,7 +250,10 @@ export default function GameSettings({
     setDeleting(true)
     setDeleteError('')
     try {
-      await deleteMyAccount()
+      // Apple accounts: the code lets the backend revoke the Apple token. Any
+      // problem getting one just means a plain delete.
+      const authorizationCode = await resolveAppleDeleteCode(user?.id)
+      await deleteMyAccount({ authorizationCode })
     } catch (err) {
       setDeleting(false)
       setDeleteError(
@@ -690,7 +694,11 @@ export default function GameSettings({
                 <GameButton
                   size="sm"
                   variant="neutral"
-                  onClick={() => unblockPlayer(id)}
+                  onClick={async () => {
+                    if (!(await unblockPlayer(id))) {
+                      toast.push("Couldn't unblock - check your connection")
+                    }
+                  }}
                 >
                   Unblock
                 </GameButton>

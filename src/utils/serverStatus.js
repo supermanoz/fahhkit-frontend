@@ -15,7 +15,10 @@
 // like any non-gateway answer it resets the count.
 //
 // DOWN = FAILURES_TO_DOWN failures in a row, OR a failed health check (a CORS
-// readable GET to a cheap public endpoint, run as soon as a failure is seen).
+// readable GET to GET /v1/health, run at launch and as soon as a failure is
+// seen), OR the health answer itself saying maintenance:
+//   { status: 200, data: { status: 'UP', maintenance: true, message: '...' } }
+// -> down, with `message` (the server's own words) for the maintenance screen.
 // While down it re-checks every 10-15 s (gentle backoff) and the moment the
 // app returns to the foreground / the device regains a connection. The first
 // answer that is not a gateway failure ends it and fires RECOVERED_EVENT so
@@ -47,7 +50,7 @@ function deviceOffline() {
   return typeof navigator !== 'undefined' && navigator.onLine === false
 }
 
-let state = { down: false, since: null, runActive: false }
+let state = { down: false, since: null, runActive: false, message: null }
 let failures = 0
 let attempt = 0
 let retryTimer = null
@@ -62,7 +65,8 @@ function set(patch) {
   if (
     next.down === state.down &&
     next.runActive === state.runActive &&
-    next.since === state.since
+    next.since === state.since &&
+    next.message === state.message
   )
     return
   state = next
@@ -106,11 +110,13 @@ function scheduleRetry() {
   }, retryDelayMs(attempt++))
 }
 
-function markDown() {
+function markDown(message = null) {
   failures = FAILURES_TO_DOWN
   if (!state.down) {
     attempt = 0
-    set({ down: true, since: Date.now() })
+    set({ down: true, since: Date.now(), message })
+  } else if (state.message !== message) {
+    set({ message })
   }
   if (!retryTimer) scheduleRetry()
 }
@@ -120,7 +126,7 @@ function markUp() {
   attempt = 0
   clearRetry()
   if (!state.down) return
-  set({ down: false, since: null })
+  set({ down: false, since: null, message: null })
   try {
     window.dispatchEvent(new Event(RECOVERED_EVENT))
   } catch {
@@ -133,7 +139,7 @@ function standDown() {
   failures = 0
   attempt = 0
   clearRetry()
-  set({ down: false, since: null })
+  set({ down: false, since: null, message: null })
 }
 
 // ---- reports from api/client.js -------------------------------------------
@@ -157,10 +163,23 @@ export function reportApiFailure() {
 
 // ---- health check ----------------------------------------------------------
 
-// -> 'up' | 'down' | 'unknown' (no url to ask)
+// The health body is the API's usual envelope { status, data: {...} }; a bare
+// { maintenance, message } is read too. Anything unreadable = no maintenance
+// flag (an answer that is not a gateway failure still means "up").
+export function parseHealthBody(body) {
+  const d = body && typeof body === 'object' ? (body.data ?? body) : null
+  if (!d || typeof d !== 'object' || d.maintenance !== true) {
+    return { maintenance: false, message: null }
+  }
+  const message =
+    typeof d.message === 'string' && d.message.trim() ? d.message.trim() : null
+  return { maintenance: true, message }
+}
+
+// -> { result: 'up' | 'down' | 'maintenance' | 'unknown', message }
 async function askHealth() {
   const url = healthUrl()
-  if (!url) return 'unknown'
+  if (!url) return { result: 'unknown', message: null }
   const run = fetchImpl || ((u, o) => fetch(u, o))
   const ctrl =
     typeof AbortController !== 'undefined' ? new AbortController() : null
@@ -171,9 +190,18 @@ async function askHealth() {
       cache: 'no-store',
       signal: ctrl?.signal,
     })
-    return isServerDownStatus(res.status) ? 'down' : 'up'
+    if (isServerDownStatus(res.status)) return { result: 'down', message: null }
+    if (res.ok && typeof res.json === 'function') {
+      try {
+        const h = parseHealthBody(await res.json())
+        if (h.maintenance) return { result: 'maintenance', message: h.message }
+      } catch {
+        // not JSON: the server answered, so it is up
+      }
+    }
+    return { result: 'up', message: null }
   } catch {
-    return 'down'
+    return { result: 'down', message: null }
   } finally {
     clearTimeout(timer)
   }
@@ -183,9 +211,13 @@ export function checkHealth() {
   if (checking) return checking
   if (deviceOffline()) return Promise.resolve('unknown')
   checking = askHealth()
-    .then((result) => {
+    .then(({ result, message }) => {
       // The device dropped offline while we were asking: not our verdict.
       if (deviceOffline()) return 'unknown'
+      if (result === 'maintenance') {
+        markDown(message)
+        return 'down'
+      }
       if (result === 'down') markDown()
       else if (result === 'up') markUp()
       return result
@@ -212,9 +244,13 @@ export function start() {
   checkHealth()
 }
 
+export function __setServerStateForTests(patch) {
+  set(patch)
+}
+
 export function __resetForTests() {
   clearRetry()
-  state = { down: false, since: null, runActive: false }
+  state = { down: false, since: null, runActive: false, message: null }
   failures = 0
   attempt = 0
   checking = null

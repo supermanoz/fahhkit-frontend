@@ -419,6 +419,7 @@ import ConnectionBanner from '../components/ConnectionBanner'
 import { useIsOnline } from '../utils/connectivity'
 import { useOldestStaleAt } from '../utils/offlineCache'
 import { useRunSync } from '../hooks/useRunSync'
+import { useBlockedSync } from '../hooks/useBlockedSync'
 import { useRaid, useRaidClock, useRaidLiveEventId } from '../hooks/useRaid'
 import { applyLiveRaid } from '../state/raidStore'
 import { isChipVisible } from '../utils/raidState'
@@ -2747,6 +2748,7 @@ function GamePageInner() {
   // Boss raid (flag off: no request, nothing mounted). The screen is a
   // GamePage overlay; its chip is a HUD element, never a popup.
   const raidFeed = useRaid(isAuthed ? user?.id : null, gameReady)
+  useBlockedSync(isAuthed ? user?.id : null, gameReady)
   const raid = raidFeed.raid
   const raidNow = useRaidClock(Boolean(raid))
   const [raidOpen, setRaidOpen] = useState(false)

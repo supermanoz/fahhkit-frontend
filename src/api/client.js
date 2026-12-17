@@ -49,12 +49,13 @@ const ACTIVE_BASE_URL_KEY = 'fahhkit_active_api_base_url'
 // (/v1/ping needn't exist - any HTTP answer, even a 404, proves we're online.)
 setProbeUrlProvider(() => `${getActiveApiBaseUrl()}/v1/ping`)
 
-// "Is our server down?" asks a cheap public GET whose real status it can read
-// (the /v1/ping probe above is no-cors, so a Cloudflare 522 looks like success
-// to it). Any answer that isn't 502/503/504/520-524 - even a 401/404 - means up.
+// "Is our server down / in maintenance?" asks GET /v1/health, a public GET whose
+// real status and body it can read (the /v1/ping probe above is no-cors, so a
+// Cloudflare 522 looks like success to it). Any answer that isn't 502/503/504/
+// 520-524 means up - unless its body says maintenance: true (utils/serverStatus.js).
 setHealthUrlProvider(
   () =>
-    `${getActiveApiBaseUrl()}${import.meta.env.VITE_HEALTH_PATH || '/v1/season/current'}`
+    `${getActiveApiBaseUrl()}${import.meta.env.VITE_HEALTH_PATH || '/v1/health'}`
 )
 
 const REQUEST_TIMEOUT_MS = 45_000
@@ -309,6 +310,8 @@ const USER_SCOPED_KEYS = [
   'fahhkit_territory_avatar_id',
   'fahhkit_seen_medal_ids',
   'fahhkit_pvp_discoverable',
+  // Apple authorizationCode kept for account deletion (utils/appleAuthCode.js).
+  'fahhkit_apple_auth',
   // An unfinished indoor (treadmill) run and the ids of indoor runs belong to
   // the account that made them (hooks/useIndoorRun.js, utils/indoorRuns.js).
   'fahhkit_indoor_run_v1',
@@ -801,8 +804,12 @@ export function putJson(path, payload) {
   })
 }
 
-export function deleteJson(path) {
-  return request(path, { method: 'DELETE', unreachable: UNREACHABLE })
+export function deleteJson(path, extraHeaders = {}) {
+  return request(path, {
+    method: 'DELETE',
+    headers: extraHeaders,
+    unreachable: UNREACHABLE,
+  })
 }
 
 // Fire-and-forget GET for tracking pings (banner clicks): never awaited by

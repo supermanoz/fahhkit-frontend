@@ -1,10 +1,11 @@
-import { deleteJson, postJson } from './client'
+import { deleteJson, getJson, postJson } from './client'
 
 // User-generated-content safety: report a player / message / photo and block a
-// player (App Store guideline 1.2). These are NEW backend endpoints - see
-// docs/ugc-moderation-backend.md for the contract. Until they exist the calls
-// fail; the UI copes (a report offers an email fallback, a block still hides
-// the player on this device - see utils/blockedUsers.js).
+// player (App Store guideline 1.2): POST /v1/report, POST|DELETE
+// /v1/user/block/{id}, GET /v1/user/blocks (contract: docs/ugc-moderation-
+// backend.md). The UI copes when a call fails: a report offers an email
+// fallback, a block still hides the player on this device (see
+// utils/blockedUsers.js, which re-sends unconfirmed blocks).
 
 export const REPORT_TARGETS = Object.freeze({
   USER: 'USER', // the player's nickname / profile
@@ -48,4 +49,21 @@ export function blockUserOnServer(userId) {
 
 export function unblockUserOnServer(userId) {
   return deleteJson(`/v1/user/block/${encodeURIComponent(userId)}`)
+}
+
+// The server's block list -> [{ userId, name }]. Tolerates a bare array or a
+// page ({ content: [...] }) and the usual id / name spellings.
+export async function getBlockedUsers() {
+  const res = await getJson('/v1/user/blocks', { fresh: true })
+  const rows = Array.isArray(res)
+    ? res
+    : Array.isArray(res?.content)
+      ? res.content
+      : []
+  return rows
+    .map((r) => ({
+      userId: r?.userId ?? r?.blockedUserId ?? r?.id ?? null,
+      name: r?.nickname ?? r?.name ?? r?.fullName ?? '',
+    }))
+    .filter((r) => r.userId != null)
 }

@@ -5,6 +5,7 @@ import ServerStatusGate from './ServerStatusGate'
 import {
   FAILURES_TO_DOWN,
   __resetForTests,
+  __setServerStateForTests,
   reportApiFailure,
   reportApiResponse,
   setRunActive,
@@ -69,5 +70,19 @@ describe('ServerStatusGate', () => {
     // run ends while still down -> now the full screen may show
     act(() => setRunActive(false))
     expect(screen.getByText('Under maintenance')).toBeTruthy()
+  })
+
+  it('shows the server maintenance message and the loading backdrop', () => {
+    render(<ServerStatusGate />)
+    act(() => {
+      __setServerStateForTests({
+        down: true,
+        since: 1,
+        message: 'Back at 6 pm',
+      })
+    })
+    expect(screen.getByText('Back at 6 pm')).toBeInTheDocument()
+    expect(screen.getByTestId('backdrop')).toBeInTheDocument()
+    expect(screen.queryByText(/check back soon/i)).toBeNull()
   })
 })
