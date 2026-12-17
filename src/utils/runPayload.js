@@ -99,6 +99,13 @@ export function buildRunPayload(run, { offline = false } = {}) {
     // One decimal (duration is already whole seconds): no 16-digit floats.
     distance: Math.round(run.distance * 10) / 10,
     duration: run.duration,
+    // The tracker's own numbers, unrounded, for the server to keep next to
+    // its own: distance as the distance filter credited it, `duration` named
+    // for what it is (moving time), and wall clock minus manual pauses. The
+    // server ignores fields it does not know yet.
+    clientDistance: run.distance,
+    movingTimeSeconds: run.duration,
+    elapsedSeconds: run.elapsedSeconds,
     startedAt: toLocalDateTimeString(new Date(run.startedAt)),
     endedAt: toLocalDateTimeString(new Date(run.endedAt)),
     // Time-zone-safe times: the strings above carry no offset, the server
