@@ -8,6 +8,10 @@ import {
 } from '../utils/run'
 import { createLivePace, livePaceLabel } from '../utils/livePace'
 import { createRunCurve } from '../utils/runCurve'
+import {
+  usableAltitude,
+  withoutFirstFixElevationJump,
+} from '../utils/gpsElevation'
 import { LIVE_REFRESH_MS } from '../constants/livePace'
 import {
   ACCESSIBILITY_SPEED_MULTIPLIER,
@@ -517,8 +521,15 @@ export function useRunTracker() {
         // A late fix after stop()/pause()/a vehicle discard must never
         // re-create the run it just ended.
         if (watchCancelledRef.current) return
-        const { latitude, longitude, altitude, accuracy, speed, heading } =
-          position.coords
+        const {
+          latitude,
+          longitude,
+          altitude,
+          altitudeAccuracy,
+          accuracy,
+          speed,
+          heading,
+        } = position.coords
         fixCountRef.current += 1
         lastAccuracyRef.current = accuracy ?? null
         const traced = rawTraceRef.current?.add({
@@ -565,7 +576,7 @@ export function useRunTracker() {
           timestamp: position.timestamp,
           // iOS reports -1 for "unknown" - never pass that on as a speed.
           speed: validDeviceSpeed(speed),
-          elevation: altitude ?? null,
+          elevation: usableAltitude(altitude, altitudeAccuracy),
           // The GPS chip's own course-over-ground, when the device/browser
           // can determine one (null when stationary or on a non-GPS
           // location provider, e.g. desktop WiFi positioning) - far more
@@ -617,6 +628,10 @@ export function useRunTracker() {
         wobbleDropsRef.current = 0
         if (traced) traced.accepted = true
 
+        // A cold-start altitude on the very first fix: drop it once the
+        // second fix shows it was off (see utils/gpsElevation.js).
+        if (previous && pointsRef.current.length === 1)
+          pointsRef.current = [withoutFirstFixElevationJump(previous, point)]
         pointsRef.current = [...pointsRef.current, point]
         setPath(pointsRef.current)
         // What the distance filter sees (the route keeps the raw `point`).
