@@ -35,7 +35,7 @@
 //
 // TUNED CONSTANTS (calibrated against src/test/fraudSim.js, 20 seeds, no chip
 // speed, 13-15 m accuracy) - the existing fraudSim thresholds bound them:
-//   vertexAccuracyFactor 1.5   min vertex spacing = max(5 m, 1.5 x accuracy)
+//   vertexAccuracyFactor 1.5   min vertex spacing = max(3 m, 1.5 x accuracy)
 //   hopNoiseFactor       0.22  each chord loses 0.22 x accuracy in quadrature
 //   bufferMax            8     20 breaks the "chip stuck at 0.5 m/s" test
 // Known bias: +2-3 % mean at 1.0 m/s (worst single run ~ +5 %), +0.3-2 % at
@@ -93,7 +93,7 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   // wobble smaller than the uncertainty must not add length).
   smoothingAlpha: 0.5,
   smoothingAlphaPoor: 0.25,
-  vertexMinM: 5,
+  vertexMinM: 3,
   vertexAccuracyFactor: 1.5,
   // Each credited chord loses hopNoiseFactor x accuracy of noise in quadrature.
   hopNoiseFactor: 0.22,
