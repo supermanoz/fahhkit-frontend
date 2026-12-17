@@ -3,7 +3,7 @@
 
 // How often the card's distance, pace (and the notification's) refresh -
 // always together, from the same snapshot.
-export const LIVE_REFRESH_MS = 5000
+export const LIVE_REFRESH_MS = 2000
 
 // Rolling window over accepted GPS points: shorter when fast (pace changes
 // quickly), longer when slow (fewer metres per second, more GPS noise).
