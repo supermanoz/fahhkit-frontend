@@ -41,7 +41,15 @@ function copyMaplibreWorker() {
 // bundled WebView root either way.
 export default defineConfig({
   // Web build's Settings > About version (native shows the app's own).
-  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  // Also the app version stamped on every run upload (runPayload.js reads
+  // import.meta.env.VITE_APP_VERSION): one source for every build/env file,
+  // unless a build sets VITE_APP_VERSION itself.
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(
+      process.env.VITE_APP_VERSION || pkg.version
+    ),
+  },
   base: process.env.GH_PAGES ? '/fahhkit/' : '/',
   // navigator.geolocation (used all over /game and run-tracking) only
   // works in a "secure context" — localhost counts, but a phone hitting the
