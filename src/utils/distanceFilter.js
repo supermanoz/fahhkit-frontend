@@ -26,7 +26,7 @@
 //   so nothing is lost at the start of a walk.
 //   estimate(): POSITION-FIRST for every fix: the chord between lightly
 //               smoothed positions (EMA 0.5, 0.25 for fixes worse than
-//               dopplerAboveAccuracyM), decimated to a minimum vertex spacing
+//               smoothingPoorAboveM = 10 m), decimated to a minimum vertex spacing
 //               (max(vertexMinM, 1.5 x accuracy)) and deflated by 0.12 x
 //               accuracy in quadrature so wobble adds no length. The
 //               chip's (Doppler) speed is only a CAP (1.5 x speed x time), never
@@ -80,6 +80,8 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   // Fixes worse than this get the lighter smoothing weight. (Chip speed is no
   // longer credited directly - see estimate().)
   dopplerAboveAccuracyM: 3,
+  // Fixes worse than this get the lighter smoothingAlphaPoor weight.
+  smoothingPoorAboveM: 10,
   // A hop longer than dopplerCapFactor x max(speed, dopplerCapMinSpeedMs) x dt
   // is cut to that. The floor stops a chip that wrongly reports ~0 from
   // zeroing a real hop.
@@ -180,7 +182,7 @@ export function createDistanceFilter(overrides = {}) {
 
   function smooth(fix) {
     const alpha =
-      (fix.accuracy ?? 0) > cfg.dopplerAboveAccuracyM
+      (fix.accuracy ?? 0) > cfg.smoothingPoorAboveM
         ? cfg.smoothingAlphaPoor
         : cfg.smoothingAlpha
     smoothed = smoothed
