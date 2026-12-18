@@ -36,7 +36,7 @@
 // TUNED CONSTANTS (calibrated against src/test/fraudSim.js, 20 seeds, no chip
 // speed, 13-15 m accuracy) - the existing fraudSim thresholds bound them:
 //   vertexAccuracyFactor 1.5   min vertex spacing = max(3 m, 1.5 x accuracy)
-//   hopNoiseFactor       0.12  each chord loses 0.22 x accuracy in quadrature
+//   hopNoiseFactor       0.12  each chord loses 0.12 x accuracy in quadrature
 //   bufferMax            8     20 breaks the "chip stuck at 0.5 m/s" test
 // Known bias: +2-3 % mean at 1.0 m/s (worst single run ~ +5 %), +0.3-2 % at
 // 1.4-2.8 m/s. Raising spacing/deflation further breaks the stop-and-go test.
