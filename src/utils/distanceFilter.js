@@ -107,6 +107,12 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   // restarts from the new fix.
   gapSeconds: GAP_SECONDS,
   gapCreditSpeedMs: 1.5,
+  // A gap of gapSeconds..gapLastSpeedMaxS that starts while MOVING is credited
+  // at the speed the runner was just credited at (over the last
+  // lastSpeedWindowS of MOVING hops, capped at maxSpeedMs), not gapCreditSpeedMs.
+  gapLastSpeedMaxS: 60,
+  lastSpeedWindowS: 15,
+  lastSpeedMinS: 6,
   // Fixes remembered since the anchor (movement-start credit / direction).
   bufferMax: 8,
   // Calibration histogram upper bounds (m); the last bucket is "above".
@@ -145,6 +151,7 @@ export function createDistanceFilter(overrides = {}) {
   let buffer = [] // {fix, est}
   let lowSpeedStreak = 0
   let recent = [] // last fixes while moving (no-speed stop detection)
+  let moveLog = [] // {dt, est, speed} of recent MOVING hops (last credited speed)
   let stats = freshStats()
 
   function freshStats() {
@@ -224,6 +231,24 @@ export function createDistanceFilter(overrides = {}) {
     return credited
   }
 
+  // Speed credited across a gap that started while MOVING.
+  function gapCreditSpeed(gapDt) {
+    if (gapDt > cfg.gapLastSpeedMaxS) return cfg.gapCreditSpeedMs
+    const secs = moveLog.reduce((a, h) => a + h.dt, 0)
+    if (secs < cfg.lastSpeedMinS) return cfg.gapCreditSpeedMs
+    // Prefer the chip's own speed (time-weighted) when most hops have one: the
+    // credited metres arrive in vertex-sized chunks, so a short window
+    // over- or under-reads them.
+    const withSpeed = moveLog.filter((h) => h.speed != null)
+    const speedSecs = withSpeed.reduce((a, h) => a + h.dt, 0)
+    if (speedSecs >= secs / 2) {
+      const mean = withSpeed.reduce((a, h) => a + h.speed * h.dt, 0) / speedSecs
+      return Math.min(mean, cfg.maxSpeedMs)
+    }
+    const meters = moveLog.reduce((a, h) => a + h.est, 0)
+    return Math.min(meters / secs, cfg.maxSpeedMs)
+  }
+
   function radiusFor(fix) {
     return Math.max(
       cfg.anchorAccuracyFactor * (fix.accuracy ?? 0),
@@ -270,8 +295,9 @@ export function createDistanceFilter(overrides = {}) {
       // MOVING), then restart anchor, smoothing and vertex at this fix.
       const meters =
         state === FilterState.MOVING
-          ? Math.min(haversineDistance(lastFix, fix), cfg.gapCreditSpeedMs * dt)
+          ? Math.min(haversineDistance(lastFix, fix), gapCreditSpeed(dt) * dt)
           : 0
+      moveLog = []
       lastFix = fix
       smoothed = { lat: fix.lat, lng: fix.lng }
       setVertex(fix.timestamp)
@@ -320,6 +346,7 @@ export function createDistanceFilter(overrides = {}) {
       const meters = buffer.reduce((sum, b) => sum + b.est, 0)
       buffer = []
       state = FilterState.MOVING
+      moveLog = []
       anchor = { lat: fix.lat, lng: fix.lng }
       lowSpeedStreak = 0
       recent = [fix]
@@ -358,6 +385,10 @@ export function createDistanceFilter(overrides = {}) {
         pathM < cfg.stopPathSpeedMs * elapsedS
     }
     lowSpeedStreak = stopped ? lowSpeedStreak + 1 : 0
+    moveLog.push({ dt, est, speed })
+    let logged = moveLog.reduce((a, h) => a + h.dt, 0)
+    while (moveLog.length > 1 && logged - moveLog[0].dt >= cfg.lastSpeedWindowS)
+      logged -= moveLog.shift().dt
     stats.countedMeters += est
     if (lowSpeedStreak >= cfg.stopConfirmFixes) {
       state = FilterState.STATIONARY
@@ -397,6 +428,7 @@ export function createDistanceFilter(overrides = {}) {
   // After a pause/resume (or any deliberate break): start fresh from here.
   function rebase(fix) {
     state = FilterState.STATIONARY
+    moveLog = []
     anchor = { lat: fix.lat, lng: fix.lng }
     lastFix = fix
     smoothed = { lat: fix.lat, lng: fix.lng }
