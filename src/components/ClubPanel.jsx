@@ -923,7 +923,11 @@ export default function ClubPanel({
           />
         ) : clubSection === 'chat' && chat ? (
           <div className="club-chat-screen">
-            <ClubChat chat={chat} myRole={myRole} />
+            <ClubChat
+              chat={chat}
+              myRole={myRole}
+              onViewProfile={onViewProfile}
+            />
           </div>
         ) : (
           <div className="game-cards">

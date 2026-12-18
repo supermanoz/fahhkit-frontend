@@ -9219,6 +9219,7 @@ function GamePageInner() {
                 : viewingProfile.profilePictureUrl
             }
             onClose={() => setViewingProfile(null)}
+            onMissing={() => setViewingProfile(null)}
             onOpenRun={handleViewRun}
             mapBlocked={runBusy}
             onShowOnMap={(row) =>

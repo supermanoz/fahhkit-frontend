@@ -41,7 +41,14 @@ const TOP_SLACK = 80
 // state lives in useClubChat (GamePage) - this only renders it.
 //   chat    the useClubChat() result; falsy = not in a club -> renders nothing
 //   myRole  'LEADER' | 'CO_LEADER' | 'MEMBER' - leaders may delete anyone's
-export default function ClubChat({ chat, myRole, className = '' }) {
+//   onViewProfile  optional; tapping a sender's avatar / name opens their
+//                  player profile (same shape ClubPanel's member rows pass)
+export default function ClubChat({
+  chat,
+  myRole,
+  className = '',
+  onViewProfile,
+}) {
   const { attach, setAtBottom } = chat || {}
   useEffect(() => (attach ? attach() : undefined), [attach])
 
@@ -278,24 +285,54 @@ export default function ClubChat({ chat, myRole, className = '' }) {
           // Someone else's message can always be reported / their sender
           // blocked (App Store guideline 1.2), so it is always selectable.
           const actionable = deletable || !mine
+          // A message with no sender (deleted account) has no profile to open.
+          const canOpenProfile = Boolean(onViewProfile) && m.senderId != null
+          const openProfile = () =>
+            onViewProfile?.({
+              userId: m.senderId,
+              nickname: m.senderNickname,
+              profilePictureUrl: m.senderProfilePictureUrl,
+            })
+          const avatar = (
+            <AvatarWithBorder
+              userId={m.senderId}
+              src={resolveFileUrl(m.senderProfilePictureUrl) || undefined}
+              name={name || '?'}
+              size={34}
+            />
+          )
           return (
             <div
               key={item.key}
               className={`cchat-msg${mine ? ' is-mine' : ''}`}
               data-testid="club-chat-message"
             >
-              {!mine && (
-                <AvatarWithBorder
-                  userId={m.senderId}
-                  src={resolveFileUrl(m.senderProfilePictureUrl) || undefined}
-                  name={name || '?'}
-                  size={34}
-                />
-              )}
+              {!mine &&
+                (canOpenProfile ? (
+                  <button
+                    type="button"
+                    className="cchat-avatar-btn"
+                    aria-label={`View ${name || 'runner'}'s profile`}
+                    onClick={openProfile}
+                  >
+                    {avatar}
+                  </button>
+                ) : (
+                  avatar
+                ))}
               <div className="cchat-col">
-                {!mine && (
-                  <span className="cchat-name">{name || 'Runner'}</span>
-                )}
+                {!mine &&
+                  (canOpenProfile ? (
+                    <button
+                      type="button"
+                      className="cchat-name cchat-name-btn"
+                      onClick={openProfile}
+                    >
+                      {name || 'Runner'}
+                    </button>
+                  ) : (
+                    <span className="cchat-name">{name || 'Runner'}</span>
+                  ))}
                 <button
                   type="button"
                   className={`cchat-bubble${selected ? ' is-selected' : ''}`}

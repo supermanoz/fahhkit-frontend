@@ -89,6 +89,57 @@
   opacity: 0.7;
 }
 
+.cchat-name-btn {
+  all: unset;
+  box-sizing: border-box;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+  opacity: 0.7;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.cchat-name-btn:active {
+  opacity: 1;
+  text-decoration: underline;
+}
+.cchat-name-btn:focus-visible {
+  outline: 3px solid var(--gold-500);
+  outline-offset: 2px;
+}
+
+/* 44x44 tap target around the 34px avatar. The negative margin cancels the
+   extra 10px so the message layout is unchanged. Plain click only (no pointer
+   handlers) and touch-action: manipulation, so a scroll that starts on the
+   avatar still scrolls the list and never fires a tap. */
+.cchat-avatar-btn {
+  all: unset;
+  box-sizing: border-box;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -5px;
+  border-radius: 50%;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.08s ease,
+    filter 0.08s ease;
+}
+.cchat-avatar-btn:active {
+  transform: scale(0.92);
+  filter: brightness(0.85);
+}
+.cchat-avatar-btn:focus-visible {
+  outline: 3px solid var(--gold-500);
+  outline-offset: 0;
+}
+
 .cchat-bubble {
   all: unset;
   box-sizing: border-box;
