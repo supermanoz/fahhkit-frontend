@@ -166,6 +166,11 @@ export default function ClubPanel({
   // Tapping a shared route row - GamePage fetches the full point list and
   // draws it on the map (see Me > My Routes, same callback shape).
   onViewRoute,
+  // Section to open on (GamePage sets 'routes' when the route popup opened
+  // from Shared Routes is closed, so you land back where you were). Consumed
+  // once via onInitialSectionHandled.
+  initialSection = null,
+  onInitialSectionHandled,
   // Opens the existing Fahhcoin shop (same flow as the PvP screen).
   onGetCoins,
   // Set by GamePage when a leaderboard club row is tapped - jumps straight
@@ -179,7 +184,7 @@ export default function ClubPanel({
 }) {
   // In a club: 'mine' (the club itself), 'wars' (Club Wars), or 'routes'
   // (routes clubmates have shared).
-  const [clubSection, setClubSection] = useState('mine')
+  const [clubSection, setClubSection] = useState(initialSection || 'mine')
   const [sharedRoutes, setSharedRoutes] = useState([])
   const [sharedRoutesLoaded, setSharedRoutesLoaded] = useState(false)
   const [sharedRoutesError, setSharedRoutesError] = useState(null)
@@ -605,10 +610,15 @@ export default function ClubPanel({
     }
   }, [clubSection, sharedRoutesLoaded])
 
+  useEffect(() => {
+    if (initialSection) onInitialSectionHandled?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   async function handleViewSharedRoute(routeId) {
     setLoadingRouteId(routeId)
     try {
-      await onViewRoute?.(routeId)
+      await onViewRoute?.(routeId, { returnTo: 'club-routes' })
     } finally {
       setLoadingRouteId(null)
     }

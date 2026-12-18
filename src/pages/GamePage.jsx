@@ -1057,6 +1057,10 @@ function GamePageInner() {
   // Set when a club leaderboard row is tapped - the Club tab jumps straight
   // to that club's info instead of wherever it was left.
   const [openClubId, setOpenClubId] = useState(null)
+  // Where a viewed route was opened from ('club-routes'), and the Club
+  // section to reopen on when its popup closes.
+  const routeReturnRef = useRef(null)
+  const [clubStartSection, setClubStartSection] = useState(null)
   const [storeCatalog, setStoreCatalog] = useState([])
   const [shopSection, setShopSection] = useState('heroes')
 
@@ -3830,10 +3834,12 @@ function GamePageInner() {
 
   // Shared by Me > My Routes and Club > Shared Routes - only getRoute()
   // carries the full point list the other two list endpoints don't.
-  async function handleViewRoute(routeId) {
+  async function handleViewRoute(routeId, opts) {
     setLoadingRouteId(routeId)
     try {
       const detail = await getRoute(routeId)
+      // Opened from Club > Shared Routes: closing the popup comes back there.
+      routeReturnRef.current = opts?.returnTo ?? null
       setViewingRoute(detail)
       setMenuOpen(false)
     } catch {
@@ -3844,8 +3850,15 @@ function GamePageInner() {
   }
 
   function handleCloseViewingRoute() {
+    const returnTo = routeReturnRef.current
+    routeReturnRef.current = null
     setViewingRoute(null)
     setMyRoutesError(null)
+    if (returnTo === 'club-routes') {
+      setClubStartSection('routes')
+      setMenuOpen(true)
+      switchTab('club')
+    }
   }
 
   function handleOpenClubsFromRoutes() {
@@ -8580,6 +8593,8 @@ function GamePageInner() {
                   openClubId={openClubId}
                   onOpenClubHandled={() => setOpenClubId(null)}
                   onViewRoute={handleViewRoute}
+                  initialSection={clubStartSection}
+                  onInitialSectionHandled={() => setClubStartSection(null)}
                   onGetCoins={openCoinShop}
                   chat={profile?.clubName ? clubChat : null}
                 />
