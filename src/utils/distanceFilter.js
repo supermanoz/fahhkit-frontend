@@ -86,7 +86,7 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   dopplerCapFactor: 1.5,
   dopplerCapMinSpeedMs: 1,
   // Longest the smoothed path can trail the real position (flushTail()).
-  tailLagSeconds: 10,
+  tailLagSeconds: 5,
   // Position smoothing (EMA weight of the newest fix; the lighter weight is
   // used for imprecise fixes) and the minimum spacing between counted vertices
   // of the smoothed path (grows with the fix's accuracy: tiny zigzags and
