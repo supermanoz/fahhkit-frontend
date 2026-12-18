@@ -3,8 +3,15 @@ import { POPUP_ORDER, popupBlockedBy, popupToShow } from './popupQueue'
 import { tourWaitReason } from './tour'
 
 describe('popup queue order', () => {
-  it('is rollout -> welcome -> tour -> raid -> daily', () => {
-    expect(POPUP_ORDER).toEqual(['rollout', 'welcome', 'tour', 'raid', 'daily'])
+  it('is rollout -> welcome -> tour -> seasonResult -> raid -> daily', () => {
+    expect(POPUP_ORDER).toEqual([
+      'rollout',
+      'welcome',
+      'tour',
+      'seasonResult',
+      'raid',
+      'daily',
+    ])
   })
   it('a popup is blocked only by EARLIER ones', () => {
     expect(popupBlockedBy('rollout', { welcome: true, daily: true })).toBe(

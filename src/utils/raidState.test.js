@@ -6,14 +6,18 @@ import {
   formatShareOfBoss,
   hpPhase,
   hpRemainingFraction,
+  isAttackedToday,
   isChipVisible,
   isRaidLive,
+  localDayKey,
   mergeLiveRaid,
+  msUntilLocalMidnight,
   optimisticScore,
   paceScore,
   raidAction,
   raidDamageOf,
   raidMsLeft,
+  startedToday,
 } from './raidState'
 
 const NOW = Date.parse('2026-12-16T10:00:00Z')
@@ -42,6 +46,54 @@ describe('isRaidLive / raidMsLeft', () => {
     expect(raidMsLeft(raid(), NOW)).toBe(2 * 24 * 3600 * 1000)
     expect(raidMsLeft(raid({ endsAt: past }), NOW)).toBe(0)
     expect(raidMsLeft(null, NOW)).toBe(0)
+  })
+})
+
+describe('one attack per local day', () => {
+  const noon = new Date(2026, 11, 16, 12, 0, 0).getTime()
+  it('localDayKey is the local date', () => {
+    expect(localDayKey(new Date(2026, 11, 16, 0, 0, 1).getTime())).toBe(
+      localDayKey(new Date(2026, 11, 16, 23, 59, 59).getTime())
+    )
+    expect(localDayKey(new Date(2026, 11, 16, 23, 59, 59).getTime())).not.toBe(
+      localDayKey(new Date(2026, 11, 17, 0, 0, 1).getTime())
+    )
+  })
+  it('startedToday: today yes, yesterday no, junk no', () => {
+    expect(startedToday(new Date(2026, 11, 16, 6).toISOString(), noon)).toBe(
+      true
+    )
+    expect(
+      startedToday(new Date(2026, 11, 15, 23, 59).toISOString(), noon)
+    ).toBe(false)
+    expect(startedToday(new Date(2026, 11, 16, 1), noon)).toBe(true) // a Date
+    expect(startedToday(null, noon)).toBe(false)
+    expect(startedToday('nope', noon)).toBe(false)
+  })
+  it('msUntilLocalMidnight counts down to the next local midnight', () => {
+    expect(msUntilLocalMidnight(noon)).toBe(12 * 3600e3)
+    expect(
+      msUntilLocalMidnight(new Date(2026, 11, 16, 23, 59, 0).getTime())
+    ).toBe(60e3)
+  })
+  it('isAttackedToday: only a true flag, and only for the day it was read', () => {
+    expect(isAttackedToday(null, noon)).toBe(false)
+    expect(isAttackedToday({ attackedToday: false }, noon)).toBe(false)
+    expect(isAttackedToday({ iHaveFought: true }, noon)).toBe(false)
+    expect(isAttackedToday({ attackedToday: true }, noon)).toBe(true)
+    expect(
+      isAttackedToday(
+        { attackedToday: true, attackedDay: localDayKey(noon) },
+        noon
+      )
+    ).toBe(true)
+    // read yesterday: stale after midnight
+    expect(
+      isAttackedToday(
+        { attackedToday: true, attackedDay: localDayKey(noon) },
+        noon + 24 * 3600e3
+      )
+    ).toBe(false)
   })
 })
 
@@ -83,10 +135,25 @@ describe('raidAction', () => {
   it('registered and not fought: Fight', () => {
     expect(raidAction(raid(), { now: NOW })).toBe(RAID_ACTION.FIGHT)
   })
-  it('fought: Already fought, never Fight again', () => {
+  it('fought on an earlier day (iHaveFought): Fight again - it is once a day', () => {
     expect(raidAction(raid({ iHaveFought: true }), { now: NOW })).toBe(
-      RAID_ACTION.FOUGHT
+      RAID_ACTION.FIGHT
     )
+  })
+  it('attacked today (server flag, or the caller says so): Attacked, not Fight', () => {
+    expect(raidAction(raid({ attackedToday: true }), { now: NOW })).toBe(
+      RAID_ACTION.ATTACKED
+    )
+    expect(raidAction(raid(), { now: NOW, attackedToday: true })).toBe(
+      RAID_ACTION.ATTACKED
+    )
+    // the caller's answer is preferred over the raid's field
+    expect(
+      raidAction(raid({ attackedToday: true }), {
+        now: NOW,
+        attackedToday: false,
+      })
+    ).toBe(RAID_ACTION.FIGHT)
   })
   it('over (defeated or ended) beats everything', () => {
     for (const o of [{ defeated: true }, { endsAt: past }]) {

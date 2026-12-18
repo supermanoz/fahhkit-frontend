@@ -2016,3 +2016,33 @@
   line-height: 1.4;
   margin: 0 0 14px;
 }
+
+/* Uploaded club emblem: the same frame as the generated shield. */
+.club-emblem {
+  display: block;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+/* Emblem picker (captain / vice-captain only). */
+.club-emblem-btn {
+  align-self: flex-end;
+  margin-top: 6px;
+}
+.club-emblem-editor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.club-emblem-input {
+  max-width: 100%;
+  font-family: var(--font-body);
+  font-size: 14px;
+}
+.club-emblem-hint {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+}

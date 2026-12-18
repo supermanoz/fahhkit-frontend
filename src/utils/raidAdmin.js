@@ -1,4 +1,5 @@
 import { ApiError } from '../api/client'
+import { ImageTooLargeError } from './alphaImage'
 
 // Rules for the admin Raid Manager (pages/RaidManagerPage.jsx). Pure: no
 // network, no React - so the checks that stop a bad raid from going out are
@@ -6,7 +7,8 @@ import { ApiError } from '../api/client'
 // of this); these only catch mistakes before the request and say them plainly.
 
 // ---- targetScore (boss HP) guidance ------------------------------------------
-// A run does at most about 40 damage and about 25 on average.
+// A player attacks once a day: a run does at most 40 damage, about 25 on
+// average.
 export const MAX_DAMAGE_PER_RUN = 40
 export const AVG_DAMAGE_PER_RUN = 25
 export const TARGET_SCORE_WARN_ABOVE = 20000
@@ -25,7 +27,7 @@ export const fightersNeeded = (targetScore) => {
 export function targetScoreWarning(targetScore) {
   const t = Number(targetScore)
   if (!Number.isFinite(t) || t <= TARGET_SCORE_WARN_ABOVE) return null
-  return `${t.toLocaleString()} HP needs about ${fightersNeeded(t).toLocaleString()} fighters at the usual ~25 damage each. Over ${TARGET_SCORE_WARN_ABOVE.toLocaleString()} the boss may never fall.`
+  return `${t.toLocaleString()} HP needs about ${fightersNeeded(t).toLocaleString()} fighters at the usual ~25 damage each (one attack a day each). Over ${TARGET_SCORE_WARN_ABOVE.toLocaleString()} the boss may never fall.`
 }
 
 // ---- rewards -------------------------------------------------------------------
@@ -243,10 +245,12 @@ export function previewRaid(form, boss, event = null) {
   return {
     eventId: event?.id || 'preview',
     name: form.name || 'Boss raid',
+    description: form.description || '',
     boss: {
       id: boss?.id || 'preview',
       name: boss?.name || 'Boss name',
       tagline: boss?.tagline || '',
+      lore: boss?.lore || '',
       portraitUrl: boss?.portraitUrl || null,
     },
     targetScore: Number.isFinite(target) && target > 0 ? target : 5000,
@@ -349,6 +353,8 @@ export function raidAdminErrorMessage(
   err,
   fallback = 'Something went wrong. Try again.'
 ) {
+  // A portrait that cannot fit the upload limit: its own plain message.
+  if (err instanceof ImageTooLargeError) return err.message
   if (err instanceof ApiError) {
     if (err.errorCode && Object.hasOwn(MESSAGES, err.errorCode)) {
       return MESSAGES[err.errorCode]

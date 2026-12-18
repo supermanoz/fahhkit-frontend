@@ -62,9 +62,13 @@ const rewards = {
   choiceGroups: [],
 }
 
-async function open(event = raidEvent(), rw = rewards) {
+async function open(
+  event = raidEvent(),
+  rw = rewards,
+  boss = { id: 'b1', name: 'Frostfang', active: true }
+) {
   api.findBosses.mockResolvedValue({
-    content: [{ id: 'b1', name: 'Frostfang', active: true }],
+    content: [boss],
   })
   api.findStaffEvents.mockResolvedValue({
     content: [event, { id: 'x', type: 'ENDURANCE', name: 'Run' }],
@@ -394,6 +398,24 @@ describe('RaidManagerPage', () => {
   it('renders the real chip in the preview', async () => {
     await open()
     expect(screen.getByTestId('raid-chip')).toBeTruthy()
+  })
+})
+
+describe('Preview shows the lore', () => {
+  it('lore, description and an unquoted tagline reach the screen preview', async () => {
+    await open(raidEvent({ description: 'Ends Sunday.' }), rewards, {
+      id: 'b1',
+      name: 'Frostfang',
+      active: true,
+      tagline: '\u201CCold as ice\u201D',
+      lore: 'Born in the pass.',
+    })
+    const prev = screen.getByTestId('rm-screen-preview')
+    expect(prev.textContent).toContain('Born in the pass.')
+    expect(prev.textContent).toContain('Ends Sunday.')
+    expect(prev.querySelector('.raid-tagline').textContent).toBe(
+      '\u201CCold as ice\u201D'
+    )
   })
 })
 

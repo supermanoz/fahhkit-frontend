@@ -1,4 +1,5 @@
-import { getJson, postJson } from './client'
+import { getJson, postForm, postJson } from './client'
+import { EMBLEM_MAX_EDGE, prepareAlphaImage } from '../utils/alphaImage'
 
 // Club backend (ClubController + ClubTreasuryController in the FahhKit
 // backend repo): create, browse/search, join, leave, plus the roster,
@@ -25,6 +26,20 @@ export function findClubs(pageNumber = 1, noOfRecords = 20, searchText = '') {
 // but unused (same as leave/kick/promote). Returns the updated club.
 export function updateClubDescription(clubId, description) {
   return postJson(`/v1/club/${clubId}/update`, { description })
+}
+
+// Leader / co-leader only (NOT_AUTHORIZED_TO_EDIT_EMBLEM otherwise). Multipart
+// field "image": png / webp / jpg, up to 3 MB (checked in utils/clubEmblem.js
+// first). Returns the updated club, including its new emblemUrl.
+// Transparency is kept: png / webp are never turned into JPEG (see
+// utils/alphaImage.js); a file that cannot fit throws ImageTooLargeError.
+export async function uploadClubEmblem(clubId, file) {
+  const image = await prepareAlphaImage(file, { maxEdge: EMBLEM_MAX_EDGE })
+  const form = new FormData()
+  form.append('image', image, image.name)
+  return postForm(`/v1/club/${clubId}/upload-emblem`, form, {
+    keepImages: true,
+  })
 }
 
 // Server-side ClubProperties.creationCostFahhcoin - debited on create, not

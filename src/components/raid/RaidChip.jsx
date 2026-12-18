@@ -3,6 +3,7 @@ import { memo } from 'react'
 import {
   formatTimeLeft,
   hpRemainingFraction,
+  isAttackedToday,
   isRaidLive,
   raidMsLeft,
 } from '../../utils/raidState'
@@ -11,19 +12,25 @@ import BossArt from './BossArt'
 import './raid.css'
 
 // The main-screen entry to the boss raid: the boss's face, "BOSS RAID", the
-// time left and its HP bar. A raid that is over (only ever shown to a player
-// who fought) reads "Fought ✓", with a gold crown once the boss is defeated.
+// time left and its HP bar. After today's attack it reads "Attacked today ✓";
+// a raid that is over (only ever shown to a player who fought) reads
+// "Fought ✓", with a gold crown once the boss is defeated.
 // GamePage decides WHETHER it shows (utils/raidState.js isChipVisible + the
 // HUD priority rules); this only draws it.
-function RaidChip({ raid, now, onOpen }) {
+function RaidChip({ raid, now, onOpen, attackedToday = false }) {
   const live = isRaidLive(raid, now)
   const left = hpRemainingFraction(raid.currentScore, raid.targetScore)
-  const state = live ? (raid.iHaveFought ? 'fought' : 'live') : 'over'
+  // One attack per local day: "Attacked today" (the caller knows about runs on
+  // the phone; the server's attackedToday is read here).
+  const attacked = live && (attackedToday || isAttackedToday(raid, now))
+  const state = live ? (attacked ? 'fought' : 'live') : 'over'
   const fought = Boolean(raid.iHaveFought)
-  // After the fight the chip says "Fought ✓" (live or over); a gold crown
-  // marks a defeated boss. Before it: the time left.
+  // A gold crown marks a defeated boss the player fought. Over, it reads
+  // "Fought ✓"; live, "Attacked today ✓" or the time left.
   let sub
-  if (fought) sub = 'Fought'
+  if (attacked) sub = 'Attacked today'
+  else if (!live && fought) sub = 'Fought'
+  else if (live && raid.iAmRegistered === false) sub = 'Not registered'
   else if (live) sub = `Ends in ${formatTimeLeft(raidMsLeft(raid, now))}`
   else sub = raid.defeated ? 'Boss defeated' : 'Raid over'
   return (
@@ -44,7 +51,7 @@ function RaidChip({ raid, now, onOpen }) {
         <span className="raid-chip-title">BOSS RAID</span>
         <span className="raid-chip-sub">
           {sub}
-          {fought && (
+          {(attacked || (!live && fought)) && (
             <IconCheck className="raid-chip-check" aria-hidden="true" />
           )}
         </span>

@@ -1,5 +1,5 @@
 import { getLatestRaid } from '../api/raid'
-import { mergeLiveRaid } from '../utils/raidState'
+import { localDayKey, mergeLiveRaid } from '../utils/raidState'
 import { gateRaid } from '../config/raidAccess'
 
 // THE one place the current boss raid lives, so the chip, the raid screen, the
@@ -46,7 +46,13 @@ export async function refreshRaid(userId, { fresh = false } = {}) {
   try {
     // gateRaid: in the Android / iOS apps a raid the server has not marked
     // `entered` for this player is treated as no raid at all.
-    const raid = gateRaid((await getLatestRaid({ fresh })) || null)
+    const got = gateRaid((await getLatestRaid({ fresh })) || null)
+    // `attackedToday` is only true for the day it was read (see
+    // utils/raidState.js isAttackedToday).
+    const raid =
+      got && typeof got.attackedToday === 'boolean'
+        ? { ...got, attackedDay: localDayKey() }
+        : got
     if (mine !== seq) return snapshot.userId === userId ? snapshot.raid : null
     snapshot = { raid, loaded: true, userId, fetchedAt: Date.now() }
     emit()

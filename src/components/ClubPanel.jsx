@@ -4,6 +4,7 @@ import Badge from '../game/ui/Badge'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import { canKickMember } from '../utils/clubPermissions'
 import CoinIcon from './CoinIcon'
+import ClubEmblemEditor from './ClubEmblemEditor'
 import { afterCoinChange } from '../state/coins'
 import { useEffect, useState } from 'react'
 import {
@@ -889,7 +890,12 @@ export default function ClubPanel({
                         }
                       }}
                     >
-                      <ClubBadge name={club.name} size={44} />
+                      <ClubBadge
+                        name={club.name}
+                        clubId={club.id}
+                        emblemUrl={club.emblemUrl}
+                        size={44}
+                      />
                       <span className="game-row-info">
                         <span className="game-row-name club-name">
                           {club.name}
@@ -938,13 +944,25 @@ export default function ClubPanel({
           <div className="game-cards">
             <section className="game-card club-card club-banner">
               <div className="club-banner-top">
-                <ClubBadge name={myClub.name} size={72} />
+                <ClubBadge
+                  name={myClub.name}
+                  clubId={myClub.id}
+                  emblemUrl={myClub.emblemUrl}
+                  size={72}
+                />
                 <div className="club-banner-info">
                   <h3 className="game-card-title club-banner-name club-name club-name-hero">
                     {myClub.name}
                   </h3>
                 </div>
               </div>
+              <ClubEmblemEditor
+                club={myClub}
+                canEdit={canManage}
+                onUploaded={(updated) =>
+                  setMyClub((prev) => ({ ...prev, ...(updated || {}) }))
+                }
+              />
               <div className="club-stats">
                 <div className="club-stat">
                   <span className="club-stat-value">
@@ -1449,7 +1467,12 @@ export default function ClubPanel({
 
         <section className="game-card club-card club-banner">
           <div className="club-banner-top">
-            <ClubBadge name={viewingClub.name} size={72} />
+            <ClubBadge
+              name={viewingClub.name}
+              clubId={viewingClub.id}
+              emblemUrl={viewingClub.emblemUrl}
+              size={72}
+            />
             <div className="club-banner-info">
               <h3 className="game-card-title club-name club-name-hero">
                 {viewingClub.name}
@@ -1757,7 +1780,12 @@ export default function ClubPanel({
                       }
                     }}
                   >
-                    <ClubBadge name={club.name} size={44} />
+                    <ClubBadge
+                      name={club.name}
+                      clubId={club.id}
+                      emblemUrl={club.emblemUrl}
+                      size={44}
+                    />
                     <span className="game-row-info">
                       <span className="game-row-name club-name">
                         {club.name}

@@ -1,4 +1,5 @@
 import { getJson, postForm, postJson } from './client'
+import { BOSS_PORTRAIT_MAX_EDGE, prepareAlphaImage } from '../utils/alphaImage'
 
 // Admin / moderator calls for the Raid Manager page. Everything the backend
 // decides (who may call, RAID_* rejections) comes back as an ApiError; the page
@@ -19,12 +20,18 @@ export function createBoss({ name, tagline, lore, portraitUrl, heroId }) {
   })
 }
 // Replaces the boss's portrait. -> the boss with its new portraitUrl.
-export function uploadBossPortrait(bossId, file) {
+// Transparency is kept (never JPEG): see utils/alphaImage.js. A file that
+// cannot fit throws ImageTooLargeError before anything is sent.
+export async function uploadBossPortrait(bossId, file) {
+  const image = await prepareAlphaImage(file, {
+    maxEdge: BOSS_PORTRAIT_MAX_EDGE,
+  })
   const formData = new FormData()
-  formData.append('image', file)
+  formData.append('image', image, image.name)
   return postForm(
     `/v1/boss/admin/${encodeURIComponent(bossId)}/upload-portrait`,
-    formData
+    formData,
+    { keepImages: true }
   )
 }
 export function updateBoss({

@@ -1,12 +1,13 @@
 import { loadActiveRun } from './run'
 import { listOutbox } from './runOutbox'
-import { isRaidLive } from './raidState'
+import { isAttackedToday, isRaidLive, startedToday } from './raidState'
 
-// The rules around the ONE run of the boss raid. A player gets a single run:
-// once the server has saved it, it is spent (even if anti-cheat zeroes its
-// damage). So the app must never start a second fight, and never throw the run
-// away once it has been recorded. Everything here is the shared answer for the
-// Fight button, the Fight tap, and the screens that could delete a run.
+// The rules around the boss raid's ONE ATTACK PER CALENDAR DAY. Once the
+// server has saved today's run it is spent (even if anti-cheat zeroes its
+// damage; a run's damage is capped at 40). So the app must not start a second
+// fight the same local day, and never throws a recorded run away. Yesterday's
+// runs never block. Everything here is the shared answer for the Fight button,
+// the Fight tap, and the screens that could delete a run.
 
 // ---- is this a raid run? ---------------------------------------------------
 
@@ -19,20 +20,25 @@ export const isRaidRecord = (record) =>
 
 // ---- may a fight start? -----------------------------------------------------
 
-// Why a new fight must NOT start, or null. A raid fight for `eventId` is
-// "already in the app" when ANY of these exists - whatever its state:
-//   'running'  a raid run is being recorded (or is stored as active/stopped)
-//   'pending'  a finished raid run is waiting to be submitted
-//   'queued'   an outbox record for the event: waiting, uploading, DONE, or
-//              FAILED (a failed one is still the player's run: Retry only)
+// Why a new fight must NOT start, or null:
+//   'running'  a raid run is being recorded (or is stored as active) - always,
+//              whatever day it started
+//   'pending'  a finished raid run STARTED TODAY waits to be submitted
+//   'queued'   an outbox record STARTED TODAY: waiting, uploading or FAILED
+//              (a failed one is still today's run: Retry only)
+//   'today'    the server says attackedToday, or a finished (DONE) outbox
+//              record started today (unless the server says false)
+// A run that started on an earlier local date never blocks.
 // `tracker`: { status, isRaid, eventId, pendingRun } from useRunTracker.
 // `activeRun`: what is stored on disk (utils/run.js loadActiveRun()).
-// `outbox`: the account's outbox records.
+// `outbox`: the account's outbox records. `raid`: the latest raid answer.
 export function fightBlockReason({
   eventId,
   tracker = null,
   activeRun = null,
   outbox = [],
+  raid = null,
+  now = Date.now(),
 } = {}) {
   if (!eventId) return null
   const mine = (run) => isRaidRun(run) && run.eventId === eventId
@@ -44,13 +50,23 @@ export function fightBlockReason({
   ) {
     return 'running'
   }
-  if (mine(tracker?.pendingRun)) return 'pending'
+  const pend = tracker?.pendingRun
+  if (mine(pend) && startedToday(pend.startedAt, now)) return 'pending'
   if (mine(activeRun)) {
-    return activeRun.stopped ? 'pending' : 'running'
+    if (!activeRun.stopped) return 'running'
+    if (startedToday(activeRun.startedAt, now)) return 'pending'
   }
-  if (outbox.some((r) => isRaidRecord(r) && r.summary.eventId === eventId)) {
-    return 'queued'
-  }
+  const todays = outbox.filter(
+    (r) =>
+      isRaidRecord(r) &&
+      r.summary.eventId === eventId &&
+      startedToday(r.summary.startedAt ?? r.createdAt, now)
+  )
+  if (todays.some((r) => r.status !== 'done')) return 'queued'
+  // A DONE record is today's attack already counted - unless the server, when
+  // it tells us, says it did not count (its answer is preferred).
+  if (todays.length > 0 && raid?.attackedToday !== false) return 'today'
+  if (isAttackedToday(raid, now)) return 'today'
   return null
 }
 
@@ -58,10 +74,25 @@ export const FIGHT_BLOCK_COPY = Object.freeze({
   running: 'Your boss fight is already running.',
   pending: 'Your boss fight is finished. Submit it to land the hit.',
   queued: 'Your boss fight is saved on this phone and will be sent.',
+  today: 'You already attacked the boss today. Come back tomorrow!',
 })
 
+// Blocks that mean "today's attack is already made" (the raid screen shows the
+// grey "Attacked today" state for these; 'running' keeps the Fight button).
+export const ATTACKED_TODAY_BLOCKS = Object.freeze([
+  'today',
+  'pending',
+  'queued',
+])
+
 // Reads the disk at the moment of the tap (the screens' own state can lag).
-export async function readFightBlock({ eventId, userId, tracker = null }) {
+export async function readFightBlock({
+  eventId,
+  userId,
+  tracker = null,
+  raid = null,
+  now = Date.now(),
+}) {
   let outbox = []
   try {
     outbox = userId ? await listOutbox(userId) : []
@@ -74,6 +105,8 @@ export async function readFightBlock({ eventId, userId, tracker = null }) {
     tracker,
     activeRun: loadActiveRun(),
     outbox,
+    raid,
+    now,
   })
 }
 
@@ -85,14 +118,13 @@ export const PREFLIGHT_COPY = Object.freeze({
   unreachable: "Couldn't reach the server. Try again in a moment.",
   none: 'This raid is no longer available.',
   ended: 'This raid has ended.',
-  fought: "You've already fought this boss. One run per player.",
   'not-registered': "You haven't joined this raid yet.",
   ...FIGHT_BLOCK_COPY,
 })
 
 // The check made at the Fight tap, before anything is shown or started:
 // a connection, a FRESH read of the raid (never the cached one), and the
-// local one-run guard. -> { ok: true, raid } | { ok: false, reason }
+// local one-attack-a-day guard. -> { ok: true, raid } | { ok: false, reason }
 //   refresh({fresh:true}) -> the raid or null (hooks/useRaid.js)
 export async function preflightFight({
   offline,
@@ -104,13 +136,15 @@ export async function preflightFight({
   if (offline) return { ok: false, reason: 'offline' }
   const raid = await refresh({ fresh: true })
   if (!raid) return { ok: false, reason: 'unreachable' }
-  if (raid.iHaveFought) return { ok: false, reason: 'fought' }
   if (!isRaidLive(raid, now)) return { ok: false, reason: 'ended' }
+  if (isAttackedToday(raid, now)) return { ok: false, reason: 'today' }
   if (!raid.iAmRegistered) return { ok: false, reason: 'not-registered' }
   const blocked = await readFightBlock({
     eventId: raid.eventId,
     userId,
     tracker,
+    raid,
+    now,
   })
   if (blocked) return { ok: false, reason: blocked }
   return { ok: true, raid }
@@ -118,7 +152,7 @@ export async function preflightFight({
 
 // ---- may a raid run be thrown away? -----------------------------------------
 
-// The run is the player's one chance: no Discard once it is recorded. The only
+// Today's run is the player's attack: no Discard once it is recorded. The only
 // exception is a run the phone itself can never upload (too short, no usable
 // GPS): the server never sees it, the fight is NOT spent, and without a way out
 // the player would be stuck - and no other run could start.
@@ -157,6 +191,8 @@ export function canDiscardRaidRun({
 // Server answers for a raid upload (ApiError.errorCode):
 //  - RUN_ALREADY_EXISTS: the server already has the player's run -> it counts
 //    as uploaded.
+//  - RAID_ALREADY_FOUGHT_TODAY: the player already attacked today; this run
+//    gets no damage and can never be accepted -> it is dropped, not retried.
 //  - these are refused BEFORE saving, so the fight is not spent.
 export const RAID_ALREADY_UPLOADED_CODE = 'RUN_ALREADY_EXISTS'
 export const RAID_NOT_SPENT_CODES = Object.freeze([
@@ -171,3 +207,7 @@ export const RAID_NOT_SPENT_CODES = Object.freeze([
 ])
 export const alreadyUploaded = (err) =>
   err?.errorCode === RAID_ALREADY_UPLOADED_CODE
+export const RAID_ALREADY_FOUGHT_TODAY_CODE = 'RAID_ALREADY_FOUGHT_TODAY'
+export const alreadyAttackedToday = (err) =>
+  err?.errorCode === RAID_ALREADY_FOUGHT_TODAY_CODE
+export const ATTACKED_TODAY_MESSAGE = 'You already attacked the boss today'

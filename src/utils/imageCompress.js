@@ -2,12 +2,16 @@
 // CORS headers, so the browser surfaces it as a network error ("Could not
 // reach the server") instead of a size error. Phone photos are routinely
 // 2–5 MB, so every multipart upload is squeezed under this budget first.
-export const MAX_UPLOAD_BYTES = 900 * 1024
+// THE upload size budget. Raise it to 3 * 1024 * 1024 once nginx allows bodies
+// that large: every upload path (this squeezing, postForm's final check and the
+// transparent-image path in alphaImage.js) reads this one value.
+export const UPLOAD_MAX_BYTES = 900 * 1024
+export const MAX_UPLOAD_BYTES = UPLOAD_MAX_BYTES
 
 const MAX_EDGE_STEPS = [1600, 1280, 1024, 800, 640]
 const QUALITY_STEPS = [0.82, 0.7, 0.58, 0.45]
 
-async function loadBitmap(file) {
+export async function loadBitmap(file) {
   if (typeof createImageBitmap === 'function') {
     try {
       return await createImageBitmap(file, { imageOrientation: 'from-image' })

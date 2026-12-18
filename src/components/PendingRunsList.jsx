@@ -219,7 +219,7 @@ export default function PendingRunsList({
               >
                 Send to support
               </GameButton>
-              {/* A boss-raid run is the player's one run: Retry only. Only one
+              {/* A boss-raid run is that day's attack: Retry only. Only one
                   the server refused for good (it did not use the fight) can be
                   discarded, and only after a confirm. */}
               {isRejectedRaidRecord(detail) ? (
@@ -235,8 +235,8 @@ export default function PendingRunsList({
                   className="game-end-run-summary"
                   data-testid="pending-raid-note"
                 >
-                  This is your one boss fight, so it stays on this phone until
-                  it is sent.
+                  This is your boss attack for the day, so it stays on this
+                  phone until it is sent.
                 </p>
               ) : (
                 <GameButton

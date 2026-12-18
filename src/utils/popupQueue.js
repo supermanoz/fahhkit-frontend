@@ -1,12 +1,13 @@
 // Popups that must never stack: only one shows at a time, in this order.
-//   rollout-blocking -> welcome bonus -> first-time walkthrough -> boss raid
-//   (defeat / reward choice) -> daily reward
+//   rollout-blocking -> welcome bonus -> first-time walkthrough -> "Season N
+//   ended" result -> boss raid (defeat / reward choice) -> daily reward
 // `holding` says which of them currently hold the screen (showing, or queued and
 // about to show). A popup may show only when none EARLIER in the order holds it.
 export const POPUP_ORDER = Object.freeze([
   'rollout',
   'welcome',
   'tour',
+  'seasonResult',
   'raid',
   'daily',
 ])

@@ -1,9 +1,17 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
+import { useState } from 'react'
+import { useClubEmblem } from '../state/clubEmblems'
 
-// TEMP: clubs have no uploaded badge yet, so every club gets a generated
-// one - a cartoon shield whose colours and centre symbol are picked from a
-// hash of the club's name (stable per club), with its initials on a ribbon.
-// Swap for the real badge image once the backend stores one.
+// THE club badge for the whole app. A club that uploaded an emblem
+// (emblemUrl, relative keys resolved like profile pictures) shows that image,
+// same frame as the shield, object-fit: cover. Without one - or when the image
+// fails to load - it falls back to the generated shield: a cartoon shield
+// whose colours and centre symbol are picked from a hash of the club's name
+// (stable per club), with its initials on a ribbon.
+//   name        club name (shield text; also how name-only payloads are matched)
+//   clubId      when the payload has it
+//   emblemUrl   the payload's own emblem (nullable); a newer one uploaded this
+//               session wins (state/clubEmblems.js)
 
 const PALETTES = [
   ['#ff7a29', '#c94a08'],
@@ -48,7 +56,34 @@ function initialsOf(name) {
   return (words[0][0] + words[1][0]).toUpperCase()
 }
 
-export default function ClubBadge({ name = '', size = 48, className = '' }) {
+export default function ClubBadge({
+  name = '',
+  size = 48,
+  className = '',
+  clubId = null,
+  emblemUrl = null,
+}) {
+  const url = useClubEmblem({ clubId, name, emblemUrl })
+  // The URL that failed to load: a new URL (new upload) gets a fresh try.
+  const [failedUrl, setFailedUrl] = useState(null)
+  if (url && url !== failedUrl) {
+    return (
+      <img
+        key={url}
+        className={`club-badge club-emblem ${className}`}
+        src={url}
+        width={size}
+        height={size * 1.12}
+        alt={`${name} club emblem`}
+        draggable={false}
+        onError={() => setFailedUrl(url)}
+      />
+    )
+  }
+  return <ClubShield name={name} size={size} className={className} />
+}
+
+function ClubShield({ name, size, className }) {
   const h = hashString(name || '?')
   const [main, dark] = PALETTES[h % PALETTES.length]
   const symbol = SYMBOLS[(h >>> 8) % SYMBOLS.length]
