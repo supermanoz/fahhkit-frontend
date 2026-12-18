@@ -22,9 +22,10 @@ const statuses = vi.hoisted(() => ({ map: new Map() }))
 vi.mock('../hooks/useRegisteredEvents', () => ({
   useEventRegistrationStatuses: () => statuses.map,
 }))
+const who = vi.hoisted(() => ({ userType: 'ATHLETE' }))
 vi.mock('../hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({
-    user: { id: 'u1', userType: 'ATHLETE' },
+    user: { id: 'u1', userType: who.userType },
     isAuthed: true,
     loading: false,
   }),
@@ -63,6 +64,7 @@ beforeEach(() => {
   cleanup()
   vi.clearAllMocks()
   statuses.map = new Map()
+  who.userType = 'ATHLETE'
 })
 
 describe('EventDetailPage registration', () => {
@@ -223,5 +225,33 @@ describe('EventDetailPage registration', () => {
   it('the raid bar still reads from the event', async () => {
     renderPage({ currentScore: 1234, targetScore: 5000 })
     expect(await screen.findByText(/1,234 \/ 5,000 dmg/)).toBeTruthy()
+  })
+
+  it('staff on a RAID event see Register + terms AND View Applicants', async () => {
+    who.userType = 'ADMIN'
+    renderPage({ type: 'RAID' })
+    const btn = await screen.findByRole('button', {
+      name: /register for this event/i,
+    })
+    expect(btn.disabled).toBe(true)
+    await agree()
+    expect(btn.disabled).toBe(false)
+    expect(screen.getByRole('link', { name: /view applicants/i })).toBeTruthy()
+  })
+
+  it('staff on a non-raid event still only see View Applicants', async () => {
+    who.userType = 'MODERATOR'
+    renderPage({ type: 'TOURNAMENT' })
+    expect(
+      await screen.findByRole('link', { name: /view applicants/i })
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /register/i })).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('non-staff never see View Applicants', async () => {
+    renderPage({ type: 'RAID' })
+    await screen.findByRole('checkbox')
+    expect(screen.queryByRole('link', { name: /view applicants/i })).toBeNull()
   })
 })

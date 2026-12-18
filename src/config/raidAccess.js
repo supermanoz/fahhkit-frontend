@@ -32,3 +32,9 @@ export function gateRaid(raid, native = isNative) {
 export function raidPaymentUiAllowed(native = isNative) {
   return !native
 }
+
+// In-app Pay (the entry-fee button, terms box and browser payment page) is OFF
+// everywhere: store policy forbids steering players to outside payment. A paid
+// raid the player has not registered for shows a calm "not registered" state
+// instead (RaidScreen). Flip to true to bring the old Pay flow back.
+export const RAID_IN_APP_PAYMENT = false

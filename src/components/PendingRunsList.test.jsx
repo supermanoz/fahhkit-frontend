@@ -184,7 +184,7 @@ describe('PendingRunsList boss-raid run', () => {
     expect(await screen.findByTestId('pending-retry')).toBeTruthy()
     expect(screen.queryByTestId('pending-delete')).toBeNull()
     expect(screen.getByTestId('pending-raid-note').textContent).toMatch(
-      /one boss fight/i
+      /boss attack for the day/i
     )
     // Copy / send to support stay: the run data is never lost either way.
     expect(screen.getByTestId('pending-copy-data')).toBeTruthy()

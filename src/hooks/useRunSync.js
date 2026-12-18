@@ -9,11 +9,13 @@ import { listOutbox, subscribeOutbox } from '../utils/runOutbox'
 // account changing (= right after login), the connection coming back, the app
 // returning to the foreground, and when a backoff delay is over. Also exposes
 // the account's outbox for the UI (pending-runs list).
-export function useRunSync({ userId, send, onSynced }) {
+export function useRunSync({ userId, send, onSynced, onRaidDayRejected }) {
   const sendRef = useRef(send)
   sendRef.current = send
   const syncedRef = useRef(onSynced)
   syncedRef.current = onSynced
+  const dayRejectedRef = useRef(onRaidDayRejected)
+  dayRejectedRef.current = onRaidDayRejected
   const timerRef = useRef(null)
   const [runs, setRuns] = useState([])
 
@@ -32,6 +34,7 @@ export function useRunSync({ userId, send, onSynced }) {
         force: force === true,
         send: (payload, id) => sendRef.current(payload, id),
         onSynced: (rec, res) => syncedRef.current?.(rec, res),
+        onRaidDayRejected: (rec) => dayRejectedRef.current?.(rec),
       })
       clearTimeout(timerRef.current)
       if (out.nextDueAt) {

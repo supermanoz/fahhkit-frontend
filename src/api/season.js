@@ -1,4 +1,4 @@
-import { getJson } from './client'
+import { getJson, postJson } from './client'
 
 // Wired to the real GET /v1/season/current (SeasonController ->
 // SeasonServiceImpl#getCurrentSeason). Returns
@@ -20,4 +20,46 @@ import { getJson } from './client'
 //    automatically.
 export function getCurrentSeason() {
   return getJson('/v1/season/current')
+}
+
+// ---- Season winners (all signed-in) -------------------------------------
+// GET /v1/season/history          ended seasons, newest first
+// GET /v1/season/{n}/winners      top players + clubs of an ENDED season. The
+//                                 backend answers SEASON_NOT_ENDED for the
+//                                 current one: callers go through
+//                                 state/seasonWinnersStore.js, which never asks.
+// GET /v1/season/last-result      null, or my result in the season that just ended
+// POST /v1/season/{n}/leaderboard/{individual|club}/find   paged like the live board
+export function getSeasonHistory() {
+  return getJson('/v1/season/history')
+}
+
+export function getSeasonWinners(seasonNumber) {
+  return getJson(`/v1/season/${encodeURIComponent(seasonNumber)}/winners`)
+}
+
+export function getLastSeasonResult() {
+  return getJson('/v1/season/last-result', { fresh: true })
+}
+
+export function findSeasonIndividualLeaderboard(
+  seasonNumber,
+  pageNumber = 1,
+  noOfRecords = 20
+) {
+  return postJson(
+    `/v1/season/${encodeURIComponent(seasonNumber)}/leaderboard/individual/find`,
+    { pageNumber, noOfRecords }
+  )
+}
+
+export function findSeasonClubLeaderboard(
+  seasonNumber,
+  pageNumber = 1,
+  noOfRecords = 20
+) {
+  return postJson(
+    `/v1/season/${encodeURIComponent(seasonNumber)}/leaderboard/club/find`,
+    { pageNumber, noOfRecords }
+  )
 }

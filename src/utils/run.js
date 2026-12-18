@@ -4,10 +4,12 @@ import { getDb, STORE_ACTIVE, STORE_OUTBOX } from './offlineDb'
 import { ZOOM_SETTLE_MS, isZooming } from './mapZoomGate'
 import { getDebugFlag } from './mapDebugFlags'
 
-// Points noisier than this (in meters) are dropped client-side, mirroring the
-// backend's MAX_ACCEPTABLE_ACCURACY_METERS so the live distance shown during a
-// run matches what actually gets stored.
-export const MAX_ACCEPTABLE_ACCURACY_METERS = 20
+// Points noisier than this (in meters) are dropped client-side. It was 20 to
+// mirror the backend's MAX_ACCEPTABLE_ACCURACY_METERS; now 25 so more of a run
+// at poor GPS is credited. The server still applies its own gate to the
+// uploaded points, so fixes between the two limits may count live but not
+// there.
+export const MAX_ACCEPTABLE_ACCURACY_METERS = 25
 
 // A sanity floor, not fraud-proofing - both minimums are enforced
 // independently, so a run must clear each one on its own to save.

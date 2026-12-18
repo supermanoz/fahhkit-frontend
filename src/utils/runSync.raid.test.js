@@ -1,5 +1,6 @@
-// A boss-raid run is the player's ONE run: the outbox must never treat it as a
-// plain run when the server says it already has it.
+// A boss-raid run is that day's ONE attack: the outbox must never treat it as a
+// plain run when the server says it already has it or that the player already
+// attacked today.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { __setDbForTests, createMemoryDb } from './offlineDb'
 import { RUN_STATUS, enqueueRun, getOutboxRun, listOutbox } from './runOutbox'
@@ -69,6 +70,43 @@ describe('raid run + RUN_ALREADY_EXISTS', () => {
     const out = await flushOutbox({ userId: 'u1', send })
     expect(out).toMatchObject({ sent: 0, failed: 1 })
     expect((await getOutboxRun('run-plain')).status).toBe(RUN_STATUS.FAILED)
+  })
+
+  it('RAID_ALREADY_FOUGHT_TODAY: removed, reported once, never retried, next run still goes', async () => {
+    await enqueueRun(raidRec('a', 1))
+    await enqueueRun(plainRec('b', 2))
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(apiErr(409, 'RAID_ALREADY_FOUGHT_TODAY'))
+      .mockResolvedValueOnce({ id: 'srv-b' })
+    const onSynced = vi.fn()
+    const onRaidDayRejected = vi.fn()
+    const out = await flushOutbox({
+      userId: 'u1',
+      send,
+      onSynced,
+      onRaidDayRejected,
+    })
+    expect(await getOutboxRun('a')).toBeUndefined()
+    expect(onRaidDayRejected).toHaveBeenCalledTimes(1)
+    expect(onRaidDayRejected.mock.calls[0][0].clientRunId).toBe('a')
+    // not counted as an accepted run, not a failure
+    expect(onSynced).toHaveBeenCalledTimes(1)
+    expect(onSynced.mock.calls[0][0].clientRunId).toBe('b')
+    expect(out.failed).toBe(0)
+    await flushOutbox({ userId: 'u1', send })
+    expect(send).toHaveBeenCalledTimes(2) // 'a' was not tried again
+  })
+
+  it('RAID_ALREADY_FOUGHT_TODAY on a plain (non-raid) run is an ordinary failure', async () => {
+    await enqueueRun(plainRec())
+    const send = vi
+      .fn()
+      .mockRejectedValue(apiErr(409, 'RAID_ALREADY_FOUGHT_TODAY'))
+    const onRaidDayRejected = vi.fn()
+    const out = await flushOutbox({ userId: 'u1', send, onRaidDayRejected })
+    expect(onRaidDayRejected).not.toHaveBeenCalled()
+    expect(out.failed).toBe(1)
   })
 
   it('other rejections of a raid run stay FAILED (Retry only, never deleted)', async () => {

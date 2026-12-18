@@ -7,7 +7,7 @@ import {
   subscribeRaid,
   takeRaidPaymentReturn,
 } from '../state/raidStore'
-import { isRaidLive } from '../utils/raidState'
+import { isRaidLive, msUntilLocalMidnight } from '../utils/raidState'
 import { visibleInterval } from '../utils/visibleInterval'
 import { onAppActivityChange } from '../utils/appActivity'
 
@@ -108,7 +108,24 @@ export function useRaidClock(active = true) {
   useEffect(() => {
     if (!active) return undefined
     setNow(Date.now())
-    return visibleInterval(() => setNow(Date.now()), CLOCK_MS, 'raid-clock')
+    const stop = visibleInterval(
+      () => setNow(Date.now()),
+      CLOCK_MS,
+      'raid-clock'
+    )
+    // The local date changing flips the daily attack back on at once.
+    let midnight
+    const armMidnight = () => {
+      midnight = setTimeout(() => {
+        setNow(Date.now())
+        armMidnight()
+      }, msUntilLocalMidnight() + 250)
+    }
+    armMidnight()
+    return () => {
+      stop()
+      clearTimeout(midnight)
+    }
   }, [active])
   return now
 }

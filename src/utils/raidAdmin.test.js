@@ -379,3 +379,12 @@ describe('cancel raid rules', () => {
     expect(typedNameMatches('', '')).toBe(false)
   })
 })
+
+describe('raidAdminErrorMessage: image too large', () => {
+  it('shows the plain too-large message, not the generic fallback', async () => {
+    const { ImageTooLargeError } = await import('./alphaImage')
+    expect(raidAdminErrorMessage(new ImageTooLargeError())).toBe(
+      'Image is too large, use a smaller or simpler image'
+    )
+  })
+})

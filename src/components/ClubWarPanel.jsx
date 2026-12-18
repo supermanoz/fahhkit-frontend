@@ -543,7 +543,11 @@ export default function ClubWarPanel({
           )}
           <div className="club-war-vs">
             <div className={`club-war-side ${won ? 'is-winner' : ''}`}>
-              <ClubBadge name={ours.name} size={56} />
+              <ClubBadge
+                name={ours.name}
+                emblemUrl={ours.emblemUrl}
+                size={56}
+              />
               <span className="game-row-name club-name">{ours.name}</span>
               <span className="game-row-meta">
                 <IconTrophy /> {ours.trophies ?? 0}
@@ -558,7 +562,11 @@ export default function ClubWarPanel({
               <IconSwords />
             </span>
             <div className={`club-war-side ${lost ? 'is-winner' : ''}`}>
-              <ClubBadge name={theirs.name} size={56} />
+              <ClubBadge
+                name={theirs.name}
+                emblemUrl={theirs.emblemUrl}
+                size={56}
+              />
               <span className="game-row-name club-name">{theirs.name}</span>
               <span className="game-row-meta">
                 <IconTrophy /> {theirs.trophies ?? 0}
@@ -769,7 +777,11 @@ export default function ClubWarPanel({
           <div className="club-war-matchup-grid">
             <div className="club-war-matchup-col">
               <div className="club-war-matchup-col-head">
-                <ClubBadge name={ours.name} size={32} />
+                <ClubBadge
+                  name={ours.name}
+                  emblemUrl={ours.emblemUrl}
+                  size={32}
+                />
                 <span className="club-war-matchup-col-name club-name">
                   {ours.name}
                 </span>
@@ -782,7 +794,11 @@ export default function ClubWarPanel({
 
             <div className="club-war-matchup-col">
               <div className="club-war-matchup-col-head">
-                <ClubBadge name={theirs.name || '?'} size={32} />
+                <ClubBadge
+                  name={theirs.name || '?'}
+                  emblemUrl={theirs.emblemUrl}
+                  size={32}
+                />
                 <span className="club-war-matchup-col-name club-name">
                   {theirs.name || 'Unknown club'}
                 </span>
@@ -833,6 +849,8 @@ export default function ClubWarPanel({
           </span>
           <ClubBadge
             name={club.name}
+            clubId={club.id}
+            emblemUrl={club.emblemUrl}
             size={84}
             className="club-war-searching"
           />
@@ -875,7 +893,12 @@ export default function ClubWarPanel({
     return (
       <div className="game-cards">
         <section className="game-card game-card-dark club-war-banner">
-          <ClubBadge name={club.name} size={84} />
+          <ClubBadge
+            name={club.name}
+            clubId={club.id}
+            emblemUrl={club.emblemUrl}
+            size={84}
+          />
           <h3 className="game-card-title">War Already Underway</h3>
           <p className="game-row-meta club-war-sub">
             The server says {club.name} already has a war queued, in prep, or in
@@ -908,7 +931,12 @@ export default function ClubWarPanel({
     <div className="game-cards">
       {!isLeader ? (
         <section className="game-card game-card-dark club-war-banner">
-          <ClubBadge name={club.name} size={84} />
+          <ClubBadge
+            name={club.name}
+            clubId={club.id}
+            emblemUrl={club.emblemUrl}
+            size={84}
+          />
           <h3 className="game-card-title">No War Right Now</h3>
           <p className="game-row-meta club-war-sub">
             Your club captain picks the squad and starts the search. If
@@ -918,7 +946,12 @@ export default function ClubWarPanel({
         </section>
       ) : eligibleSizes.length === 0 ? (
         <section className="game-card game-card-dark club-war-banner">
-          <ClubBadge name={club.name} size={84} />
+          <ClubBadge
+            name={club.name}
+            clubId={club.id}
+            emblemUrl={club.emblemUrl}
+            size={84}
+          />
           <h3 className="game-card-title">Recruit to Go to War</h3>
           <p className="game-row-meta club-war-sub">
             Wars need a squad of at least {CLUB_WAR_SQUAD_SIZES[0]}. You have{' '}
@@ -962,6 +995,7 @@ export default function ClubWarPanel({
             <GameButton
               variant="neutral"
               size="sm"
+              className="club-war-autopick"
               onClick={() =>
                 setSelected(roster.slice(0, size).map((m) => m.userId))
               }

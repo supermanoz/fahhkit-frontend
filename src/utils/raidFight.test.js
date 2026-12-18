@@ -17,6 +17,8 @@ import {
   fightBlockReason,
   isRaidRecord,
   isRaidRun,
+  ATTACKED_TODAY_BLOCKS,
+  alreadyAttackedToday,
   preflightFight,
   readFightBlock,
 } from './raidFight'
@@ -32,10 +34,12 @@ const raid = (o = {}) => ({
   iHaveFought: false,
   ...o,
 })
+const TODAY_RUN = new Date(NOW - 2 * 3600e3).toISOString() // earlier today
+const YESTERDAY_RUN = new Date(NOW - 26 * 3600e3).toISOString()
 const rec = (o = {}, eventId = 'e1', status = 'waiting') => ({
   clientRunId: 'run-1',
   status,
-  summary: { mode: 'raid', eventId, ...o },
+  summary: { mode: 'raid', eventId, startedAt: TODAY_RUN, ...o },
 })
 
 beforeEach(() => {
@@ -61,7 +65,7 @@ describe('is it a raid run?', () => {
 })
 
 describe('fightBlockReason', () => {
-  const ev = { eventId: 'e1' }
+  const ev = { eventId: 'e1', now: NOW }
   it('nothing around: no block', () => {
     expect(fightBlockReason(ev)).toBeNull()
     expect(
@@ -90,13 +94,23 @@ describe('fightBlockReason', () => {
     ).toBeNull()
   })
   it('a finished raid run waiting to be submitted', () => {
-    const pendingRun = { isRaid: true, eventId: 'e1' }
+    const pendingRun = { isRaid: true, eventId: 'e1', startedAt: TODAY_RUN }
     expect(
       fightBlockReason({ ...ev, tracker: { status: 'idle', pendingRun } })
     ).toBe('pending')
   })
+  it("yesterday's pending run does not block today", () => {
+    const pendingRun = {
+      isRaid: true,
+      eventId: 'e1',
+      startedAt: YESTERDAY_RUN,
+    }
+    expect(
+      fightBlockReason({ ...ev, tracker: { status: 'idle', pendingRun } })
+    ).toBeNull()
+  })
   it("another event's pending raid run does not block this one", () => {
-    const pendingRun = { isRaid: true, eventId: 'other' }
+    const pendingRun = { isRaid: true, eventId: 'other', startedAt: TODAY_RUN }
     expect(
       fightBlockReason({ ...ev, tracker: { status: 'idle', pendingRun } })
     ).toBeNull()
@@ -108,21 +122,121 @@ describe('fightBlockReason', () => {
     expect(
       fightBlockReason({
         ...ev,
-        activeRun: { isRaid: true, eventId: 'e1', stopped: true },
+        activeRun: {
+          isRaid: true,
+          eventId: 'e1',
+          stopped: true,
+          startedAt: TODAY_RUN,
+        },
       })
     ).toBe('pending')
+    // yesterday's stopped run is not today's attack
+    expect(
+      fightBlockReason({
+        ...ev,
+        activeRun: {
+          isRaid: true,
+          eventId: 'e1',
+          stopped: true,
+          startedAt: YESTERDAY_RUN,
+        },
+      })
+    ).toBeNull()
     expect(
       fightBlockReason({ ...ev, activeRun: { isRaid: false, eventId: 'e1' } })
     ).toBeNull()
   })
-  it.each(['waiting', 'uploading', 'done', 'failed'])(
-    'an outbox record in status %s blocks',
+  it.each(['waiting', 'uploading', 'failed'])(
+    "today's outbox record in status %s blocks (queued)",
     (status) => {
       expect(fightBlockReason({ ...ev, outbox: [rec({}, 'e1', status)] })).toBe(
         'queued'
       )
     }
   )
+  it("today's DONE outbox record blocks as 'today'", () => {
+    expect(fightBlockReason({ ...ev, outbox: [rec({}, 'e1', 'done')] })).toBe(
+      'today'
+    )
+  })
+  it("yesterday's outbox records never block, whatever their status", () => {
+    for (const status of ['waiting', 'uploading', 'failed', 'done']) {
+      expect(
+        fightBlockReason({
+          ...ev,
+          outbox: [rec({ startedAt: YESTERDAY_RUN }, 'e1', status)],
+        })
+      ).toBeNull()
+    }
+  })
+  it('a record with no summary.startedAt falls back to createdAt', () => {
+    const r = rec({ startedAt: undefined })
+    expect(
+      fightBlockReason({
+        ...ev,
+        outbox: [{ ...r, createdAt: YESTERDAY_RUN }],
+      })
+    ).toBeNull()
+    expect(
+      fightBlockReason({ ...ev, outbox: [{ ...r, createdAt: TODAY_RUN }] })
+    ).toBe('queued')
+  })
+  it('the local date decides, not 24 hours: just after local midnight', () => {
+    const before = new Date(2026, 11, 16, 23, 59, 0).getTime()
+    const after = new Date(2026, 11, 17, 0, 1, 0).getTime()
+    const o = [
+      rec({ startedAt: new Date(before).toISOString() }, 'e1', 'failed'),
+    ]
+    expect(fightBlockReason({ eventId: 'e1', outbox: o, now: before })).toBe(
+      'queued'
+    )
+    expect(
+      fightBlockReason({ eventId: 'e1', outbox: o, now: after })
+    ).toBeNull()
+  })
+  it('the server attackedToday blocks; false is preferred over a DONE record', () => {
+    expect(
+      fightBlockReason({ ...ev, raid: raid({ attackedToday: true }) })
+    ).toBe('today')
+    expect(
+      fightBlockReason({ ...ev, raid: raid({ attackedToday: false }) })
+    ).toBeNull()
+    expect(
+      fightBlockReason({
+        ...ev,
+        raid: raid({ attackedToday: false }),
+        outbox: [rec({}, 'e1', 'done')],
+      })
+    ).toBeNull()
+    // an unsent record still blocks even if the server says false
+    expect(
+      fightBlockReason({
+        ...ev,
+        raid: raid({ attackedToday: false }),
+        outbox: [rec({}, 'e1', 'waiting')],
+      })
+    ).toBe('queued')
+  })
+  it('a server attackedToday read on an earlier day is stale', () => {
+    expect(
+      fightBlockReason({
+        ...ev,
+        raid: raid({ attackedToday: true, attackedDay: '2026-12-15' }),
+      })
+    ).toBeNull()
+    expect(
+      fightBlockReason({
+        ...ev,
+        raid: raid({ attackedToday: true, attackedDay: '2026-12-16' }),
+        now: new Date(2026, 11, 16, 12).getTime(),
+      })
+    ).toBe('today')
+  })
+  it('iHaveFought (ever) never blocks by itself', () => {
+    expect(
+      fightBlockReason({ ...ev, raid: raid({ iHaveFought: true }) })
+    ).toBeNull()
+  })
   it('an outbox record of another event, or a non-raid run, does not', () => {
     expect(fightBlockReason({ ...ev, outbox: [rec({}, 'other')] })).toBeNull()
     expect(
@@ -130,10 +244,12 @@ describe('fightBlockReason', () => {
     ).toBeNull()
   })
   it('every reason has player-facing copy', () => {
-    for (const r of ['running', 'pending', 'queued']) {
+    for (const r of ['running', 'pending', 'queued', 'today']) {
       expect(FIGHT_BLOCK_COPY[r]).toBeTruthy()
       expect(PREFLIGHT_COPY[r]).toBe(FIGHT_BLOCK_COPY[r])
     }
+    expect(FIGHT_BLOCK_COPY.today).toMatch(/Come back tomorrow/)
+    expect(ATTACKED_TODAY_BLOCKS).toEqual(['today', 'pending', 'queued'])
   })
 })
 
@@ -143,13 +259,16 @@ describe('readFightBlock (reads the disk at the tap)', () => {
       isRaid: true,
       eventId: 'e1',
       stopped: true,
+      startedAt: TODAY_RUN,
     })
-    expect(await readFightBlock({ eventId: 'e1', userId: 'u1' })).toBe(
-      'pending'
-    )
+    expect(
+      await readFightBlock({ eventId: 'e1', userId: 'u1', now: NOW })
+    ).toBe('pending')
     run.loadActiveRun.mockReturnValue(null)
     outbox.listOutbox.mockResolvedValue([rec({}, 'e1', 'failed')])
-    expect(await readFightBlock({ eventId: 'e1', userId: 'u1' })).toBe('queued')
+    expect(
+      await readFightBlock({ eventId: 'e1', userId: 'u1', now: NOW })
+    ).toBe('queued')
     expect(outbox.listOutbox).toHaveBeenCalledWith('u1')
   })
   it('an unreadable outbox never lets a second fight through', async () => {
@@ -201,11 +320,40 @@ describe('preflightFight (the Fight tap)', () => {
       await preflightFight({ offline: false, refresh, userId: 'u1', now: NOW })
     ).toEqual({ ok: false, reason: 'unreachable' })
   })
-  it('already fought: refused (even though the cached raid said no)', async () => {
-    const refresh = vi.fn().mockResolvedValue(raid({ iHaveFought: true }))
+  it('attackedToday from the fresh read: refused with "come back tomorrow"', async () => {
+    const refresh = vi.fn().mockResolvedValue(raid({ attackedToday: true }))
     expect(
       await preflightFight({ offline: false, refresh, userId: 'u1', now: NOW })
-    ).toEqual({ ok: false, reason: 'fought' })
+    ).toEqual({ ok: false, reason: 'today' })
+  })
+  it("fought on an earlier day (iHaveFought) does not stop today's attack", async () => {
+    const refresh = vi.fn().mockResolvedValue(raid({ iHaveFought: true }))
+    expect(
+      (
+        await preflightFight({
+          offline: false,
+          refresh,
+          userId: 'u1',
+          now: NOW,
+        })
+      ).ok
+    ).toBe(true)
+  })
+  it("attackedToday false wins over yesterday's record", async () => {
+    outbox.listOutbox.mockResolvedValue([
+      rec({ startedAt: YESTERDAY_RUN }, 'e1', 'done'),
+    ])
+    const refresh = vi.fn().mockResolvedValue(raid({ attackedToday: false }))
+    expect(
+      (
+        await preflightFight({
+          offline: false,
+          refresh,
+          userId: 'u1',
+          now: NOW,
+        })
+      ).ok
+    ).toBe(true)
   })
   it.each([
     ['ended by time', { endsAt: '2026-12-15T10:00:00Z' }],
@@ -216,10 +364,10 @@ describe('preflightFight (the Fight tap)', () => {
       await preflightFight({ offline: false, refresh, userId: 'u1', now: NOW })
     ).toEqual({ ok: false, reason: 'ended' })
   })
-  it('fought wins over ended (the more useful message)', async () => {
+  it('ended wins over "attacked today" (the raid is over)', async () => {
     const refresh = vi
       .fn()
-      .mockResolvedValue(raid({ iHaveFought: true, defeated: true }))
+      .mockResolvedValue(raid({ attackedToday: true, defeated: true }))
     expect(
       (
         await preflightFight({
@@ -229,7 +377,7 @@ describe('preflightFight (the Fight tap)', () => {
           now: NOW,
         })
       ).reason
-    ).toBe('fought')
+    ).toBe('ended')
   })
   it('not registered: refused', async () => {
     const refresh = vi.fn().mockResolvedValue(raid({ iAmRegistered: false }))
@@ -244,7 +392,10 @@ describe('preflightFight (the Fight tap)', () => {
   })
   it('a pending raid run in the tracker: refused', async () => {
     const { call } = go({
-      tracker: { status: 'idle', pendingRun: { isRaid: true, eventId: 'e1' } },
+      tracker: {
+        status: 'idle',
+        pendingRun: { isRaid: true, eventId: 'e1', startedAt: TODAY_RUN },
+      },
     })
     expect(await call()).toEqual({ ok: false, reason: 'pending' })
   })
@@ -254,7 +405,7 @@ describe('preflightFight (the Fight tap)', () => {
       'unreachable',
       'none',
       'ended',
-      'fought',
+      'today',
       'not-registered',
     ]) {
       expect(PREFLIGHT_COPY[r]).toBeTruthy()
@@ -274,6 +425,18 @@ describe('discard and upload rules', () => {
     expect(alreadyUploaded({ errorCode: 'EVENT_ENDED' })).toBe(false)
     expect(alreadyUploaded({ status: 409 })).toBe(false)
     expect(alreadyUploaded(null)).toBe(false)
+  })
+  it('RAID_ALREADY_FOUGHT_TODAY is its own answer, never "uploaded"', () => {
+    expect(
+      alreadyAttackedToday({ errorCode: 'RAID_ALREADY_FOUGHT_TODAY' })
+    ).toBe(true)
+    expect(alreadyAttackedToday({ errorCode: 'RUN_ALREADY_EXISTS' })).toBe(
+      false
+    )
+    expect(alreadyUploaded({ errorCode: 'RAID_ALREADY_FOUGHT_TODAY' })).toBe(
+      false
+    )
+    expect(alreadyAttackedToday(null)).toBe(false)
   })
   it('the "fight not spent" codes are the ones refused before saving', () => {
     expect([...RAID_NOT_SPENT_CODES].sort()).toEqual(

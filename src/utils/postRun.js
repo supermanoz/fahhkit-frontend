@@ -75,7 +75,7 @@ export function submittedCopy(mode, { warPoints = null } = {}) {
     case POST_RUN_MODE.RAID:
       return {
         title: 'Run submitted!',
-        note: '🐉 Your hit on the boss is being counted. This was your one run.',
+        note: '🐉 Your hit on the boss is being counted. Come back tomorrow for another attack.',
       }
     default:
       return { title: 'Run submitted!', note: null }

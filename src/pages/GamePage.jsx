@@ -428,6 +428,9 @@ import { applyLiveRaid } from '../state/raidStore'
 import { isChipVisible, isComingSoonVisible } from '../utils/raidState'
 import {
   PREFLIGHT_COPY,
+  ATTACKED_TODAY_BLOCKS,
+  ATTACKED_TODAY_MESSAGE,
+  alreadyAttackedToday,
   alreadyUploaded,
   canDiscardRaidRun,
   fightBlockReason,
@@ -443,6 +446,13 @@ import RaidRejectedDiscardConfirm from '../components/raid/RaidRejectedDiscardCo
 import RaidChip from '../components/raid/RaidChip'
 import { RaidSoonChip, RaidSoonDialog } from '../components/raid/RaidComingSoon'
 import RaidDefeatPopup from '../components/raid/RaidDefeatPopup'
+import SeasonWinnersSection, {
+  SeasonWinnersEmpty,
+} from '../components/season/SeasonWinnersSection'
+import SeasonRankingScreen from '../components/season/SeasonRankingScreen'
+import SeasonResultPopup from '../components/season/SeasonResultPopup'
+import { useSeasonWinners } from '../hooks/useSeasonWinners'
+import { useSeasonResultPopup } from '../hooks/useSeasonResultPopup'
 import RaidRewardPicker from '../components/raid/RaidRewardPicker'
 import { useRaidPopup } from '../hooks/useRaidPopup'
 import { raidBackTarget } from '../utils/raidPopup'
@@ -1057,6 +1067,10 @@ function GamePageInner() {
   // Set when a club leaderboard row is tapped - the Club tab jumps straight
   // to that club's info instead of wherever it was left.
   const [openClubId, setOpenClubId] = useState(null)
+  // Where a viewed route was opened from ('club-routes'), and the Club
+  // section to reopen on when its popup closes.
+  const routeReturnRef = useRef(null)
+  const [clubStartSection, setClubStartSection] = useState(null)
   const [storeCatalog, setStoreCatalog] = useState([])
   const [shopSection, setShopSection] = useState('heroes')
 
@@ -1187,8 +1201,15 @@ function GamePageInner() {
   const territoryPopupBackRef = useRef({ open: false, close: () => {} })
   // Boss raid screen: Android Back closes it, same as its back arrow.
   const raidBackRef = useRef({ open: false, close: () => {} })
+  // Season popup ("Season N ended") and the full season ranking screen.
+  const seasonPopupBackRef = useRef({ open: false, close: () => {} })
+  const seasonRankingBackRef = useRef({ open: false, close: () => {} })
   const backButton = useAndroidBackButton({
     layers: [
+      {
+        isOpen: () => seasonPopupBackRef.current.open,
+        close: () => seasonPopupBackRef.current.close(),
+      },
       {
         isOpen: () => focusBackRef.current.open,
         close: () => focusBackRef.current.close(),
@@ -1242,6 +1263,10 @@ function GamePageInner() {
         close: () => setViewingProfile(null),
       },
       {
+        isOpen: () => seasonRankingBackRef.current.open,
+        close: () => seasonRankingBackRef.current.close(),
+      },
+      {
         isOpen: () => menuOpen,
         close: () =>
           menuTabRef.current === 'race'
@@ -1280,6 +1305,7 @@ function GamePageInner() {
     userId: user?.id ?? null,
     send: (payload) => createRun(payload),
     onSynced: handleSyncedRun,
+    onRaidDayRejected: handleRaidDayRejected,
   })
   // A run that ENDS (or is found stopped after an app kill) while offline goes
   // straight to the outbox. Runs below the minimum keep the normal card, which
@@ -2758,7 +2784,7 @@ function GamePageInner() {
   const [raidOpen, setRaidOpen] = useState(false)
   // "Coming soon" dialog (only reachable from the placeholder chip).
   const [raidSoonOpen, setRaidSoonOpen] = useState(false)
-  // "One run only" confirm (the raid, once the server said the fight is open)
+  // "One attack per day" confirm (the raid, once the server said the fight is open)
   // and the Fight tap's own busy flag.
   const [raidFightConfirm, setRaidFightConfirm] = useState(null)
   const [raidFightBusy, setRaidFightBusy] = useState(false)
@@ -3328,6 +3354,17 @@ function GamePageInner() {
     [clubScope]
   )
   const leaderboardOpen = menuOpen && menuTab === 'leaderboard'
+  // Last season's winners (above the live list). Errors / no history -> null
+  // and the section is simply not rendered.
+  const seasonWinners = useSeasonWinners({
+    enabled: leaderboardOpen,
+    userId: isAuthed ? (user?.id ?? null) : null,
+  })
+  const [seasonRankingOpen, setSeasonRankingOpen] = useState(false)
+  seasonRankingBackRef.current = {
+    open: seasonRankingOpen,
+    close: () => setSeasonRankingOpen(false),
+  }
   const lb = useLeaderboardPages(leaderboardSource, {
     active: leaderboardOpen && leaderboardMode === 'club',
   })
@@ -3414,7 +3451,14 @@ function GamePageInner() {
         ? {
             rank: myClubRow?.rank ?? null,
             name: profile.clubName,
-            badge: <ClubBadge name={profile.clubName} size={40} />,
+            badge: (
+              <ClubBadge
+                name={profile.clubName}
+                clubId={myClubRow?.clubId}
+                emblemUrl={myClubRow?.emblemUrl}
+                size={40}
+              />
+            ),
             area: (
               <span className="lb-trophy-stat">
                 <ClubTrophyIcon size={26} />
@@ -3830,10 +3874,12 @@ function GamePageInner() {
 
   // Shared by Me > My Routes and Club > Shared Routes - only getRoute()
   // carries the full point list the other two list endpoints don't.
-  async function handleViewRoute(routeId) {
+  async function handleViewRoute(routeId, opts) {
     setLoadingRouteId(routeId)
     try {
       const detail = await getRoute(routeId)
+      // Opened from Club > Shared Routes: closing the popup comes back there.
+      routeReturnRef.current = opts?.returnTo ?? null
       setViewingRoute(detail)
       setMenuOpen(false)
     } catch {
@@ -3844,8 +3890,15 @@ function GamePageInner() {
   }
 
   function handleCloseViewingRoute() {
+    const returnTo = routeReturnRef.current
+    routeReturnRef.current = null
     setViewingRoute(null)
     setMyRoutesError(null)
+    if (returnTo === 'club-routes') {
+      setClubStartSection('routes')
+      setMenuOpen(true)
+      switchTab('club')
+    }
   }
 
   function handleOpenClubsFromRoutes() {
@@ -4146,7 +4199,7 @@ function GamePageInner() {
 
   // ---- Boss raid: the one-run fight ------------------------------------------
   // Fight tap: a connection and a FRESH read of the raid first (utils/
-  // raidFight.js preflightFight) - only then the "One run only" confirm.
+  // raidFight.js preflightFight) - only then the "One attack per day. Ready?" confirm.
   async function handleFightRaid() {
     if (raidFightBusy || raidFightStartingRef.current) return
     if (tracker.status !== 'idle' || tracker.pendingRun || indoor.active) {
@@ -4239,15 +4292,26 @@ function GamePageInner() {
     }, 5000)
   }
 
+  // The server refused a raid run with RAID_ALREADY_FOUGHT_TODAY: the player
+  // already attacked today. Nothing to retry; read the raid again (it now says
+  // attackedToday) and say so calmly.
+  function handleRaidDayRejected() {
+    toast.push(ATTACKED_TODAY_MESSAGE, { type: 'info', duration: 5000 })
+    raidFeed.refresh({ fresh: true })
+  }
+
   // Upload answered RUN_ALREADY_EXISTS for a raid run: the server already has
   // the player's run, so it is uploaded - close it out like a saved run.
-  async function finishRaidAlreadyUploaded(run) {
+  async function finishRaidAlreadyUploaded(
+    run,
+    message = 'Your boss fight was already counted'
+  ) {
     markRunClosed(run.clientRunId)
     await discardDraft()
     setSaving(false)
     setSaveError(null)
-    toast.push('Your boss fight was already counted', {
-      type: 'success',
+    toast.push(message, {
+      type: message === ATTACKED_TODAY_MESSAGE ? 'info' : 'success',
       duration: 4500,
     })
     await raidFeed.refresh({ fresh: true })
@@ -5199,6 +5263,12 @@ function GamePageInner() {
         await finishRaidAlreadyUploaded(pendingRun)
         return
       }
+      // Already attacked today: done the same way (closed, never retried),
+      // with a calm message instead of "counted".
+      if (isRaidRun(pendingRun) && alreadyAttackedToday(err)) {
+        await finishRaidAlreadyUploaded(pendingRun, ATTACKED_TODAY_MESSAGE)
+        return
+      }
       // No connection: not a failure - the run goes to the outbox and uploads
       // by itself when the connection is back.
       if (isNetworkError(err) && user?.id) {
@@ -6046,6 +6116,22 @@ function GamePageInner() {
   // popup, the welcome bonus and the walkthrough; claim refreshes balance/XP.
   // Boss raid: the defeat popup (once per raid) and the reward picker. After
   // rollout / welcome / walkthrough, before the daily reward (popupQueue.js).
+  // "Season N ended" (once per season and player): after rollout / welcome /
+  // walkthrough, before the raid popups and the daily reward.
+  const seasonResult = useSeasonResultPopup({
+    userId: isAuthed ? user?.id : null,
+    blocked:
+      popupBase ||
+      popupBlockedBy('seasonResult', {
+        rollout: rolloutStatus.showModal,
+        welcome: welcomeBonus.holdsQueue,
+        tour: tour.active || tour.pending,
+      }),
+  })
+  seasonPopupBackRef.current = {
+    open: seasonResult.result !== null,
+    close: seasonResult.close,
+  }
   const raidPopup = useRaidPopup({
     userId: isAuthed ? user?.id : null,
     raid,
@@ -6055,6 +6141,7 @@ function GamePageInner() {
         rollout: rolloutStatus.showModal,
         welcome: welcomeBonus.holdsQueue,
         tour: tour.active || tour.pending,
+        seasonResult: seasonResult.holdsQueue,
       }),
   })
   // Android Back, topmost first: the fight confirm, then the defeat popup /
@@ -6089,6 +6176,7 @@ function GamePageInner() {
         rollout: rolloutStatus.showModal,
         welcome: welcomeBonus.holdsQueue,
         tour: tour.active || tour.pending,
+        seasonResult: seasonResult.holdsQueue,
         raid: raidPopup.holdsQueue,
       }),
     onClaimed: (result) => {
@@ -6141,6 +6229,7 @@ function GamePageInner() {
       rolloutStatus.showModal ||
       welcomeBonus.holdsQueue ||
       raidPopup.kind !== null ||
+      seasonResult.holdsQueue ||
       dailyReward.state.open ||
       tour.active,
     // Any overlay / detail view over the map: the territory card and focus
@@ -6189,6 +6278,22 @@ function GamePageInner() {
   const raidChipSlotFree =
     RAID_ENABLED && isAuthed && !popupBase && ambientAllowed(hudHolding)
   const raidChipVisible = raidChipSlotFree && isChipVisible(raid, raidNow)
+  // Why a new boss attack can't start right now (one per local day), or null.
+  // Shared by the chip and the raid screen; `raidNow` also flips it at
+  // midnight (hooks/useRaid.js useRaidClock).
+  const raidFightBlock = raid
+    ? fightBlockReason({
+        eventId: raid.eventId,
+        tracker: {
+          status: tracker.status,
+          isRaid: tracker.isRaid,
+          pendingRun: tracker.pendingRun,
+        },
+        outbox: runSync.runs,
+        raid,
+        now: raidNow,
+      })
+    : null
   // Same slot, same rules; only for a confirmed "no raid" answer. When a raid
   // arrives both flags flip in the same render, so the live chip simply
   // takes its place.
@@ -6638,7 +6743,12 @@ function GamePageInner() {
           />
         )}
       {raidChipVisible && (
-        <RaidChip raid={raid} now={raidNow} onOpen={() => setRaidOpen(true)} />
+        <RaidChip
+          raid={raid}
+          now={raidNow}
+          attackedToday={ATTACKED_TODAY_BLOCKS.includes(raidFightBlock)}
+          onOpen={() => setRaidOpen(true)}
+        />
       )}
       {raidSoonVisible && <RaidSoonChip onOpen={() => setRaidSoonOpen(true)} />}
       {RAID_ENABLED && (
@@ -6657,15 +6767,27 @@ function GamePageInner() {
           onFight={handleFightRaid}
           onOpenRewards={raidPopup.openPicker}
           fightBusy={raidFightBusy}
-          fightBlock={fightBlockReason({
-            eventId: raid.eventId,
-            tracker: {
-              status: tracker.status,
-              isRaid: tracker.isRaid,
-              pendingRun: tracker.pendingRun,
-            },
-            outbox: runSync.runs,
-          })}
+          fightBlock={raidFightBlock}
+        />
+      )}
+      {seasonRankingOpen && seasonWinners.seasonNumber != null && (
+        <SeasonRankingScreen
+          history={seasonWinners.history}
+          initialSeason={seasonWinners.seasonNumber}
+          onOpenPlayer={setViewingProfile}
+          onClose={() => setSeasonRankingOpen(false)}
+        />
+      )}
+      {seasonResult.result && (
+        <SeasonResultPopup
+          result={seasonResult.result}
+          onClose={seasonResult.close}
+          onSeeWinners={() => {
+            seasonResult.close()
+            setMenuTab('leaderboard')
+            setMenuOpen(true)
+            setSeasonRankingOpen(true)
+          }}
         />
       )}
       {RAID_ENABLED && raid && raidPopup.kind === 'defeat' && (
@@ -8301,6 +8423,19 @@ function GamePageInner() {
               <>
                 <div className="game-menu-panel game-cards lb-panel">
                   <SponsorBannerCarousel />
+                  {seasonWinners.winners ? (
+                    <SeasonWinnersSection
+                      seasonNumber={seasonWinners.seasonNumber}
+                      winners={seasonWinners.winners}
+                      onOpenPlayer={setViewingProfile}
+                      onSeeAll={() => setSeasonRankingOpen(true)}
+                    />
+                  ) : seasonWinners.status === 'empty' ||
+                    seasonWinners.status === 'error' ? (
+                    <SeasonWinnersEmpty
+                      failed={seasonWinners.status === 'error'}
+                    />
+                  ) : null}
                   <section className="game-card game-card-dark">
                     <div
                       className="game-menu-subtabs game-shop-tabs game-leaderboard-mode"
@@ -8540,7 +8675,14 @@ function GamePageInner() {
                           key: entry.clubId,
                           rank: entry.rank,
                           name: entry.clubName,
-                          badge: <ClubBadge name={entry.clubName} size={40} />,
+                          badge: (
+                            <ClubBadge
+                              name={entry.clubName}
+                              clubId={entry.clubId}
+                              emblemUrl={entry.emblemUrl}
+                              size={40}
+                            />
+                          ),
                           area: (
                             <span className="lb-trophy-stat">
                               <ClubTrophyIcon size={26} />
@@ -8580,6 +8722,8 @@ function GamePageInner() {
                   openClubId={openClubId}
                   onOpenClubHandled={() => setOpenClubId(null)}
                   onViewRoute={handleViewRoute}
+                  initialSection={clubStartSection}
+                  onInitialSectionHandled={() => setClubStartSection(null)}
                   onGetCoins={openCoinShop}
                   chat={profile?.clubName ? clubChat : null}
                 />
@@ -9219,6 +9363,7 @@ function GamePageInner() {
                 : viewingProfile.profilePictureUrl
             }
             onClose={() => setViewingProfile(null)}
+            onMissing={() => setViewingProfile(null)}
             onOpenRun={handleViewRun}
             mapBlocked={runBusy}
             onShowOnMap={(row) =>

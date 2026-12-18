@@ -19,6 +19,34 @@ export function raidMsLeft(raid, now = Date.now()) {
   return Number.isFinite(ends) ? Math.max(0, ends - now) : 0
 }
 
+// ---- one attack per calendar day (the player's LOCAL date) ------------------
+// `iHaveFought` still means "ever fought"; today's state is separate.
+export const localDayKey = (ms = Date.now()) => {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
+}
+// Was a run that started at `startedAt` (ISO / Date / ms) started on `now`'s
+// local date? Yesterday's never counts.
+export function startedToday(startedAt, now = Date.now()) {
+  if (startedAt == null) return false
+  const t = new Date(startedAt).getTime()
+  return Number.isFinite(t) && localDayKey(t) === localDayKey(now)
+}
+// Ms from `now` to the next local midnight (> 0).
+export function msUntilLocalMidnight(now = Date.now()) {
+  const d = new Date(now)
+  return (
+    new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - now
+  )
+}
+// The server's `attackedToday` (when it sends one) says the player attacked
+// today. It was true on the day it was read: after local midnight it is stale
+// until the next read (the store stamps `attackedDay`).
+export function isAttackedToday(raid, now = Date.now()) {
+  if (!raid || raid.attackedToday !== true) return false
+  return raid.attackedDay == null || raid.attackedDay === localDayKey(now)
+}
+
 // The main-screen chip: only while a raid is live, or once it is over for a
 // player who took part (it then says "Fought ✓", with a crown if defeated).
 // Never for a raid that ended without this player fighting.
@@ -38,20 +66,27 @@ export const RAID_ACTION = Object.freeze({
   JOIN: 'join',
   PAY: 'pay',
   FIGHT: 'fight',
-  FOUGHT: 'fought',
+  ATTACKED: 'attacked',
   DEFEATED: 'defeated',
 })
 
 // What the big button on the raid screen is. `entryFee` (number, 0 / absent =
 // free) is not on the raid itself: the screen takes it from the event.
 //   over (defeated or ended)  -> DEFEATED (shows my damage + rank if I fought)
-//   I have fought             -> FOUGHT   (one run per player: no second go)
+//   attacked today            -> ATTACKED (one attack per day: back tomorrow)
 //   not registered            -> PAY if the raid has an entry fee, else JOIN
 //   registered, not fought    -> FIGHT
-export function raidAction(raid, { entryFee = 0, now = Date.now() } = {}) {
+export function raidAction(
+  raid,
+  {
+    entryFee = 0,
+    now = Date.now(),
+    attackedToday = isAttackedToday(raid, now),
+  } = {}
+) {
   if (!raid) return null
   if (!isRaidLive(raid, now)) return RAID_ACTION.DEFEATED
-  if (raid.iHaveFought) return RAID_ACTION.FOUGHT
+  if (attackedToday) return RAID_ACTION.ATTACKED
   if (!raid.iAmRegistered) {
     return entryFee > 0 ? RAID_ACTION.PAY : RAID_ACTION.JOIN
   }
@@ -233,4 +268,23 @@ export function formatShareOfBoss(share) {
   const pct = n * 100
   if (pct < 0.1) return '<0.1%'
   return `${pct >= 10 ? Math.round(pct) : pct.toFixed(1)}%`
+}
+
+// One pair of surrounding straight or curly quotes off a tagline, so the
+// display quotes the screen adds never double up. Inner quotes are kept.
+const QUOTE_PAIRS = [
+  ['"', '"'],
+  ["'", "'"],
+  ['\u201C', '\u201D'],
+  ['\u2018', '\u2019'],
+  ['\u201E', '\u201C'],
+  ['\u00AB', '\u00BB'],
+]
+export function cleanTagline(text) {
+  const t = String(text ?? '').trim()
+  if (t.length < 2) return t
+  for (const [open, close] of QUOTE_PAIRS) {
+    if (t.startsWith(open) && t.endsWith(close)) return t.slice(1, -1).trim()
+  }
+  return t
 }

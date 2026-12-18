@@ -7,15 +7,18 @@ afterEach(cleanup)
 const raid = { eventId: 'e1', boss: { name: 'Frost Wyrm' } }
 
 describe('RaidFightConfirm', () => {
-  it('says "one run only", names the boss and the consequence', async () => {
+  it('says "One attack per day. Ready?", names the boss and the consequence', async () => {
     render(
       <RaidFightConfirm raid={raid} onCancel={() => {}} onConfirm={() => {}} />
     )
-    expect(await screen.findByText('One run only')).toBeTruthy()
+    expect(await screen.findByText('One attack per day. Ready?')).toBeTruthy()
     const text = screen.getByTestId('raid-confirm-text').textContent
-    expect(text).toMatch(/one run/i)
+    expect(text).toMatch(/one attack per day/i)
     expect(text).toMatch(/Frost Wyrm/)
-    expect(text).toMatch(/can't fight again/i)
+    expect(text).toMatch(/tomorrow/i)
+    expect(document.body.textContent).not.toMatch(
+      /one run only|can't fight again/i
+    )
   })
 
   it('Start Fight confirms, Not yet cancels', async () => {
@@ -36,7 +39,7 @@ describe('RaidFightConfirm', () => {
     render(
       <RaidFightConfirm raid={raid} onCancel={onCancel} onConfirm={() => {}} />
     )
-    await screen.findByText('One run only')
+    await screen.findByText('One attack per day. Ready?')
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(onCancel).toHaveBeenCalled()
   })
@@ -45,7 +48,7 @@ describe('RaidFightConfirm', () => {
     render(
       <RaidFightConfirm raid={null} onCancel={() => {}} onConfirm={() => {}} />
     )
-    expect(screen.queryByText('One run only')).toBeNull()
+    expect(screen.queryByText('One attack per day. Ready?')).toBeNull()
   })
 
   it('busy: both buttons are held, so it cannot be confirmed twice', async () => {

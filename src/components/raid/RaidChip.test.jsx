@@ -30,6 +30,19 @@ describe('RaidChip', () => {
     expect(screen.queryByText('Fought')).toBeNull()
   })
 
+  it('live and not registered: the subtitle reads "Not registered"', () => {
+    render(
+      <RaidChip
+        raid={raid({ iAmRegistered: false })}
+        now={NOW}
+        onOpen={() => {}}
+      />
+    )
+    expect(screen.getByText('Not registered')).toBeTruthy()
+    expect(screen.queryByText(/Ends in/)).toBeNull()
+    expect(chip().getAttribute('aria-label')).toMatch(/Not registered/)
+  })
+
   it('tapping it opens the raid screen', () => {
     const onOpen = vi.fn()
     render(<RaidChip raid={raid()} now={NOW} onOpen={onOpen} />)
@@ -37,18 +50,45 @@ describe('RaidChip', () => {
     expect(onOpen).toHaveBeenCalledTimes(1)
   })
 
-  it('after the fight it says "Fought" with a tick (no crown while the boss lives)', () => {
+  it('attacked today: "Attacked today" with a tick (server flag), no crown', () => {
     render(
       <RaidChip
-        raid={raid({ iHaveFought: true })}
+        raid={raid({ iHaveFought: true, attackedToday: true })}
         now={NOW}
         onOpen={() => {}}
       />
     )
-    expect(screen.getByText('Fought')).toBeTruthy()
+    expect(screen.getByText('Attacked today')).toBeTruthy()
     expect(chip().querySelector('.raid-chip-check')).toBeTruthy()
     expect(chip().querySelector('.raid-chip-crown')).toBeNull()
     expect(screen.queryByText(/Ends in/)).toBeNull()
+    expect(chip().classList.contains('is-fought')).toBe(true)
+  })
+
+  it('attacked today per the phone (a run started today): same subtitle', () => {
+    render(
+      <RaidChip
+        raid={raid({ iHaveFought: true })}
+        attackedToday
+        now={NOW}
+        onOpen={() => {}}
+      />
+    )
+    expect(screen.getByText('Attacked today')).toBeTruthy()
+  })
+
+  it('fought on an earlier day only: back to the countdown (once a day)', () => {
+    render(
+      <RaidChip
+        raid={raid({ iHaveFought: true, attackedToday: false })}
+        now={NOW}
+        onOpen={() => {}}
+      />
+    )
+    expect(screen.getByText('Ends in 2d 5h')).toBeTruthy()
+    expect(screen.queryByText('Attacked today')).toBeNull()
+    expect(screen.queryByText('Fought')).toBeNull()
+    expect(chip().classList.contains('is-live')).toBe(true)
   })
 
   it('defeated and fought: gold crown, "Fought", empty HP bar', () => {

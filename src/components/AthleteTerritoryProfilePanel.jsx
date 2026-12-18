@@ -55,6 +55,9 @@ export default function AthleteTerritoryProfilePanel({
   // response's own field if the backend ever adds one there.
   profilePictureUrl = null,
   onClose,
+  // Optional: called (instead of showing an error card) when the player no
+  // longer exists (404/410) - e.g. a deleted account tapped in club chat.
+  onMissing,
   // Navigates to the Club tab for this profile's club (GamePage resolves
   // the name to a clubId - this panel never sees one).
   onViewClub,
@@ -147,6 +150,10 @@ export default function AthleteTerritoryProfilePanel({
       })
       .catch((err) => {
         if (cancelled) return
+        if (onMissing && (err?.status === 404 || err?.status === 410)) {
+          onMissing()
+          return
+        }
         logLoadFailure('GET', `/v1/territory/profile/${userId}`, err)
         // The player is still a player: render them fully with the defaults
         // (level 1, 0 XP, no club, Comet) and offer a retry, instead of a
@@ -515,7 +522,12 @@ export default function AthleteTerritoryProfilePanel({
         target={reportTarget}
         onClose={() => setReportTarget(null)}
       />
-      <BlockDialog target={blockTarget} onClose={() => setBlockTarget(null)} />
+      <BlockDialog
+        target={blockTarget}
+        onClose={() => setBlockTarget(null)}
+        // Their messages are already hidden (useBlockedMap); leave the profile.
+        onBlocked={() => onClose?.()}
+      />
     </motion.div>
   )
 }

@@ -257,7 +257,7 @@ export default function EventDetailPage() {
                   </p>
                 ) : userLoading ? (
                   <p className="event-detail-muted">Loading...</p>
-                ) : canManageEvents(user) ? (
+                ) : canManageEvents(user) && event.type !== 'RAID' ? (
                   <Link
                     to={`/events/${id}/registrations`}
                     className="btn btn-primary btn-block"
@@ -266,6 +266,14 @@ export default function EventDetailPage() {
                   </Link>
                 ) : isAuthed ? (
                   <>
+                    {canManageEvents(user) && (
+                      <Link
+                        to={`/events/${id}/registrations`}
+                        className="btn btn-outline btn-block"
+                      >
+                        View Applicants
+                      </Link>
+                    )}
                     {currentStatus === 'PENDING' && (
                       <p className="event-detail-muted">
                         Your last payment attempt didn&apos;t finish — pick up

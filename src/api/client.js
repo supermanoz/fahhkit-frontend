@@ -723,8 +723,13 @@ async function requestInner(
 
 const UNREACHABLE = 'Could not reach the server. Please try again in a moment.'
 
-export async function postForm(path, rawFormData) {
-  const formData = await compressFormDataImages(rawFormData)
+// `keepImages`: send the images exactly as given (they were already prepared,
+// e.g. transparent PNGs that must never be re-encoded as JPEG - see
+// utils/alphaImage.js); the size check below still applies.
+export async function postForm(path, rawFormData, { keepImages = false } = {}) {
+  const formData = keepImages
+    ? rawFormData
+    : await compressFormDataImages(rawFormData)
   const fileBytes = formDataFileBytes(formData)
   if (fileBytes > MAX_UPLOAD_BYTES) {
     throw new ApiError(

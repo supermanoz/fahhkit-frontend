@@ -185,9 +185,24 @@
   z-index: 1000;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background: var(--raid-night-b);
   color: var(--ink);
   font-family: var(--font-body);
+}
+/* The whole screen below the Back button is ONE scroll container: hero and
+   body scroll together, so every state reaches its last row / button. */
+.raid-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100dvh;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
 }
 .raid-hero {
   position: relative;
@@ -294,14 +309,13 @@ svg.raid-hero-art {
 .raid-body {
   position: relative;
   z-index: 1;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
   margin-top: -14px;
-  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: 16px 16px
+    calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 24px);
   border-radius: 24px 24px 0 0;
   background: var(--raid-cream);
 }
@@ -386,10 +400,10 @@ svg.raid-hero-art {
 }
 
 .raid-top {
+  flex: 0 0 auto;
   border: 3px solid var(--raid-ink);
   border-radius: 18px;
   background: #fff;
-  overflow: hidden;
 }
 .raid-top-title {
   padding: 10px 14px 6px;
@@ -398,8 +412,6 @@ svg.raid-hero-art {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 178px;
-  overflow-y: auto;
 }
 .raid-fighter {
   display: flex;
@@ -516,6 +528,32 @@ svg.raid-hero-art {
   }
 }
 
+/* ---- text on cream panels is plain ----
+   The global /game rule gives every element a stroke + hard shadow. On the
+   cream panels (stats card, result block, defeat stats) that smears dark text,
+   so these surfaces zero the two tokens the rule reads (children inherit):
+   plain ink, no outline. Labels Nunito 700 muted; values Lilita One. */
+.rf-card,
+.raid-result,
+.raid-defeat-stat {
+  --game-text-stroke-width: 0px;
+  --game-text-shadow: none;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sentence-style text keeps Nunito: the game-wide `.game-page *` display-font
+   rule (specificity 0,3,0) outranks a single class, so these are 0,4,0. */
+.game-page .raid-fight .rf-stat .rf-stat-label,
+.game-page .raid-fight .rf-hp-head .rf-hp-num,
+.game-page .raid-fight .rf-lost,
+.game-page .raid-result .raid-result-note,
+.game-page .raid-defeat .raid-defeat-stat .raid-defeat-label,
+.game-page .raid-defeat .raid-defeat-stat .raid-defeat-sub {
+  font-family: var(--font-body, 'Nunito', sans-serif);
+}
+
 /* ---- fight result (inside the run-rewards card) ---- */
 .raid-result {
   margin-top: 8px;
@@ -524,14 +562,18 @@ svg.raid-hero-art {
 .raid-result-rank {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 20px;
-  color: var(--ink);
+  font-size: 22px;
+  color: #2b2233;
+}
+.raid-result-rank strong {
+  font-weight: inherit;
 }
 .raid-result-note {
   margin: 2px 0 0;
+  font-family: var(--font-body, 'Nunito', sans-serif);
   font-size: 13px;
-  font-weight: 800;
-  color: var(--text-muted-dark);
+  font-weight: 700;
+  color: #6b5f73;
 }
 
 /* ---- small text is plain ----
@@ -547,6 +589,7 @@ svg.raid-hero-art {
 .raid-hp-pct,
 .raid-hp-sub,
 .raid-tagline,
+.raid-lore *,
 .raid-top-title,
 .raid-fighter,
 .raid-fighter *,
@@ -557,6 +600,7 @@ svg.raid-hero-art {
 .raid-note,
 .raid-error,
 .raid-hint,
+.raid-notreg-text,
 .raid-link,
 .raid-screen .terms-agreement,
 .raid-screen .terms-agreement *,
@@ -604,6 +648,23 @@ svg.raid-hero-art {
   color: var(--red-text);
 }
 
+/* ---- paid raid, not registered: plain calm text + one button ---- */
+.raid-notreg {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.raid-notreg-text {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--raid-ink);
+}
+.raid-notreg .raid-hint {
+  color: var(--raid-ink-2);
+}
+
 /* ---- in-run boss view ----
    Sits over the live map (which stays mounted underneath). Everything that
    moves is transform / opacity, started from JS with element.animate(): no
@@ -641,7 +702,11 @@ svg.raid-hero-art {
   align-items: baseline;
   gap: 8px;
   color: #fff;
-  text-shadow: 0 2px 0 rgba(31, 21, 51, 0.85);
+  /* On the map, not on a panel: white, no stroke, a soft shadow only. */
+  --game-text-stroke-width: 0px;
+  --game-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  -webkit-text-stroke-width: 0;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
 }
 .rf-hp-name {
   min-width: 0;
@@ -649,14 +714,16 @@ svg.raid-hero-art {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-display, 'Lilita One', sans-serif);
-  font-size: 18px;
+  font-size: 22px;
 }
 /* "HP / total" is never cut or wrapped; the name gives way instead. */
 .rf-hp-num {
   flex: 0 0 auto;
   white-space: nowrap;
-  font-size: 13px;
+  font-family: var(--font-body, 'Nunito', sans-serif);
+  font-size: 14px;
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 .rf-hp-bar {
   position: relative;
@@ -689,7 +756,10 @@ svg.raid-hero-art {
   font-weight: 800;
   color: #fff;
   text-align: center;
-  text-shadow: 0 1px 0 rgba(31, 21, 51, 0.85);
+  --game-text-stroke-width: 0px;
+  --game-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  -webkit-text-stroke-width: 0;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
 }
 .rf-lost:empty {
   display: none;
@@ -755,8 +825,10 @@ svg.rf-boss-img {
   font-family: var(--font-display, 'Lilita One', sans-serif);
   font-size: 28px;
   color: #ffd84a;
-  -webkit-text-stroke: 1px var(--ink, #2b2a24);
-  text-shadow: 0 2px 0 var(--ink, #2b2a24);
+  /* The one outlined text here: thin, painted behind the fill. */
+  -webkit-text-stroke: 2px var(--ink, #2b2a24);
+  paint-order: stroke fill;
+  text-shadow: none;
   opacity: 0;
   will-change: transform, opacity;
 }
@@ -790,19 +862,20 @@ svg.rf-boss-img {
   min-width: 0;
 }
 .rf-stat-label {
+  font-family: var(--font-body, 'Nunito', sans-serif);
   font-size: 12px;
-  font-weight: 800;
-  color: #6a5f4e;
+  font-weight: 700;
+  color: #6b5f73;
 }
 .rf-stat-value {
   font-family: var(--font-display, 'Lilita One', sans-serif);
-  font-size: 18px;
-  color: var(--ink, #2b2a24);
+  font-size: 22px;
+  color: #2b2233;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .rf-stat-main .rf-stat-value {
-  color: #c4241a;
-  font-size: 22px;
+  color: #c8281e;
 }
 @media (max-width: 360px) {
   .rf-card {
@@ -831,7 +904,7 @@ svg.rf-boss-img {
   margin: 0 0 8px;
   font-family: var(--font-display, 'Lilita One', sans-serif);
   font-size: 20px;
-  color: var(--ink, #2b2a24);
+  color: #2b2233;
 }
 .raid-defeat-stats {
   display: flex;
@@ -851,19 +924,21 @@ svg.rf-boss-img {
 }
 .raid-defeat-label {
   margin: 0;
+  font-family: var(--font-body, 'Nunito', sans-serif);
   font-size: 12px;
-  font-weight: 800;
-  color: #6a5f4e;
+  font-weight: 700;
+  color: #6b5f73;
 }
 .raid-defeat-value {
   font-family: var(--font-display, 'Lilita One', sans-serif);
   font-size: 26px;
-  color: #c4241a;
+  color: #c8281e;
 }
 .raid-defeat-sub {
+  font-family: var(--font-body, 'Nunito', sans-serif);
   font-size: 12px;
-  font-weight: 800;
-  color: #6a5f4e;
+  font-weight: 700;
+  color: #6b5f73;
 }
 .raid-defeat-rewards {
   margin-top: 12px;
@@ -994,4 +1069,52 @@ svg.rf-boss-img {
 }
 .raid-defeat-rewards li .raid-option-lock {
   margin-left: auto;
+}
+
+/* ---- About the boss: lore + event description (plain, muted, no outline) ---- */
+.raid-lore {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.raid-lore-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  color: var(--raid-ink);
+}
+.raid-lore-text {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.raid-lore-text.is-open {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+}
+.game-page .raid-screen .raid-lore .raid-lore-text,
+.game-page .raid-screen .raid-lore .raid-lore-toggle {
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--raid-ink-2);
+}
+.game-page .raid-screen .raid-lore .raid-lore-toggle {
+  align-self: flex-start;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
 }

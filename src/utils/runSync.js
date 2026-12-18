@@ -12,9 +12,19 @@
 //  - any other 4xx (validation, anti-cheat, too old...) -> 'failed' with the
 //    server's reason, never retried automatically, and the next run continues.
 // Every attempt is appended to the record's `attemptLog` (last 5) for support.
-import { RUN_STATUS, listOutbox, pruneDone, updateOutboxRun } from './runOutbox'
+import {
+  RUN_STATUS,
+  listOutbox,
+  pruneDone,
+  removeOutboxRun,
+  updateOutboxRun,
+} from './runOutbox'
 import { PERMANENT_RUN_CODES, runErrorMessage } from './runErrors'
-import { alreadyUploaded, isRaidRecord } from './raidFight'
+import {
+  alreadyAttackedToday,
+  alreadyUploaded,
+  isRaidRecord,
+} from './raidFight'
 
 export const BACKOFF_BASE_MS = 5000
 export const BACKOFF_MAX_MS = 5 * 60 * 1000
@@ -57,12 +67,20 @@ export function flushOutbox({
   userId,
   send,
   onSynced,
+  onRaidDayRejected,
   now = Date.now,
   force = false,
 }) {
   if (!userId) return Promise.resolve({ sent: 0, failed: 0, nextDueAt: null })
   if (flushing) return flushing
-  flushing = run({ userId, send, onSynced, now, force }).finally(() => {
+  flushing = run({
+    userId,
+    send,
+    onSynced,
+    onRaidDayRejected,
+    now,
+    force,
+  }).finally(() => {
     flushing = null
   })
   return flushing
@@ -80,7 +98,7 @@ function attemptEntry(err, at) {
   }
 }
 
-async function run({ userId, send, onSynced, now, force }) {
+async function run({ userId, send, onSynced, onRaidDayRejected, now, force }) {
   const result = { sent: 0, failed: 0, nextDueAt: null }
   await pruneDone(now())
   // An app kill mid-upload leaves 'uploading': the server either has the run
@@ -122,6 +140,14 @@ async function run({ userId, send, onSynced, now, force }) {
         })
         result.sent += 1
         onSynced?.(done, { id: null, alreadyExisted: true })
+        continue
+      }
+      // The player already attacked today: this run can never be accepted and
+      // gets no damage. It is DONE with: removed, no retry, and the caller
+      // refreshes the raid and says so calmly.
+      if (isRaidRecord(record) && alreadyAttackedToday(err)) {
+        await removeOutboxRun(record.clientRunId)
+        onRaidDayRejected?.(record)
         continue
       }
       const { kind, message } = classifyError(err)

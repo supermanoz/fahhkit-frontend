@@ -4,6 +4,7 @@ import Badge from '../game/ui/Badge'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import { canKickMember } from '../utils/clubPermissions'
 import CoinIcon from './CoinIcon'
+import ClubEmblemEditor from './ClubEmblemEditor'
 import { afterCoinChange } from '../state/coins'
 import { useEffect, useState } from 'react'
 import {
@@ -166,6 +167,11 @@ export default function ClubPanel({
   // Tapping a shared route row - GamePage fetches the full point list and
   // draws it on the map (see Me > My Routes, same callback shape).
   onViewRoute,
+  // Section to open on (GamePage sets 'routes' when the route popup opened
+  // from Shared Routes is closed, so you land back where you were). Consumed
+  // once via onInitialSectionHandled.
+  initialSection = null,
+  onInitialSectionHandled,
   // Opens the existing Fahhcoin shop (same flow as the PvP screen).
   onGetCoins,
   // Set by GamePage when a leaderboard club row is tapped - jumps straight
@@ -179,7 +185,7 @@ export default function ClubPanel({
 }) {
   // In a club: 'mine' (the club itself), 'wars' (Club Wars), or 'routes'
   // (routes clubmates have shared).
-  const [clubSection, setClubSection] = useState('mine')
+  const [clubSection, setClubSection] = useState(initialSection || 'mine')
   const [sharedRoutes, setSharedRoutes] = useState([])
   const [sharedRoutesLoaded, setSharedRoutesLoaded] = useState(false)
   const [sharedRoutesError, setSharedRoutesError] = useState(null)
@@ -605,10 +611,15 @@ export default function ClubPanel({
     }
   }, [clubSection, sharedRoutesLoaded])
 
+  useEffect(() => {
+    if (initialSection) onInitialSectionHandled?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   async function handleViewSharedRoute(routeId) {
     setLoadingRouteId(routeId)
     try {
-      await onViewRoute?.(routeId)
+      await onViewRoute?.(routeId, { returnTo: 'club-routes' })
     } finally {
       setLoadingRouteId(null)
     }
@@ -797,18 +808,13 @@ export default function ClubPanel({
                         disabled={loadingRouteId === route.id}
                         onClick={() => handleViewSharedRoute(route.id)}
                       >
-                        <span className="game-row-info">
+                        <span className="club-shared-route-text">
                           <span className="game-row-name">{route.name}</span>
-                          {hasOwner && (
-                            <span className="club-shared-route-by">
-                              by {isMineRoute ? 'You' : ownerName || 'a runner'}
-                            </span>
-                          )}
-                        </span>
-                        <span className="club-shared-route-distance">
-                          {loadingRouteId === route.id
-                            ? '…'
-                            : formatDistance(route.distanceMeters)}
+                          <span className="club-shared-route-distance">
+                            {loadingRouteId === route.id
+                              ? '…'
+                              : formatDistance(route.distanceMeters)}
+                          </span>
                         </span>
                         <IconChevronRight
                           className="club-shared-route-chevron"
@@ -884,7 +890,12 @@ export default function ClubPanel({
                         }
                       }}
                     >
-                      <ClubBadge name={club.name} size={44} />
+                      <ClubBadge
+                        name={club.name}
+                        clubId={club.id}
+                        emblemUrl={club.emblemUrl}
+                        size={44}
+                      />
                       <span className="game-row-info">
                         <span className="game-row-name club-name">
                           {club.name}
@@ -923,19 +934,35 @@ export default function ClubPanel({
           />
         ) : clubSection === 'chat' && chat ? (
           <div className="club-chat-screen">
-            <ClubChat chat={chat} myRole={myRole} />
+            <ClubChat
+              chat={chat}
+              myRole={myRole}
+              onViewProfile={onViewProfile}
+            />
           </div>
         ) : (
           <div className="game-cards">
             <section className="game-card club-card club-banner">
               <div className="club-banner-top">
-                <ClubBadge name={myClub.name} size={72} />
+                <ClubBadge
+                  name={myClub.name}
+                  clubId={myClub.id}
+                  emblemUrl={myClub.emblemUrl}
+                  size={72}
+                />
                 <div className="club-banner-info">
                   <h3 className="game-card-title club-banner-name club-name club-name-hero">
                     {myClub.name}
                   </h3>
                 </div>
               </div>
+              <ClubEmblemEditor
+                club={myClub}
+                canEdit={canManage}
+                onUploaded={(updated) =>
+                  setMyClub((prev) => ({ ...prev, ...(updated || {}) }))
+                }
+              />
               <div className="club-stats">
                 <div className="club-stat">
                   <span className="club-stat-value">
@@ -1440,7 +1467,12 @@ export default function ClubPanel({
 
         <section className="game-card club-card club-banner">
           <div className="club-banner-top">
-            <ClubBadge name={viewingClub.name} size={72} />
+            <ClubBadge
+              name={viewingClub.name}
+              clubId={viewingClub.id}
+              emblemUrl={viewingClub.emblemUrl}
+              size={72}
+            />
             <div className="club-banner-info">
               <h3 className="game-card-title club-name club-name-hero">
                 {viewingClub.name}
@@ -1748,7 +1780,12 @@ export default function ClubPanel({
                       }
                     }}
                   >
-                    <ClubBadge name={club.name} size={44} />
+                    <ClubBadge
+                      name={club.name}
+                      clubId={club.id}
+                      emblemUrl={club.emblemUrl}
+                      size={44}
+                    />
                     <span className="game-row-info">
                       <span className="game-row-name club-name">
                         {club.name}

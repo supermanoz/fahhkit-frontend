@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -27,7 +28,19 @@ vi.mock('../../utils/externalLink', async (orig) => ({
   openPaymentExternal: (...a) => ext.openPaymentExternal(...a),
 }))
 
+const flags = vi.hoisted(() => ({ pay: false }))
+vi.mock('../../config/raidAccess', async (orig) => {
+  const real = await orig()
+  return {
+    ...real,
+    get RAID_IN_APP_PAYMENT() {
+      return flags.pay
+    },
+  }
+})
+
 import { ApiError } from '../../api/client'
+import { localDayKey } from '../../utils/raidState'
 import { resetRaid, takeRaidPaymentReturn } from '../../state/raidStore'
 import RaidScreen from './RaidScreen'
 
@@ -74,6 +87,7 @@ const btn = (name) => screen.findByRole('button', { name })
 
 beforeEach(() => {
   cleanup()
+  flags.pay = false
   vi.clearAllMocks()
   resetRaid()
   api.getRaidTop.mockResolvedValue(TOP)
@@ -201,8 +215,11 @@ describe('Join (free raid, not registered)', () => {
   })
 })
 
-describe('Pay (raid with an entry fee)', () => {
+describe('Pay (raid with an entry fee) - only with RAID_IN_APP_PAYMENT on', () => {
   const unpaid = () => raid({ iAmRegistered: false })
+  beforeEach(() => {
+    flags.pay = true
+  })
 
   it('shows the fee from the event, registers, starts payment OUTSIDE the game', async () => {
     api.getEvent.mockResolvedValue({ entryFee: 250 })
@@ -212,6 +229,7 @@ describe('Pay (raid with an entry fee)', () => {
       .mockResolvedValueOnce({ paymentUrl: 'https://pay.example/x' })
     const { refresh } = show(unpaid())
     const pay = await btn('Pay Rs. 250')
+    refresh.mockClear() // the open-time read is not "after paying"
     await userEvent.click(screen.getByRole('checkbox'))
     await userEvent.click(pay)
     await waitFor(() =>
@@ -295,10 +313,158 @@ describe('Pay (raid with an entry fee)', () => {
   })
 })
 
-describe('Fight / Already fought / Defeated', () => {
+describe('paid raid, not registered (in-app payment off)', () => {
+  const unreg = (o) => raid({ iAmRegistered: false, ...o })
+  const paid = () => api.getEvent.mockResolvedValue({ entryFee: 250 })
+  const check = () => screen.findByRole('button', { name: 'Check again' })
+
+  it('shows only the calm state: no Pay, terms, price, link or payment words', async () => {
+    paid()
+    show(unreg())
+    await check()
+    expect(
+      screen.getByText("You haven't registered for this raid.")
+    ).toBeTruthy()
+    const text = document.body.textContent
+    expect(text).not.toMatch(/\bpay|payment|\bRs\b|\b250\b|price|\bfee/i)
+    expect(text).not.toMatch(/website|browser|elsewhere|outside|register at/i)
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByTestId('raid-terms-hint')).toBeNull()
+    expect(document.querySelector('a')).toBeNull()
+    expect(screen.queryByRole('button', { name: /pay|join/i })).toBeNull()
+    expect(ext.openPaymentExternal).not.toHaveBeenCalled()
+  })
+
+  it('a pending unpaid registration shows the same state, nothing about payment', async () => {
+    paid()
+    client.postJson.mockResolvedValue({
+      content: [
+        { eventId: 'e1', paymentStatus: 'PENDING', registrationId: 'r5' },
+      ],
+    })
+    show(unreg())
+    await check()
+    expect(screen.getByTestId('raid-not-registered')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/payment|pay |finish/i)
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(client.postJson.mock.calls.map((c) => c[0])).not.toContain(
+      '/v1/event/e1/register'
+    )
+  })
+
+  it('while the fee is still loading there is no Join and no price', async () => {
+    api.getEvent.mockReturnValueOnce(new Promise(() => {}))
+    show(unreg())
+    expect((await btn('Loading…')).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: /join|pay/i })).toBeNull()
+  })
+
+  it('a free raid keeps the normal Join flow', async () => {
+    api.getEvent.mockResolvedValue({ entryFee: 0 })
+    show(unreg())
+    expect(await btn('Join the raid')).toBeTruthy()
+    expect(screen.queryByTestId('raid-not-registered')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull()
+  })
+
+  it('registered still sees Fight; fought and defeated are unchanged', async () => {
+    paid()
+    show(raid())
+    await btn('Fight')
+    cleanup()
+    show(raid({ attackedToday: true }))
+    await btn('Attacked today - come back tomorrow')
+    cleanup()
+    show(raid({ defeated: true, iAmRegistered: false }))
+    await btn('Boss defeated')
+    expect(screen.queryByTestId('raid-not-registered')).toBeNull()
+  })
+
+  it('opens with a fresh /latest read', async () => {
+    paid()
+    const { refresh } = show(unreg())
+    await check()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledWith({ fresh: true })
+  })
+
+  it('a registered raid also re-reads fresh on open', async () => {
+    const { refresh } = show(raid())
+    expect(refresh).toHaveBeenCalledWith({ fresh: true })
+    await btn('Fight')
+  })
+
+  describe('Check again', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('reads fresh, shows loading, and holds 5 s between taps', async () => {
+      paid()
+      let finish
+      const { refresh } = show(unreg())
+      const b = await check()
+      refresh.mockClear()
+      refresh.mockReturnValueOnce(new Promise((r) => (finish = r)))
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      await act(async () => {
+        fireEvent.click(b)
+      })
+      expect(refresh).toHaveBeenCalledWith({ fresh: true })
+      expect(b.disabled).toBe(true)
+      expect(b.getAttribute('aria-busy') ?? 'true').toBeTruthy()
+      await act(async () => finish(null))
+      // answered, but still inside the 5 s gap
+      expect(screen.getByText('Still not registered.')).toBeTruthy()
+      expect(b.disabled).toBe(true)
+      await act(async () => {
+        fireEvent.click(b)
+      })
+      expect(refresh).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        vi.advanceTimersByTime(4900)
+      })
+      expect(b.disabled).toBe(true)
+      await act(async () => {
+        vi.advanceTimersByTime(200)
+      })
+      expect(b.disabled).toBe(false)
+      await act(async () => {
+        fireEvent.click(b)
+      })
+      expect(refresh).toHaveBeenCalledTimes(2)
+    })
+
+    it('once the raid says registered, Fight replaces the state', async () => {
+      paid()
+      const refresh = vi.fn().mockResolvedValue(null)
+      const view = render(
+        <MemoryRouter>
+          <RaidScreen raid={unreg()} userId="u1" refresh={refresh} />
+        </MemoryRouter>
+      )
+      await check()
+      view.rerender(
+        <MemoryRouter>
+          <RaidScreen raid={raid()} userId="u1" refresh={refresh} />
+        </MemoryRouter>
+      )
+      expect(await btn('Fight')).toBeTruthy()
+      expect(screen.queryByTestId('raid-not-registered')).toBeNull()
+    })
+
+    it('offline: disabled', async () => {
+      paid()
+      show(unreg(), { offline: true })
+      expect((await check()).disabled).toBe(true)
+    })
+  })
+})
+
+describe('Fight / Attacked today / Defeated', () => {
   it('registered, not fought: Fight is shown; without a handler it is not tappable', async () => {
     show()
-    expect((await btn('Fight · one run only')).disabled).toBe(true)
+    expect((await btn('Fight')).disabled).toBe(true)
     expect(screen.getByText('You · not fought yet')).toBeTruthy()
     expect(screen.getByTestId('raid-my-damage').textContent).toBe('0.0')
     // Registered: no entry reads at all.
@@ -308,22 +474,33 @@ describe('Fight / Already fought / Defeated', () => {
   it('with a handler, Fight hands over the raid', async () => {
     const onFight = vi.fn()
     show(raid(), { onFight })
-    await userEvent.click(await btn('Fight · one run only'))
+    await userEvent.click(await btn('Fight'))
     expect(onFight).toHaveBeenCalledWith(
       expect.objectContaining({ eventId: 'e1' })
     )
   })
 
+  it('a run being recorded (running): Fight is off and says why', async () => {
+    const onFight = vi.fn()
+    show(raid(), { onFight, fightBlock: 'running' })
+    const b = await btn('Fight')
+    expect(b.disabled).toBe(true)
+    fireEvent.click(b)
+    expect(onFight).not.toHaveBeenCalled()
+    expect(screen.getByTestId('raid-fight-block').textContent).toMatch(
+      /already running/i
+    )
+  })
+
   it.each([
-    ['running', /already running/i],
     ['pending', /submit it/i],
     ['queued', /saved on this phone/i],
   ])(
-    'a fight already on the phone (%s): Fight is off and says why',
+    "today's run waiting on the phone (%s): grey Attacked today, with its note",
     async (reason, note) => {
       const onFight = vi.fn()
       show(raid(), { onFight, fightBlock: reason })
-      const b = await btn('Fight · one run only')
+      const b = await btn('Attacked today - come back tomorrow')
       expect(b.disabled).toBe(true)
       fireEvent.click(b)
       expect(onFight).not.toHaveBeenCalled()
@@ -333,14 +510,14 @@ describe('Fight / Already fought / Defeated', () => {
 
   it('no block: no note, Fight is tappable', async () => {
     show(raid(), { onFight: vi.fn(), fightBlock: null })
-    expect((await btn('Fight · one run only')).disabled).toBe(false)
+    expect((await btn('Fight')).disabled).toBe(false)
     expect(screen.queryByTestId('raid-fight-block')).toBeNull()
   })
 
   it('while the tap is being checked the button is held', async () => {
     const onFight = vi.fn()
     show(raid(), { onFight, fightBusy: true })
-    const b = await btn('Fight · one run only')
+    const b = await btn('Fight')
     fireEvent.click(b)
     expect(onFight).not.toHaveBeenCalled()
   })
@@ -357,23 +534,106 @@ describe('Fight / Already fought / Defeated', () => {
 
   it('no choice waiting: no reward button', async () => {
     show(raid({ iHaveFought: true }), { onOpenRewards: vi.fn() })
-    await btn('Already fought')
+    await btn('Fight')
     expect(screen.queryByTestId('raid-choose-rewards')).toBeNull()
   })
 
   it('offline: Fight is disabled', async () => {
     show(raid(), { onFight: vi.fn(), offline: true })
-    expect((await btn('Fight · one run only')).disabled).toBe(true)
+    expect((await btn('Fight')).disabled).toBe(true)
   })
 
-  it('fought: "Already fought" with my damage and rank, no way to fight again', async () => {
-    show(raid({ iHaveFought: true, myDamage: 26.8 }), { onFight: vi.fn() })
-    expect((await btn('Already fought')).disabled).toBe(true)
-    expect(
-      screen.queryByRole('button', { name: /fight · one run/i })
-    ).toBeNull()
+  it('fought on an earlier day (iHaveFought, nothing today): Fight is on again, my rank still shows', async () => {
+    const onFight = vi.fn()
+    show(raid({ iHaveFought: true, myDamage: 26.8 }), { onFight })
+    const b = await btn('Fight')
+    expect(b.disabled).toBe(false)
+    fireEvent.click(b)
+    expect(onFight).toHaveBeenCalledTimes(1)
     expect(await screen.findByText('You · #7 of 214')).toBeTruthy()
     expect(screen.getByTestId('raid-my-damage').textContent).toBe('26.8')
+  })
+
+  it('the server\'s attackedToday: a grey "Attacked today" state with the time to local midnight', async () => {
+    const onFight = vi.fn()
+    show(raid({ iHaveFought: true, attackedToday: true }), { onFight })
+    const b = await btn('Attacked today - come back tomorrow')
+    expect(b.disabled).toBe(true)
+    expect(b.className).toMatch(/raid-btn-done/)
+    fireEvent.click(b)
+    expect(onFight).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Fight' })).toBeNull()
+    expect(screen.getByTestId('raid-reset-time').textContent).toMatch(
+      /^New attack in (\d+h \d+m|\d+m|under 1m)$/
+    )
+    // the old wording is gone
+    expect(document.body.textContent).not.toMatch(
+      /already fought|one run only/i
+    )
+  })
+
+  it.each(['today', 'pending', 'queued'])(
+    'a run that started today on this phone (%s): the same grey state',
+    async (reason) => {
+      show(raid(), { onFight: vi.fn(), fightBlock: reason })
+      expect((await btn('Attacked today - come back tomorrow')).disabled).toBe(
+        true
+      )
+      expect(screen.queryByRole('button', { name: 'Fight' })).toBeNull()
+    }
+  )
+
+  it("yesterday's runs never block: no block reason, Fight is tappable", async () => {
+    // GamePage passes fightBlock=null when only older runs exist
+    show(raid({ iHaveFought: true, attackedToday: false }), {
+      onFight: vi.fn(),
+      fightBlock: null,
+    })
+    expect((await btn('Fight')).disabled).toBe(false)
+    expect(screen.queryByTestId('raid-reset-time')).toBeNull()
+  })
+
+  describe('midnight rollover', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+    it('re-enables Fight when the local date changes, and reads the raid again', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: false })
+      vi.setSystemTime(new Date(2026, 11, 16, 23, 59, 40))
+      const day = localDayKey(Date.now())
+      const { refresh } = show(
+        raid({ attackedToday: true, attackedDay: day, iHaveFought: true }),
+        { onFight: vi.fn() }
+      )
+      await act(async () => {})
+      expect(
+        screen.getByRole('button', {
+          name: 'Attacked today - come back tomorrow',
+        })
+      ).toBeTruthy()
+      refresh.mockClear()
+      await act(async () => {
+        vi.advanceTimersByTime(21_000) // 00:00:01 - the new local day
+      })
+      const fight = screen.getByRole('button', { name: 'Fight' })
+      expect(fight.disabled).toBe(false)
+      expect(refresh).toHaveBeenCalledWith({ fresh: true })
+      expect(screen.queryByTestId('raid-reset-time')).toBeNull()
+    })
+    it('a block that is still true after midnight (a run waiting) is not cleared by the date alone', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: false })
+      vi.setSystemTime(new Date(2026, 11, 16, 23, 59, 40))
+      show(raid({ attackedToday: false }), {
+        onFight: vi.fn(),
+        fightBlock: 'running',
+      })
+      await act(async () => {})
+      await act(async () => {
+        vi.advanceTimersByTime(21_000)
+      })
+      expect(screen.getByRole('button', { name: 'Fight' }).disabled).toBe(true)
+      expect(screen.getByTestId('raid-fight-block')).toBeTruthy()
+    })
   })
 
   it('fought but the rank could not load: still shows my damage', async () => {
@@ -394,7 +654,96 @@ describe('Fight / Already fought / Defeated', () => {
 
   it('not joined and not registered says so in the "you" row', async () => {
     show(raid({ iAmRegistered: false }))
-    expect(screen.getByText('You · not joined yet')).toBeTruthy()
+    expect(screen.getByText('You · not registered')).toBeTruthy()
     await screen.findByText('Sita')
+  })
+})
+
+describe('one scroll container', () => {
+  const states = {
+    join: raid({ iAmRegistered: false }),
+    fight: raid(),
+    'attacked today': raid({ iHaveFought: true, attackedToday: true }),
+    defeated: raid({ defeated: true, currentScore: 5000, iHaveFought: true }),
+  }
+  for (const [name, r] of Object.entries(states)) {
+    it(`${name}: hero and body live inside it, Back stays outside`, async () => {
+      show(r)
+      const scroll = screen.getByTestId('raid-scroll')
+      expect(scroll.querySelector('.raid-hero')).toBeTruthy()
+      expect(scroll.querySelector('.raid-body')).toBeTruthy()
+      expect(scroll.querySelector('.raid-top')).toBeTruthy()
+      const back = screen.getByRole('button', { name: 'Back' })
+      expect(scroll.contains(back)).toBe(false)
+      await screen.findByText('Sita')
+    })
+  }
+  it('not registered (paid): the Check again row is inside it', async () => {
+    api.getEvent.mockResolvedValue({ entryFee: 500 })
+    show(raid({ iAmRegistered: false }))
+    const again = await screen.findByRole('button', { name: /check again/i })
+    expect(screen.getByTestId('raid-scroll').contains(again)).toBe(true)
+  })
+})
+
+describe('About the boss', () => {
+  const LONG = 'The wyrm sleeps under the pass. '.repeat(8)
+
+  it('shows lore and the event description, no block when both empty', () => {
+    show(
+      raid({
+        boss: { id: 'b', name: 'W', lore: 'Born of frost.' },
+        description: 'Ends Sunday.',
+      })
+    )
+    expect(screen.getByText('About the boss')).toBeTruthy()
+    expect(screen.getByTestId('raid-lore').textContent).toBe('Born of frost.')
+    expect(screen.getByTestId('raid-description').textContent).toBe(
+      'Ends Sunday.'
+    )
+    cleanup()
+    show(raid({ boss: { id: 'b', name: 'W', lore: '  ' }, description: '' }))
+    expect(screen.queryByText('About the boss')).toBeNull()
+    expect(document.querySelector('.raid-lore')).toBeNull()
+  })
+
+  it('a description alone shows without the lore heading', () => {
+    show(raid({ description: 'Ends Sunday.' }))
+    expect(screen.queryByText('About the boss')).toBeNull()
+    expect(screen.getByTestId('raid-description')).toBeTruthy()
+  })
+
+  it('short text has no toggle; long text toggles Read more / Show less', () => {
+    show(raid({ boss: { id: 'b', name: 'W', lore: 'Short.' } }))
+    expect(screen.queryByRole('button', { name: /read more/i })).toBeNull()
+    cleanup()
+    show(raid({ boss: { id: 'b', name: 'W', lore: LONG } }))
+    const t = screen.getByTestId('raid-lore')
+    expect(t.className).not.toMatch(/is-open/)
+    fireEvent.click(screen.getByRole('button', { name: 'Read more' }))
+    expect(t.className).toMatch(/is-open/)
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
+    expect(t.className).not.toMatch(/is-open/)
+  })
+})
+
+describe('tagline quotes', () => {
+  const quoted = (tagline) => {
+    show(raid({ boss: { id: 'b', name: 'W', tagline } }))
+    return document.querySelector('.raid-tagline').textContent
+  }
+  it('strips one surrounding pair, straight or curly, then adds ours', () => {
+    expect(quoted('"Cold as ice"')).toBe('\u201CCold as ice\u201D')
+    cleanup()
+    expect(quoted('\u201CCold as ice\u201D')).toBe('\u201CCold as ice\u201D')
+    cleanup()
+    expect(quoted('Cold as ice')).toBe('\u201CCold as ice\u201D')
+    cleanup()
+    // only one pair comes off
+    expect(quoted('""Cold""')).toBe('\u201C"Cold"\u201D')
+  })
+  it('a tagline that is only quotes shows no pill', () => {
+    show(raid({ boss: { id: 'b', name: 'W', tagline: '""' } }))
+    expect(document.querySelector('.raid-tagline')).toBeNull()
   })
 })

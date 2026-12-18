@@ -23,6 +23,8 @@ import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
 import RaidChip from '../components/raid/RaidChip'
 import BossArt from '../components/raid/BossArt'
+import RaidLore from '../components/raid/RaidLore'
+import { cleanTagline } from '../utils/raidState'
 import {
   AVG_DAMAGE_PER_RUN,
   MIN_CONTRIBUTION_MAX,
@@ -450,9 +452,10 @@ function RaidSection({
             onChange={set('targetScore')}
           />
           <p className="rm-hint">
-            A run does at most about 40 damage, about {AVG_DAMAGE_PER_RUN} on
-            average. So the target is about fighters × {AVG_DAMAGE_PER_RUN} (200
-            fighters = 5,000).
+            Each player can attack once a day, for at most 40 damage (about{' '}
+            {AVG_DAMAGE_PER_RUN} on average). So one day of attacks is about
+            fighters × {AVG_DAMAGE_PER_RUN} (200 fighters = 5,000); a raid that
+            runs several days can be bigger.
             {fightersNeeded(form.targetScore)
               ? ` This one needs about ${fightersNeeded(form.targetScore).toLocaleString()} fighters.`
               : ''}
@@ -833,13 +836,14 @@ function PreviewSection({ raid }) {
                 alt={raid.boss.name}
               />
               <h1 className="raid-name">{raid.boss.name}</h1>
-              {raid.boss.tagline && (
+              {cleanTagline(raid.boss.tagline) && (
                 <p className="raid-tagline">
-                  &ldquo;{raid.boss.tagline}&rdquo;
+                  &ldquo;{cleanTagline(raid.boss.tagline)}&rdquo;
                 </p>
               )}
             </header>
             <div className="raid-body">
+              <RaidLore lore={raid.boss.lore} description={raid.description} />
               <section className="raid-hp">
                 <div className="raid-hp-row">
                   <span className="raid-hp-label">BOSS HP</span>

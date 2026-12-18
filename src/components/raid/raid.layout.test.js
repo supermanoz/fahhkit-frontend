@@ -145,3 +145,88 @@ describe('coming-soon chip design', () => {
     expect(r).not.toContain('display: none')
   })
 })
+
+describe('text legibility', () => {
+  const groups = (selectorList) =>
+    css
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('}')
+      .map((b) => b.split('{'))
+      .filter(
+        ([sel, body]) =>
+          body && sel.split(',').some((s) => s.trim() === selectorList)
+      )
+      .map(([, body]) => body)
+      .join('\n')
+
+  it('cream panels opt out of the global stroke and shadow, children included', () => {
+    for (const sel of ['.rf-card', '.raid-result', '.raid-defeat-stat']) {
+      const body = groups(sel)
+      expect(body, sel).toContain('--game-text-stroke-width: 0px')
+      expect(body, sel).toContain('--game-text-shadow: none')
+    }
+  })
+  it('panel labels: Nunito 700, muted, no stroke', () => {
+    for (const sel of ['.rf-stat-label', '.raid-defeat-label']) {
+      const r = rule(sel)
+      expect(r).toMatch(/font-family:\s*var\(--font-body/)
+      expect(r).toContain('font-weight: 700')
+      expect(r).toContain('color: #6b5f73')
+      expect(r).not.toMatch(/stroke|text-shadow/)
+    }
+  })
+  it('labels beat the game-wide display-font rule (more specific than 0,3,0)', () => {
+    const sel = '.game-page .raid-fight .rf-stat .rf-stat-label'
+    expect(css).toContain(sel)
+    // 4 class selectors > `.game-page *:not(code):not(pre)` (3)
+    expect(sel.match(/\./g).length).toBeGreaterThan(3)
+    expect(css).toMatch(
+      /\.rf-stat-label,[\s\S]*?\{\s*font-family:\s*var\(--font-body/
+    )
+  })
+  it('panel values: Lilita, tabular digits, ink; damage red', () => {
+    const v = rule('.rf-stat-value')
+    expect(v).toContain('font-size: 22px')
+    expect(v).toContain('color: #2b2233')
+    expect(v).toContain('tabular-nums')
+    expect(rule('.rf-stat-main .rf-stat-value')).toContain('color: #c8281e')
+    expect(rule('.raid-result-rank')).toContain('color: #2b2233')
+  })
+  it('text over the map: white, no stroke, soft shadow only', () => {
+    const head = rule('.rf-hp-head')
+    expect(head).toContain('--game-text-stroke-width: 0px')
+    expect(head).toContain('text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55)')
+    expect(rule('.rf-hp-name')).toContain('font-size: 22px')
+    const num = rule('.rf-hp-num')
+    expect(num).toContain('font-size: 14px')
+    expect(num).toContain('font-weight: 800')
+  })
+  it('only the floating damage number keeps a thin outline', () => {
+    const d = rule('.rf-dmg')
+    expect(d).toContain('-webkit-text-stroke: 2px')
+    expect(d).toContain('paint-order: stroke fill')
+  })
+})
+
+describe('raid screen scrolling', () => {
+  it('one scroll container: touch scrolling, contained, dynamic height', () => {
+    const r = rule('.raid-scroll')
+    expect(r).toContain('overflow-y: auto')
+    expect(r).toContain('-webkit-overflow-scrolling: touch')
+    expect(r).toContain('overscroll-behavior: contain')
+    expect(r).toContain('100dvh')
+  })
+  it('the body does not scroll on its own and keeps 24px + safe area below', () => {
+    const r = rule('.raid-body')
+    expect(r).not.toContain('overflow-y')
+    expect(r).toMatch(/safe-bottom[^;]*\+ 24px/)
+  })
+  it('the fighters card grows instead of clipping rows', () => {
+    expect(rule('.raid-top')).not.toContain('overflow')
+    expect(rule('.raid-top-list')).not.toMatch(/max-height|overflow/)
+  })
+  it('lore: 4 lines, no outline', () => {
+    expect(rule('.raid-lore-text')).toContain('-webkit-line-clamp: 4')
+    expect(css).toMatch(/\.raid-lore \*,/)
+  })
+})

@@ -26,8 +26,8 @@
 //   so nothing is lost at the start of a walk.
 //   estimate(): POSITION-FIRST for every fix: the chord between lightly
 //               smoothed positions (EMA 0.5, 0.25 for fixes worse than
-//               dopplerAboveAccuracyM), decimated to a minimum vertex spacing
-//               (max(vertexMinM, 1.5 x accuracy)) and deflated by 0.22 x
+//               smoothingPoorAboveM = 10 m), decimated to a minimum vertex spacing
+//               (max(vertexMinM, 1.5 x accuracy)) and deflated by 0.12 x
 //               accuracy in quadrature so wobble adds no length. The
 //               chip's (Doppler) speed is only a CAP (1.5 x speed x time), never
 //               credited as speed x dt; every increment is also capped at
@@ -36,7 +36,7 @@
 // TUNED CONSTANTS (calibrated against src/test/fraudSim.js, 20 seeds, no chip
 // speed, 13-15 m accuracy) - the existing fraudSim thresholds bound them:
 //   vertexAccuracyFactor 1.5   min vertex spacing = max(3 m, 1.5 x accuracy)
-//   hopNoiseFactor       0.22  each chord loses 0.22 x accuracy in quadrature
+//   hopNoiseFactor       0.12  each chord loses 0.12 x accuracy in quadrature
 //   bufferMax            8     20 breaks the "chip stuck at 0.5 m/s" test
 // Known bias: +2-3 % mean at 1.0 m/s (worst single run ~ +5 %), +0.3-2 % at
 // 1.4-2.8 m/s. Raising spacing/deflation further breaks the stop-and-go test.
@@ -80,13 +80,15 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   // Fixes worse than this get the lighter smoothing weight. (Chip speed is no
   // longer credited directly - see estimate().)
   dopplerAboveAccuracyM: 3,
+  // Fixes worse than this get the lighter smoothingAlphaPoor weight.
+  smoothingPoorAboveM: 10,
   // A hop longer than dopplerCapFactor x max(speed, dopplerCapMinSpeedMs) x dt
   // is cut to that. The floor stops a chip that wrongly reports ~0 from
   // zeroing a real hop.
   dopplerCapFactor: 1.5,
   dopplerCapMinSpeedMs: 1,
   // Longest the smoothed path can trail the real position (flushTail()).
-  tailLagSeconds: 10,
+  tailLagSeconds: 5,
   // Position smoothing (EMA weight of the newest fix; the lighter weight is
   // used for imprecise fixes) and the minimum spacing between counted vertices
   // of the smoothed path (grows with the fix's accuracy: tiny zigzags and
@@ -96,7 +98,7 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   vertexMinM: 3,
   vertexAccuracyFactor: 1.5,
   // Each credited chord loses hopNoiseFactor x accuracy of noise in quadrature.
-  hopNoiseFactor: 0.22,
+  hopNoiseFactor: 0.12,
   // Fixes in a row at ~0 speed that end MOVING.
   stopConfirmFixes: 3,
   // No chip speed: the stop-confirming fixes must also trace a path slower
@@ -107,6 +109,12 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   // restarts from the new fix.
   gapSeconds: GAP_SECONDS,
   gapCreditSpeedMs: 1.5,
+  // A gap of gapSeconds..gapLastSpeedMaxS that starts while MOVING is credited
+  // at the speed the runner was just credited at (over the last
+  // lastSpeedWindowS of MOVING hops, capped at maxSpeedMs), not gapCreditSpeedMs.
+  gapLastSpeedMaxS: 60,
+  lastSpeedWindowS: 15,
+  lastSpeedMinS: 6,
   // Fixes remembered since the anchor (movement-start credit / direction).
   bufferMax: 8,
   // Calibration histogram upper bounds (m); the last bucket is "above".
@@ -145,6 +153,7 @@ export function createDistanceFilter(overrides = {}) {
   let buffer = [] // {fix, est}
   let lowSpeedStreak = 0
   let recent = [] // last fixes while moving (no-speed stop detection)
+  let moveLog = [] // {dt, est, speed} of recent MOVING hops (last credited speed)
   let stats = freshStats()
 
   function freshStats() {
@@ -173,7 +182,7 @@ export function createDistanceFilter(overrides = {}) {
 
   function smooth(fix) {
     const alpha =
-      (fix.accuracy ?? 0) > cfg.dopplerAboveAccuracyM
+      (fix.accuracy ?? 0) > cfg.smoothingPoorAboveM
         ? cfg.smoothingAlphaPoor
         : cfg.smoothingAlpha
     smoothed = smoothed
@@ -224,6 +233,24 @@ export function createDistanceFilter(overrides = {}) {
     return credited
   }
 
+  // Speed credited across a gap that started while MOVING.
+  function gapCreditSpeed(gapDt) {
+    if (gapDt > cfg.gapLastSpeedMaxS) return cfg.gapCreditSpeedMs
+    const secs = moveLog.reduce((a, h) => a + h.dt, 0)
+    if (secs < cfg.lastSpeedMinS) return cfg.gapCreditSpeedMs
+    // Prefer the chip's own speed (time-weighted) when most hops have one: the
+    // credited metres arrive in vertex-sized chunks, so a short window
+    // over- or under-reads them.
+    const withSpeed = moveLog.filter((h) => h.speed != null)
+    const speedSecs = withSpeed.reduce((a, h) => a + h.dt, 0)
+    if (speedSecs >= secs / 2) {
+      const mean = withSpeed.reduce((a, h) => a + h.speed * h.dt, 0) / speedSecs
+      return Math.min(mean, cfg.maxSpeedMs)
+    }
+    const meters = moveLog.reduce((a, h) => a + h.est, 0)
+    return Math.min(meters / secs, cfg.maxSpeedMs)
+  }
+
   function radiusFor(fix) {
     return Math.max(
       cfg.anchorAccuracyFactor * (fix.accuracy ?? 0),
@@ -270,8 +297,9 @@ export function createDistanceFilter(overrides = {}) {
       // MOVING), then restart anchor, smoothing and vertex at this fix.
       const meters =
         state === FilterState.MOVING
-          ? Math.min(haversineDistance(lastFix, fix), cfg.gapCreditSpeedMs * dt)
+          ? Math.min(haversineDistance(lastFix, fix), gapCreditSpeed(dt) * dt)
           : 0
+      moveLog = []
       lastFix = fix
       smoothed = { lat: fix.lat, lng: fix.lng }
       setVertex(fix.timestamp)
@@ -320,6 +348,7 @@ export function createDistanceFilter(overrides = {}) {
       const meters = buffer.reduce((sum, b) => sum + b.est, 0)
       buffer = []
       state = FilterState.MOVING
+      moveLog = []
       anchor = { lat: fix.lat, lng: fix.lng }
       lowSpeedStreak = 0
       recent = [fix]
@@ -358,6 +387,10 @@ export function createDistanceFilter(overrides = {}) {
         pathM < cfg.stopPathSpeedMs * elapsedS
     }
     lowSpeedStreak = stopped ? lowSpeedStreak + 1 : 0
+    moveLog.push({ dt, est, speed })
+    let logged = moveLog.reduce((a, h) => a + h.dt, 0)
+    while (moveLog.length > 1 && logged - moveLog[0].dt >= cfg.lastSpeedWindowS)
+      logged -= moveLog.shift().dt
     stats.countedMeters += est
     if (lowSpeedStreak >= cfg.stopConfirmFixes) {
       state = FilterState.STATIONARY
@@ -397,6 +430,7 @@ export function createDistanceFilter(overrides = {}) {
   // After a pause/resume (or any deliberate break): start fresh from here.
   function rebase(fix) {
     state = FilterState.STATIONARY
+    moveLog = []
     anchor = { lat: fix.lat, lng: fix.lng }
     lastFix = fix
     smoothed = { lat: fix.lat, lng: fix.lng }

@@ -1660,6 +1660,21 @@
 
 .club-war-picker-head .game-menu-section-title {
   margin: 0;
+  /* The heading gives way on a narrow screen (ellipsis), never the button. */
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Auto-pick: one line, right-aligned, never squeezed or wrapped. Same height
+   as the other small buttons (34px min-height from .gbtn-sm). */
+.club-war-picker-head .club-war-autopick {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+  padding: 8px 14px;
 }
 
 /* Squad-picker checkbox. */
@@ -1812,6 +1827,8 @@
   width: 100%;
   box-sizing: border-box;
   flex-wrap: nowrap;
+  justify-content: flex-start;
+  text-align: left;
   gap: 10px;
   min-height: 56px;
   padding: 12px 14px;
@@ -1825,16 +1842,16 @@
 
 /* Flat, readable text on this row's light background - the global
    white-fill/black-stroke game text treatment (tokens.css) is sized for
-   large text on dark art and reads as garbled at 14-15px here. Also drops
-   the shared single-line ellipsis for a 2-line clamp so long route names
-   wrap instead of cutting off early. */
+   large text on dark art and reads as garbled at 14-15px here. Long names
+   truncate with an ellipsis on one line. */
 .club-shared-route-row .game-row-name {
-  white-space: normal;
+  display: block;
+  flex: none;
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
   text-shadow: none;
   -webkit-text-stroke-width: 0;
   color: #2b2a24;
@@ -1842,24 +1859,31 @@
   font-weight: 800;
 }
 
-/* Fixed-width column so every distance lines up regardless of its own or
-   the route name's length. */
+/* Name over distance, left-aligned, in one tight column. */
+.club-shared-route-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
 .club-shared-route-distance {
-  flex: 0 0 72px;
-  text-align: right;
-  font-size: 14px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-shadow: none;
   -webkit-text-stroke-width: 0;
-  color: #1f1e1a;
+  color: var(--text-muted-dark);
 }
 
 .club-shared-route-chevron {
   flex-shrink: 0;
+  margin-left: auto;
   width: 16px;
   height: 16px;
-  color: var(--text-muted);
+  color: var(--text-muted-dark);
 }
 
 /* Hint that tapping a member row opens their profile with club actions. */
@@ -1960,7 +1984,7 @@
 .club-shared-route-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 .club-shared-route-item > .club-shared-route-row {
   flex: 1 1 0;
@@ -1978,14 +2002,6 @@
   outline: 3px solid var(--pause-500);
   outline-offset: 2px;
 }
-.club-shared-route-by {
-  display: block;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-shadow: none;
-  -webkit-text-stroke-width: 0;
-}
 
 /* "Ready to start your war run?" confirm - clear of the status bar / home
    indicator on notched iOS and Android, dark text on the light card. */
@@ -1999,4 +2015,34 @@
   font-weight: 700;
   line-height: 1.4;
   margin: 0 0 14px;
+}
+
+/* Uploaded club emblem: the same frame as the generated shield. */
+.club-emblem {
+  display: block;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+/* Emblem picker (captain / vice-captain only). */
+.club-emblem-btn {
+  align-self: flex-end;
+  margin-top: 6px;
+}
+.club-emblem-editor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.club-emblem-input {
+  max-width: 100%;
+  font-family: var(--font-body);
+  font-size: 14px;
+}
+.club-emblem-hint {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
 }
