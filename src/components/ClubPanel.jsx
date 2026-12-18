@@ -797,18 +797,13 @@ export default function ClubPanel({
                         disabled={loadingRouteId === route.id}
                         onClick={() => handleViewSharedRoute(route.id)}
                       >
-                        <span className="game-row-info">
+                        <span className="club-shared-route-text">
                           <span className="game-row-name">{route.name}</span>
-                          {hasOwner && (
-                            <span className="club-shared-route-by">
-                              by {isMineRoute ? 'You' : ownerName || 'a runner'}
-                            </span>
-                          )}
-                        </span>
-                        <span className="club-shared-route-distance">
-                          {loadingRouteId === route.id
-                            ? '…'
-                            : formatDistance(route.distanceMeters)}
+                          <span className="club-shared-route-distance">
+                            {loadingRouteId === route.id
+                              ? '…'
+                              : formatDistance(route.distanceMeters)}
+                          </span>
                         </span>
                         <IconChevronRight
                           className="club-shared-route-chevron"
