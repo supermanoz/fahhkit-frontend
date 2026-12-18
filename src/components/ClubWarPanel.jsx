@@ -962,6 +962,7 @@ export default function ClubWarPanel({
             <GameButton
               variant="neutral"
               size="sm"
+              className="club-war-autopick"
               onClick={() =>
                 setSelected(roster.slice(0, size).map((m) => m.userId))
               }
