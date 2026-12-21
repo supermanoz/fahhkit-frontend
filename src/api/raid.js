@@ -1,4 +1,5 @@
 import { getJson, postJson } from './client'
+import { noteRaidCall } from '../components/raid/raidDebug' // TEMP debug
 
 // Boss raid (co-op boss fight). The server is the only authority on every
 // number here (HP, who fought, rank, which rewards): these only fetch / POST.
@@ -16,7 +17,27 @@ import { getJson, postJson } from './client'
 //      myDamage, hasPendingRewardChoice } | null
 // `fresh`: the caller needs the answer of THIS moment (the Fight tap).
 export function getLatestRaid({ fresh = false } = {}) {
-  return getJson('/v1/raid/latest', { fresh })
+  return getJson('/v1/raid/latest', { fresh }).then(
+    (body) => {
+      noteRaidCall({
+        at: Date.now(),
+        status: body == null ? 204 : 200,
+        bodyNull: body == null,
+        error: null,
+        raw: body,
+      })
+      return body
+    },
+    (err) => {
+      noteRaidCall({
+        at: Date.now(),
+        status: err?.status ?? 0,
+        bodyNull: true,
+        error: err?.message || 'failed',
+      })
+      throw err
+    }
+  )
 }
 
 // The raid's event: the entry fee lives here (not on /raid/latest).

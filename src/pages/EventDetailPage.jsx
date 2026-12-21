@@ -33,6 +33,8 @@ export default function EventDetailPage() {
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState(null)
   const [agreedToTerms, setAgreedToTerms] = useState(false)
+  const [selfApproving, setSelfApproving] = useState(false)
+  const [selfApproveError, setSelfApproveError] = useState(null)
   const {
     registration,
     setRegistration,
@@ -76,6 +78,40 @@ export default function EventDetailPage() {
     }
   }
 
+  // Staff only: mark their OWN unpaid registration as paid (for testing),
+  // through the same call the registrants page uses.
+  async function handleSelfApprove() {
+    setSelfApproveError(null)
+    setSelfApproving(true)
+    try {
+      const updated = await postJson(
+        '/v1/event/registration/update-payment-status',
+        {
+          registrationId: currentRegistrationId,
+          paymentStatus: 'PAID',
+          remarks: 'Staff self-approval for testing',
+        }
+      )
+      setRegistration({
+        ...registration,
+        registrationId: currentRegistrationId,
+        ...updated,
+        paymentStatus: updated?.paymentStatus || 'PAID',
+      })
+      getJson(`/v1/event/${id}`)
+        .then(setEvent)
+        .catch(() => {})
+    } catch (err) {
+      setSelfApproveError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not update your registration. Please try again.'
+      )
+    } finally {
+      setSelfApproving(false)
+    }
+  }
+
   const images = event
     ? [event.eventImageUrl1, event.eventImageUrl2, event.eventImageUrl3].filter(
         Boolean
@@ -88,6 +124,39 @@ export default function EventDetailPage() {
     registration?.paymentStatus || historyEntry?.paymentStatus
   const currentRegistrationId =
     registration?.registrationId || historyEntry?.registrationId
+  // A free event (entry fee empty or 0) never has a payment to finish: a
+  // PENDING / FAILED / CANCELLED registration there (e.g. made when it still had a fee, or
+  // not approved yet) is just waiting for staff. No payment button or text,
+  // and initiate-payment is never called.
+  const showSelfApprove =
+    canManageEvents(user) &&
+    Boolean(currentRegistrationId) &&
+    Boolean(currentStatus) &&
+    currentStatus !== 'PAID'
+  const awaitingApproval =
+    event != null &&
+    !(Number(event.entryFee) > 0) &&
+    (currentStatus === 'PENDING' ||
+      currentStatus === 'FAILED' ||
+      currentStatus === 'CANCELLED')
+
+  const selfApproveBlock = showSelfApprove ? (
+    <div className="event-detail-self-approve">
+      {selfApproveError && (
+        <div className="banner error" role="alert">
+          {selfApproveError}
+        </div>
+      )}
+      <button
+        type="button"
+        className="btn btn-outline btn-sm btn-block"
+        onClick={handleSelfApprove}
+        disabled={selfApproving}
+      >
+        {selfApproving ? 'Updating…' : 'Mark my registration as paid (staff)'}
+      </button>
+    </div>
+  ) : null
 
   return (
     <div className="event-detail-page">
@@ -258,12 +327,15 @@ export default function EventDetailPage() {
                 ) : userLoading ? (
                   <p className="event-detail-muted">Loading...</p>
                 ) : canManageEvents(user) && event.type !== 'RAID' ? (
-                  <Link
-                    to={`/events/${id}/registrations`}
-                    className="btn btn-primary btn-block"
-                  >
-                    View Applicants
-                  </Link>
+                  <>
+                    <Link
+                      to={`/events/${id}/registrations`}
+                      className="btn btn-primary btn-block"
+                    >
+                      View Applicants
+                    </Link>
+                    {selfApproveBlock}
+                  </>
                 ) : isAuthed ? (
                   <>
                     {canManageEvents(user) && (
@@ -274,19 +346,30 @@ export default function EventDetailPage() {
                         View Applicants
                       </Link>
                     )}
-                    {currentStatus === 'PENDING' && (
+                    {selfApproveBlock}
+                    {awaitingApproval && (
+                      <p
+                        className="event-detail-muted"
+                        data-testid="event-awaiting-approval"
+                      >
+                        Your registration is waiting for approval. Ask the
+                        organiser.
+                      </p>
+                    )}
+                    {!awaitingApproval && currentStatus === 'PENDING' && (
                       <p className="event-detail-muted">
                         Your last payment attempt didn&apos;t finish — pick up
                         where you left off.
                       </p>
                     )}
-                    {(currentStatus === 'FAILED' ||
-                      currentStatus === 'CANCELLED') && (
-                      <p className="event-detail-muted">
-                        Your last payment didn&apos;t go through. You can try
-                        again.
-                      </p>
-                    )}
+                    {!awaitingApproval &&
+                      (currentStatus === 'FAILED' ||
+                        currentStatus === 'CANCELLED') && (
+                        <p className="event-detail-muted">
+                          Your last payment didn&apos;t go through. You can try
+                          again.
+                        </p>
+                      )}
                     {registerError && (
                       <div className="banner error">{registerError}</div>
                     )}
@@ -298,20 +381,29 @@ export default function EventDetailPage() {
                         onChange={setAgreedToTerms}
                       />
                     )}
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-block"
-                      onClick={() => register()}
-                      disabled={
-                        registering || (!currentStatus && !agreedToTerms)
-                      }
-                    >
-                      {registering
-                        ? 'Redirecting...'
-                        : currentStatus
-                          ? 'Complete Payment'
-                          : 'Register for this Event'}
-                    </button>
+                    {!awaitingApproval && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-block"
+                        onClick={() =>
+                          register({
+                            pendingRegistrationId:
+                              currentStatus === 'PENDING'
+                                ? currentRegistrationId
+                                : null,
+                          })
+                        }
+                        disabled={
+                          registering || (!currentStatus && !agreedToTerms)
+                        }
+                      >
+                        {registering
+                          ? 'Redirecting...'
+                          : currentStatus
+                            ? 'Complete Payment'
+                            : 'Register for this Event'}
+                      </button>
+                    )}
                     {currentStatus === 'PENDING' && currentRegistrationId && (
                       <div className="event-detail-cancel-registration">
                         {cancelError && (

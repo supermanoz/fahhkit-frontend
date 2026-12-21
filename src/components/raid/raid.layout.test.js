@@ -221,12 +221,25 @@ describe('raid screen scrolling', () => {
     expect(r).not.toContain('overflow-y')
     expect(r).toMatch(/safe-bottom[^;]*\+ 24px/)
   })
-  it('the fighters card grows instead of clipping rows', () => {
-    expect(rule('.raid-top')).not.toContain('overflow')
+  it('the fighters card grows (no row cap) and clips its corners', () => {
+    expect(rule('.raid-top')).toContain('overflow: hidden')
     expect(rule('.raid-top-list')).not.toMatch(/max-height|overflow/)
+    expect(rule('.raid-you')).toContain('border-radius')
   })
-  it('lore: 4 lines, no outline', () => {
-    expect(rule('.raid-lore-text')).toContain('-webkit-line-clamp: 4')
-    expect(css).toMatch(/\.raid-lore \*,/)
+  it('the action card is pinned to the bottom above the safe area', () => {
+    const r = rule('.raid-dock')
+    expect(r).toContain('position: sticky')
+    expect(r).toMatch(/bottom:[^;]*safe-bottom/)
+  })
+  it('Fight is orange and 52px; cards are 16px radius; hero ~34dvh', () => {
+    expect(rule('.gbtn.raid-btn-main')).toContain('52px')
+    expect(rule('.gbtn.raid-btn-fight')).toContain('--pvp-orange-500')
+    expect(rule('.raid-card')).toContain('border-radius: 16px')
+    expect(rule('.raid-hero')).toContain('min-height: 34dvh')
+    expect(rule('.raid-name')).toContain('font-size: 30px')
+  })
+  it('small text in the cards has no outline', () => {
+    expect(css).toMatch(/\.raid-lore-text,/)
+    expect(css).toMatch(/\.raid-status,/)
   })
 })

@@ -129,13 +129,74 @@ describe('EventDetailPage registration', () => {
     ).toBeTruthy()
   })
 
-  it('"Complete Payment" runs the same register + payment calls as before', async () => {
+  for (const status of ['PENDING', 'FAILED', 'CANCELLED']) {
+    for (const fee of [0, null, '']) {
+      it(`free event (fee ${JSON.stringify(fee)}), ${status}: waits for approval, no payment UI, no calls`, async () => {
+        statuses.map = new Map([
+          ['e1', { paymentStatus: status, registrationId: 'r5' }],
+        ])
+        renderPage({ entryFee: fee })
+        expect(
+          await screen.findByText(
+            'Your registration is waiting for approval. Ask the organiser.'
+          )
+        ).toBeTruthy()
+        expect(screen.queryByText(/complete payment/i)).toBeNull()
+        expect(screen.queryByText(/payment attempt didn/i)).toBeNull()
+        expect(screen.queryByText(/payment didn/i)).toBeNull()
+        expect(
+          screen.queryByRole('button', { name: /register|payment/i })
+        ).toBeNull()
+        const cancel = screen.queryByRole('button', {
+          name: /cancel registration/i,
+        })
+        if (status === 'PENDING') expect(cancel).toBeTruthy()
+        expect(api.postJson).not.toHaveBeenCalled()
+      })
+    }
+  }
+
+  it('a free PENDING registration can still be cancelled', async () => {
     statuses.map = new Map([
       ['e1', { paymentStatus: 'PENDING', registrationId: 'r5' }],
     ])
-    api.postJson
-      .mockResolvedValueOnce({ registrationId: 'r5', paymentStatus: 'PENDING' })
-      .mockResolvedValueOnce({ paymentUrl: 'https://pay.example/y' })
+    api.postJson.mockResolvedValue({
+      registrationId: 'r5',
+      paymentStatus: 'CANCELLED',
+    })
+    renderPage({ entryFee: 0 })
+    await userEvent.click(
+      await screen.findByRole('button', { name: /cancel registration/i })
+    )
+    await userEvent.click(
+      screen.getByRole('button', { name: /confirm cancel/i })
+    )
+    await waitFor(() =>
+      expect(api.postJson).toHaveBeenCalledWith(
+        '/v1/event/registration/r5/cancel'
+      )
+    )
+    expect(api.postJson).not.toHaveBeenCalledWith(
+      expect.stringContaining('initiate-payment')
+    )
+  })
+
+  it('a paid event with a PENDING registration is unchanged (Complete Payment)', async () => {
+    statuses.map = new Map([
+      ['e1', { paymentStatus: 'PENDING', registrationId: 'r5' }],
+    ])
+    renderPage({ entryFee: 250 })
+    expect(
+      await screen.findByRole('button', { name: /complete payment/i })
+    ).toBeTruthy()
+    expect(screen.queryByText(/waiting for approval/i)).toBeNull()
+  })
+
+  it('"Complete Payment" starts the payment on the pending registration', async () => {
+    statuses.map = new Map([
+      ['e1', { paymentStatus: 'PENDING', registrationId: 'r5' }],
+    ])
+    api.postJson.mockResolvedValueOnce({ paymentUrl: 'https://pay.example/y' })
     renderPage({ entryFee: 250 })
     await userEvent.click(
       await screen.findByRole('button', { name: /complete payment/i })
@@ -146,9 +207,42 @@ describe('EventDetailPage registration', () => {
       )
     )
     expect(api.postJson.mock.calls).toEqual([
-      ['/v1/event/e1/register'],
       ['/v1/event/registration/r5/initiate-payment'],
     ])
+  })
+
+  it('"Complete Payment" shows the server error when the payment request fails', async () => {
+    statuses.map = new Map([
+      ['e1', { paymentStatus: 'PENDING', registrationId: 'r5' }],
+    ])
+    api.postJson.mockRejectedValueOnce(
+      new ApiError('Payment gateway is unavailable', 502)
+    )
+    renderPage({ entryFee: 250 })
+    await userEvent.click(
+      await screen.findByRole('button', { name: /complete payment/i })
+    )
+    expect(
+      await screen.findByText('Payment gateway is unavailable')
+    ).toBeTruthy()
+    expect(pay.navigateToPayment).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole('button', { name: /complete payment/i }).disabled
+    ).toBe(false)
+  })
+
+  it('even an "already registered" message from the payment request is shown', async () => {
+    statuses.map = new Map([
+      ['e1', { paymentStatus: 'PENDING', registrationId: 'r5' }],
+    ])
+    api.postJson.mockRejectedValueOnce(
+      new ApiError('You are already registered for this event', 400)
+    )
+    renderPage({ entryFee: 250 })
+    await userEvent.click(
+      await screen.findByRole('button', { name: /complete payment/i })
+    )
+    expect(await screen.findByText(/already registered/i)).toBeTruthy()
   })
 
   it('shows the server message when registering fails', async () => {
@@ -253,5 +347,72 @@ describe('EventDetailPage registration', () => {
     renderPage({ type: 'RAID' })
     await screen.findByRole('checkbox')
     expect(screen.queryByRole('link', { name: /view applicants/i })).toBeNull()
+  })
+})
+
+describe('staff: mark my registration as paid', () => {
+  const label = /mark my registration as paid \(staff\)/i
+  const pending = () =>
+    (statuses.map = new Map([
+      ['e1', { paymentStatus: 'PENDING', registrationId: 'r5' }],
+    ]))
+
+  for (const type of ['RAID', 'TOURNAMENT']) {
+    it(`${type}: staff with an unpaid registration get the button; it approves and refreshes`, async () => {
+      who.userType = 'ADMIN'
+      pending()
+      api.postJson.mockResolvedValueOnce({
+        registrationId: 'r5',
+        paymentStatus: 'PAID',
+      })
+      renderPage({ type, entryFee: 250 })
+      await userEvent.click(await screen.findByRole('button', { name: label }))
+      await waitFor(() =>
+        expect(api.postJson).toHaveBeenCalledWith(
+          '/v1/event/registration/update-payment-status',
+          {
+            registrationId: 'r5',
+            paymentStatus: 'PAID',
+            remarks: 'Staff self-approval for testing',
+          }
+        )
+      )
+      expect(await screen.findByText(/you.re registered!/i)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: label })).toBeNull()
+      // the event is read again
+      await waitFor(() => expect(api.getJson.mock.calls.length).toBe(2))
+    })
+  }
+
+  it('shows the server error text and stays available', async () => {
+    who.userType = 'MODERATOR'
+    pending()
+    api.postJson.mockRejectedValueOnce(new ApiError('Not allowed', 403))
+    renderPage({ type: 'RAID' })
+    await userEvent.click(await screen.findByRole('button', { name: label }))
+    expect(await screen.findByText('Not allowed')).toBeTruthy()
+    expect(screen.getByRole('button', { name: label }).disabled).toBe(false)
+  })
+
+  it('hidden for non-staff', async () => {
+    who.userType = 'ATHLETE'
+    pending()
+    renderPage({ type: 'RAID', entryFee: 250 })
+    await screen.findByRole('button', { name: /complete payment/i })
+    expect(screen.queryByRole('button', { name: label })).toBeNull()
+  })
+
+  it('hidden for staff without a registration, and once PAID', async () => {
+    who.userType = 'ADMIN'
+    renderPage({ type: 'RAID' })
+    await screen.findByRole('button', { name: /register for this event/i })
+    expect(screen.queryByRole('button', { name: label })).toBeNull()
+    cleanup()
+    statuses.map = new Map([
+      ['e1', { paymentStatus: 'PAID', registrationId: 'r5' }],
+    ])
+    renderPage({ type: 'RAID' })
+    await screen.findByText(/you.re registered!/i)
+    expect(screen.queryByRole('button', { name: label })).toBeNull()
   })
 })

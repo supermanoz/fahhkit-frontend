@@ -273,6 +273,12 @@ export default function EventRegistrantsPage() {
 
   const allowed = canManageEvents(user)
 
+  // "Approve all pending": every PENDING row goes to PAID through the same
+  // update-payment-status call as the per-row control, one at a time.
+  //   null | { running, done, total, name, failures: [{ name, message }], finished }
+  const [bulk, setBulk] = useState(null)
+  const [reloadKey, setReloadKey] = useState(0)
+
   // One count-only query per status (noOfRecords: 1, read totalElements) so
   // the summary panel never has to pull the whole roster.
   const fetchStats = useCallback(() => {
@@ -292,6 +298,102 @@ export default function EventRegistrantsPage() {
       setStats({ paid, pending, failed, cancelled })
     })
   }, [id])
+
+  // Every PENDING row (all pages), read before anything is changed so the
+  // list does not shift while rows are being approved.
+  async function collectPending() {
+    const rows = []
+    for (let pageNumber = 1; ; pageNumber += 1) {
+      const data = await postJson(`/v1/event/${id}/registrations`, {
+        pageNumber,
+        noOfRecords: 100,
+        actionType: 'FILTER',
+        search: [
+          ...ATHLETE_ONLY_FILTER,
+          { field: 'paymentStatus', value: 'PENDING', type: 'exact' },
+        ],
+      })
+      rows.push(...(data?.content || []))
+      if (pageNumber >= (data?.totalPages || 1)) break
+    }
+    return rows.filter((r) => r.paymentStatus === 'PENDING' || !r.paymentStatus)
+  }
+
+  async function handleApproveAllPending() {
+    if (bulk?.running) return
+    setBulk({ running: true, done: 0, total: 0, name: '', failures: [] })
+    let rows
+    try {
+      rows = await collectPending()
+    } catch (err) {
+      setBulk({
+        running: false,
+        done: 0,
+        total: 0,
+        failures: [
+          {
+            name: 'Pending list',
+            message:
+              err instanceof ApiError
+                ? err.message
+                : 'Could not load the pending registrations.',
+          },
+        ],
+        finished: true,
+      })
+      return
+    }
+    if (rows.length === 0) {
+      setBulk(null)
+      fetchStats().catch(() => {})
+      return
+    }
+    if (
+      !window.confirm(
+        `Approve ${rows.length} pending registration${rows.length === 1 ? '' : 's'}? They will be marked as Paid.`
+      )
+    ) {
+      setBulk(null)
+      return
+    }
+    const failures = []
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i]
+      const name = formatName(row.fullName) || row.registrationId
+      setBulk({
+        running: true,
+        done: i,
+        total: rows.length,
+        name,
+        failures: [...failures],
+      })
+      try {
+        await postJson('/v1/event/registration/update-payment-status', {
+          registrationId: row.registrationId,
+          paymentStatus: 'PAID',
+          remarks: 'Approved by staff',
+        })
+      } catch (err) {
+        failures.push({
+          name,
+          message:
+            err instanceof ApiError
+              ? err.message
+              : 'Could not update this registration.',
+        })
+      }
+    }
+    setBulk({
+      running: false,
+      done: rows.length,
+      total: rows.length,
+      failures,
+      finished: true,
+    })
+    // Refresh the table and the counts.
+    fetchStats().catch(() => {})
+    setReloadKey((k) => k + 1)
+  }
 
   function openStatusModal(registrant) {
     setStatusError(null)
@@ -492,7 +594,7 @@ export default function EventRegistrantsPage() {
         )
       )
       .finally(() => setTableLoading(false))
-  }, [id, page, userLoading, allowed, debouncedFilters, sort])
+  }, [id, page, userLoading, allowed, debouncedFilters, sort, reloadKey])
 
   if (userLoading) {
     return (
@@ -728,6 +830,51 @@ export default function EventRegistrantsPage() {
                     </div>
                   )}
                 </dl>
+                {(report.pending > 0 || bulk) && (
+                  <div className="registrant-bulk">
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-block"
+                      onClick={handleApproveAllPending}
+                      disabled={Boolean(bulk?.running)}
+                    >
+                      {bulk?.running ? 'Approving…' : 'Approve all pending'}
+                    </button>
+                    {bulk?.running && bulk.total > 0 && (
+                      <p
+                        className="event-registrants-muted"
+                        role="status"
+                        data-testid="bulk-progress"
+                      >
+                        Approving {Math.min(bulk.done + 1, bulk.total)} of{' '}
+                        {bulk.total}: {bulk.name}
+                      </p>
+                    )}
+                    {bulk?.finished && (
+                      <p
+                        className="event-registrants-muted"
+                        role="status"
+                        data-testid="bulk-result"
+                      >
+                        Approved {bulk.done - bulk.failures.length} of{' '}
+                        {bulk.total}
+                        {bulk.failures.length > 0
+                          ? `, ${bulk.failures.length} failed`
+                          : ''}
+                        .
+                      </p>
+                    )}
+                    {bulk?.failures?.length > 0 && (
+                      <ul className="banner error" data-testid="bulk-errors">
+                        {bulk.failures.map((f, i) => (
+                          <li key={i}>
+                            {f.name}: {f.message}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
               </aside>
             </div>
           )}
