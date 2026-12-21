@@ -6,6 +6,7 @@ import {
   readSeen,
   writeSeen,
 } from '../utils/newsPopupState'
+import { visibleInterval } from '../utils/visibleInterval'
 import { isAppActive, onAppActivityChange } from '../utils/appActivity'
 
 const POLL_MS = 60_000
@@ -47,10 +48,11 @@ export function useNewsPopup({ userId, blocked }) {
     setQueue([])
     if (!userId) return
     check()
-    const timer = setInterval(check, POLL_MS)
+    // Paused while the app is backgrounded / the screen is locked.
+    const stopPoll = visibleInterval(check, POLL_MS, 'news-poll')
     const off = onAppActivityChange((active) => active && check())
     return () => {
-      clearInterval(timer)
+      stopPoll()
       off()
     }
   }, [userId, check])

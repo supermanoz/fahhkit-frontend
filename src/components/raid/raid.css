@@ -210,16 +210,17 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   gap: 8px;
-  /* Art, then name, then tagline - stacked, never layered. The top padding
-     clears the status bar and the back button. */
-  padding: calc(var(--safe-top, 0px) + 12px) 16px 24px;
+  /* About a third of the screen: the sticker, the name, one tagline line -
+     stacked, never layered. The top padding clears the status bar. */
+  min-height: 34dvh;
+  padding: calc(var(--safe-top, 0px) + 12px) 16px 28px;
   background:
     radial-gradient(
-      ellipse at 50% 34%,
-      rgba(170, 130, 255, 0.55),
-      transparent 66%
+      ellipse 60% 48% at 50% 40%,
+      rgba(170, 130, 255, 0.4),
+      transparent 70%
     ),
     linear-gradient(180deg, var(--raid-night-a), var(--raid-night-b));
 }
@@ -248,8 +249,8 @@
   display: block;
   flex: 0 0 auto;
   /* Capped so the HP and the fighters stay on screen on a short phone. */
-  max-height: clamp(110px, 24vh, 200px);
-  max-width: min(70%, 270px);
+  max-height: clamp(84px, calc(34dvh - 130px - var(--safe-top, 0px)), 170px);
+  max-width: min(70%, 240px);
   width: auto;
   height: auto;
   object-fit: contain;
@@ -265,15 +266,15 @@ img.raid-hero-art {
 }
 /* The built-in placeholder has no size of its own. */
 svg.raid-hero-art {
-  width: clamp(110px, 24vh, 200px);
-  height: clamp(110px, 24vh, 200px);
+  width: clamp(84px, calc(34dvh - 130px - var(--safe-top, 0px)), 170px);
+  height: clamp(84px, calc(34dvh - 130px - var(--safe-top, 0px)), 170px);
 }
 .raid-name {
   position: relative;
   z-index: 1;
   margin: 0;
   font-family: var(--font-display);
-  font-size: 34px;
+  font-size: 30px;
   line-height: 1;
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -286,7 +287,10 @@ svg.raid-hero-art {
   position: relative;
   z-index: 1;
   margin: 0;
-  max-width: 90%;
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 3px 14px;
   border: 2px solid var(--raid-ink);
   border-radius: 999px;
@@ -372,10 +376,22 @@ svg.raid-hero-art {
   font-weight: 800;
   color: var(--raid-ink-2);
 }
+.raid-hp-barrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.raid-hp-barrow .raid-hp-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.raid-hp-barrow .raid-hp-pct {
+  flex: 0 0 auto;
+}
 .raid-hp-bar {
-  height: 24px;
-  margin: 4px 0 6px;
-  border: 3px solid var(--raid-ink);
+  height: 14px;
+  margin: 0;
+  border: 2px solid var(--raid-ink);
   border-radius: 999px;
   background: var(--raid-hp-track);
   overflow: hidden;
@@ -400,10 +416,8 @@ svg.raid-hero-art {
 }
 
 .raid-top {
-  flex: 0 0 auto;
-  border: 3px solid var(--raid-ink);
-  border-radius: 18px;
-  background: #fff;
+  /* rounded parent clips its children: nothing pokes out of the corners */
+  overflow: hidden;
 }
 .raid-top-title {
   padding: 10px 14px 6px;
@@ -486,8 +500,9 @@ svg.raid-hero-art {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 14px;
-  border-top: 3px solid var(--raid-ink);
+  margin-top: 8px;
+  padding: 9px 14px;
+  border-radius: 12px;
   background: #ffe9d2;
   font-weight: 800;
   font-size: 14px;
@@ -516,8 +531,11 @@ svg.raid-hero-art {
   cursor: pointer;
 }
 .raid-action {
-  margin-top: auto;
-  padding-top: 4px;
+  display: flex;
+  justify-content: center;
+}
+.raid-action > .gbtn {
+  width: 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -589,7 +607,11 @@ svg.raid-hero-art {
 .raid-hp-pct,
 .raid-hp-sub,
 .raid-tagline,
-.raid-lore *,
+.raid-lore-head *,
+.raid-lore-text,
+.raid-status,
+.raid-status *,
+.raid-btn-outline,
 .raid-top-title,
 .raid-fighter,
 .raid-fighter *,
@@ -1071,50 +1093,172 @@ svg.rf-boss-img {
   margin-left: auto;
 }
 
-/* ---- About the boss: lore + event description (plain, muted, no outline) ---- */
-.raid-lore {
+/* TEMP debug line in the Coming soon dialog */
+.game-page .raid-soon-debug {
+  margin: 8px 0 0;
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #8a8296;
+  word-break: break-all;
+}
+
+/* ---- layout v2: cards, pinned action card, accordion ---- */
+.raid-card {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 14px;
+  border: 3px solid var(--raid-ink);
+  border-radius: 16px;
+  background: #fff;
 }
-.raid-lore-title {
+.raid-hp-big {
+  display: block;
+}
+.raid-hp-sub {
+  font-weight: 700;
+}
+.raid-top-title {
+  padding: 0;
+}
+/* The action card stays in view: while it would sit below the fold it pins to
+   the bottom (above the safe area); once scrolled to, it sits in its place. */
+.raid-dock {
+  position: sticky;
+  bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 12px);
+  z-index: 3;
+  gap: 10px;
+  box-shadow: 0 6px 18px rgba(20, 12, 40, 0.22);
+}
+.raid-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   margin: 0;
-  font-family: var(--font-display);
   font-size: 14px;
-  letter-spacing: 0.04em;
+  font-weight: 800;
+  text-align: center;
   color: var(--raid-ink);
 }
-.raid-lore-text {
+.raid-status b {
+  font-weight: 800;
+}
+.raid-status-icon {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  color: var(--raid-ink-2);
+}
+.raid-dock .raid-notreg-text {
+  font-size: 14px;
+}
+.raid-dock .raid-hint {
   margin: 0;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  line-clamp: 4;
+  text-align: center;
+}
+/* the main button: 52px, Fight / Join filled orange */
+.gbtn.raid-btn-main {
+  --b-h: 52px;
+  min-height: 52px;
+  height: 52px;
+}
+.gbtn.raid-btn-fight {
+  --b-a: var(--pvp-orange-300);
+  --b-b: var(--pvp-orange-500);
+  --b-c: var(--pvp-orange-700);
+}
+/* "Check again": small outline secondary, centred, never a big slab */
+.raid-btn-outline {
+  width: 100%;
+  max-width: 220px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 2px solid var(--raid-ink);
+  border-radius: 12px;
+  background: transparent;
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--raid-ink);
+  cursor: pointer;
+}
+.raid-btn-outline:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.raid-see-all {
+  align-self: center;
+  padding: 2px 0;
+  font-size: 13px;
+}
+.raid-top-empty {
+  flex-direction: row;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 0;
+  font-size: 13px;
+}
+.raid-top-empty-icon {
+  width: 24px;
+  height: 24px;
+}
+.raid-top-list .raid-fighter:first-child {
+  border-top: 0;
+}
+.raid-fighter {
+  padding: 0 4px;
+}
+
+/* About the boss: accordion, collapsed by default */
+.raid-lore {
+  gap: 0;
+  padding: 0;
   overflow: hidden;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
 }
-.raid-lore-text.is-open {
-  display: block;
-  -webkit-line-clamp: unset;
-  line-clamp: unset;
-  overflow: visible;
+.game-page .raid-screen .raid-lore .raid-lore-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  font-family: var(--font-display);
+  font-size: 16px;
+  color: var(--raid-ink);
+  cursor: pointer;
 }
-.game-page .raid-screen .raid-lore .raid-lore-text,
-.game-page .raid-screen .raid-lore .raid-lore-toggle {
+.raid-lore-chevron {
+  width: 20px;
+  height: 20px;
+  transition: transform 0.2s ease;
+}
+.raid-lore-chevron.is-open {
+  transform: rotate(180deg);
+}
+.raid-lore-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 14px 14px;
+}
+.game-page .raid-screen .raid-lore .raid-lore-text {
+  margin: 0;
   font-family: var(--font-body);
   font-size: 14px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--raid-ink-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
-.game-page .raid-screen .raid-lore .raid-lore-toggle {
-  align-self: flex-start;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  font-weight: 800;
-  text-decoration: underline;
-  cursor: pointer;
+@media (prefers-reduced-motion: reduce) {
+  .raid-lore-chevron {
+    transition: none;
+  }
 }

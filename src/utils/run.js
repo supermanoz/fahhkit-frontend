@@ -101,6 +101,73 @@ export function formatRunDate(value) {
   })
 }
 
+// A long run's record is dominated by its points. As objects each costs ~150
+// bytes of JSON (60k points = 9 MB: past the ~5 MB localStorage quota, and a
+// full copy rewritten every few seconds). Persisted records therefore store
+// them as arrays of rounded numbers (~60 bytes each) and unpack on read; the
+// in-memory run is untouched. Only points with exactly the tracker's own
+// fields are packed - anything else is stored as-is.
+const POINT_KEYS = [
+  'lat',
+  'lng',
+  'accuracy',
+  'timestamp',
+  'speed',
+  'elevation',
+  'heading',
+]
+const POINT_KEY_SET = new Set(POINT_KEYS)
+const DECIMALS = [7, 7, 1, 0, 2, 1, 1]
+const round = (v, d) =>
+  typeof v === 'number' && Number.isFinite(v)
+    ? Math.round(v * 10 ** d) / 10 ** d
+    : (v ?? null)
+
+function canPack(points) {
+  return (
+    Array.isArray(points) &&
+    points.length > 0 &&
+    points.every(
+      (p) =>
+        p &&
+        typeof p.lat === 'number' &&
+        typeof p.lng === 'number' &&
+        Object.keys(p).every((k) => POINT_KEY_SET.has(k))
+    )
+  )
+}
+export function packRun(record) {
+  if (!canPack(record?.points)) return record
+  const { points, ...rest } = record
+  return {
+    ...rest,
+    packedPoints: points.map((p) =>
+      POINT_KEYS.map((k, i) => round(p[k], DECIMALS[i]))
+    ),
+  }
+}
+export function unpackRun(record) {
+  if (!record || !Array.isArray(record.packedPoints)) return record
+  const { packedPoints, ...rest } = record
+  return {
+    ...rest,
+    points: packedPoints.map((row) =>
+      Object.fromEntries(POINT_KEYS.map((k, i) => [k, row[i] ?? null]))
+    ),
+  }
+}
+
+// The bigger the run, the less often the whole record is rewritten (a write is
+// O(run length)): +0.3 ms per point past 5k locally (60k points -> ~18 s), +0.5
+// ms for the IndexedDB mirror (60k -> ~30 s). A crash then loses at most that
+// much of a very long run; short runs keep the 2 s / 2.5 s cadence.
+const SLOW_AFTER_POINTS = 5000
+export const slowdownMs = (record, perPointMs, maxMs) =>
+  Math.min(
+    maxMs,
+    Math.max(0, (record?.points?.length || 0) - SLOW_AFTER_POINTS) * perPointMs
+  )
+
 const ACTIVE_RUN_STORAGE_KEY = 'fahhkit_active_run'
 
 // Durable copy of the in-progress run in IndexedDB (utils/offlineDb.js). The
@@ -137,7 +204,7 @@ function flushMirror(force = false) {
   return mirrorOp(() => {
     // Re-checked at write time: the run may have been closed since queueing.
     if (isRunClosed(record.clientRunId)) return undefined
-    return getDb().put(STORE_ACTIVE, MIRROR_KEY, record)
+    return getDb().put(STORE_ACTIVE, MIRROR_KEY, packRun(record))
   })
 }
 
@@ -152,7 +219,10 @@ function mirrorActiveRun(record) {
   if (record.stopped) {
     flushMirror()
   } else if (!mirrorTimer) {
-    mirrorTimer = setTimeout(flushMirror, MIRROR_EVERY_MS)
+    mirrorTimer = setTimeout(
+      flushMirror,
+      MIRROR_EVERY_MS + slowdownMs(record, 0.5, 30_000)
+    )
   }
 }
 
@@ -245,7 +315,10 @@ function writeLocalNow(force = false) {
   if (!record) return
   lastLocalWrite = Date.now()
   try {
-    localStorage.setItem(ACTIVE_RUN_STORAGE_KEY, JSON.stringify(record))
+    localStorage.setItem(
+      ACTIVE_RUN_STORAGE_KEY,
+      JSON.stringify(packRun(record))
+    )
     clearStorageProblem()
   } catch {
     // Storage full/unavailable - the IndexedDB mirror below may still have
@@ -279,10 +352,11 @@ export function saveActiveRun(input) {
   const record = { ...input, status: runStatus(input) }
   const since = Date.now() - lastLocalWrite
   localPending = record
-  if (record.stopped || record.paused || since >= LOCAL_EVERY_MS) {
+  const every = LOCAL_EVERY_MS + slowdownMs(record, 0.3, 20_000)
+  if (record.stopped || record.paused || since >= every) {
     writeLocalNow()
   } else if (!localTimer) {
-    localTimer = setTimeout(writeLocalNow, LOCAL_EVERY_MS - since)
+    localTimer = setTimeout(writeLocalNow, every - since)
   }
   mirrorActiveRun(record)
 }
@@ -291,7 +365,7 @@ function readStoredRun() {
   try {
     const raw = localStorage.getItem(ACTIVE_RUN_STORAGE_KEY)
     if (!raw) return null
-    const parsed = JSON.parse(raw)
+    const parsed = unpackRun(JSON.parse(raw))
     return parsed?.startedAt ? parsed : null
   } catch {
     return null
@@ -338,7 +412,8 @@ export async function recoverActiveRun() {
   try {
     await mirrorChain
     const local = loadActiveRun()
-    const record = local ?? (await getDb().get(STORE_ACTIVE, MIRROR_KEY))
+    const record =
+      local ?? unpackRun(await getDb().get(STORE_ACTIVE, MIRROR_KEY))
     if (!record?.startedAt) return false
     const { mirroredForUserId, ...run } = record
     // Already queued for upload (any status): the outbox owns it now.
@@ -353,7 +428,7 @@ export async function recoverActiveRun() {
     }
     const current = getUser()?.id ?? null
     if (!current || mirroredForUserId !== current) return false
-    localStorage.setItem(ACTIVE_RUN_STORAGE_KEY, JSON.stringify(run))
+    localStorage.setItem(ACTIVE_RUN_STORAGE_KEY, JSON.stringify(packRun(run)))
     return true
   } catch {
     return false

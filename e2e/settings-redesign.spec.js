@@ -286,3 +286,45 @@ test('hidden map debug switch on the version text: 7 quick taps, or a 1.5 s hold
   await page.mouse.up()
   await expect.poll(flag).toBe('0')
 })
+
+test('hidden data meter: 7 taps on the version turn it on, report is shareable, hours survive a reload', async ({
+  mockedPage: page,
+  context,
+}) => {
+  await openSettings(page, context, SMALL)
+  const ver = page.getByTestId('app-version')
+  await ver.scrollIntoViewIfNeeded()
+  const flag = () =>
+    page.evaluate(() => localStorage.getItem('fahhkit_net_meter'))
+  // (the dev server always loads the meter; a release build starts with the
+  // flag unset and the 7 taps set it - see usageReport.js)
+  // Taps via click events (the version text's own 7-tap counter).
+  for (let i = 0; i < 7; i += 1) await ver.click({ delay: 10 })
+  await expect.poll(flag).toBe('1')
+  await expect(page.getByText(/Data meter: ON/)).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Share usage report' })
+  ).toBeVisible()
+  // Generates real text from the persisted hours.
+  const report = await page.evaluate(() => window.__net.report())
+  expect(report).toContain('Data usage report')
+  expect(report).toContain('Per hour')
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  const hours = await page.evaluate(
+    () =>
+      Object.keys(JSON.parse(localStorage.getItem('fahhkit_net_hours')).hours)
+        .length
+  )
+  expect(hours).toBeGreaterThan(0)
+  // Restart: the meter comes back on its own with the same hours.
+  await page.reload()
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.__net)), { timeout: 30_000 })
+    .toBe(true)
+  const after = await page.evaluate(
+    () =>
+      Object.keys(JSON.parse(localStorage.getItem('fahhkit_net_hours')).hours)
+        .length
+  )
+  expect(after).toBeGreaterThanOrEqual(hours)
+})

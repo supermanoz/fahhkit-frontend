@@ -54,15 +54,27 @@ export function cachedTransformRequest(base) {
   }
 }
 
-// Recency list of cached urls (oldest first), persisted occasionally.
-let index = null
+// Recency list of cached urls (oldest first) with each entry's size in bytes,
+// persisted occasionally. Capped by entry count AND total bytes: a dense city
+// tile is a few hundred KB, so 2500 entries alone could fill a phone.
+// Legacy indexes (a plain list of urls) load with an estimated size.
+export const MAX_CACHED_BYTES = 150 * 1024 * 1024
+const LEGACY_ENTRY_BYTES = 60 * 1024
+let index = null // Map<url, bytes>
+let totalBytes = 0
 let writesSinceFlush = 0
 async function loadIndex() {
   if (!index) {
     const saved = await getDb()
       .get(STORE_TILES, INDEX_KEY)
       .catch(() => null)
-    index = new Set(Array.isArray(saved) ? saved : [])
+    index = new Map()
+    totalBytes = 0
+    for (const e of Array.isArray(saved) ? saved : []) {
+      const [url, bytes] = Array.isArray(e) ? e : [e, LEGACY_ENTRY_BYTES]
+      index.set(url, bytes)
+      totalBytes += bytes
+    }
   }
   return index
 }
@@ -70,17 +82,29 @@ async function flushIndex() {
   writesSinceFlush = 0
   await getDb().put(STORE_TILES, INDEX_KEY, [...(await loadIndex())])
 }
+const byteSize = (buf) =>
+  buf?.byteLength ?? (typeof buf === 'string' ? buf.length : 0)
 async function remember(url, record) {
   const idx = await loadIndex()
+  totalBytes -= idx.get(url) || 0
   idx.delete(url)
-  idx.add(url)
+  const bytes = byteSize(record.buf)
+  idx.set(url, bytes)
+  totalBytes += bytes
   await getDb().put(STORE_TILES, url, record)
-  while (idx.size > MAX_CACHED_ENTRIES) {
-    const oldest = idx.values().next().value
+  while (idx.size > MAX_CACHED_ENTRIES || totalBytes > MAX_CACHED_BYTES) {
+    const [oldest, oldBytes] = idx.entries().next().value
     idx.delete(oldest)
+    totalBytes -= oldBytes
     await getDb().del(STORE_TILES, oldest)
   }
   if (++writesSinceFlush >= INDEX_FLUSH_EVERY) await flushIndex()
+}
+
+// For the usage report: how much the tile cache holds on this phone.
+export async function tileCacheStats() {
+  const idx = await loadIndex()
+  return { entries: idx.size, bytes: totalBytes }
 }
 
 function answer(type, buf) {
@@ -145,7 +169,10 @@ async function loadMapResourceOnce(params, abortController, now) {
   const ttl = type === 'json' ? TTL_JSON_MS : TTL_MS
   const fresh = saved && now() - saved.at < ttl
   // Fresh copy, or no connection at all: no trip to the network.
-  if (saved && (fresh || !isOnline())) return { data: answer(type, saved.buf) }
+  if (saved && (fresh || !isOnline())) {
+    netStats.tiles.cacheHits += 1
+    return { data: answer(type, saved.buf) }
+  }
   try {
     const buf = await networkFetch(url, abortController?.signal)
     // Saving never delays or fails the answer.
@@ -172,13 +199,15 @@ export function registerMapCache(addProtocol) {
 
 export async function clearMapCache() {
   const idx = await loadIndex()
-  await Promise.all([...idx].map((u) => getDb().del(STORE_TILES, u)))
+  await Promise.all([...idx.keys()].map((u) => getDb().del(STORE_TILES, u)))
   idx.clear()
+  totalBytes = 0
   await flushIndex()
 }
 
 export function __resetMapCacheForTests() {
   index = null
+  totalBytes = 0
   writesSinceFlush = 0
   registered = false
 }

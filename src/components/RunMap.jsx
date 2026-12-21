@@ -60,6 +60,9 @@ export default function RunMap({ points }) {
         <TileLayer
           attribution={mapConfig.rasterTiles.attributionHtml}
           url={mapConfig.rasterTiles.url}
+          detectRetina={false}
+          keepBuffer={1}
+          updateWhenZooming={false}
         />
         <Polyline
           positions={positions}

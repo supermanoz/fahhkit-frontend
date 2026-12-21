@@ -285,6 +285,13 @@
 .season-winter .raid-body {
   background: #f8f6f2;
 }
+.season-winter .raid-card {
+  border: 4px solid transparent;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    var(--candy-6) border-box;
+  box-shadow: inset 0 0 0 1px #2a2438;
+}
 
 /* ---- Boss raid: the in-run boss view. Static: a frosted stats card with the
    candy frame, an icy HP track. No motion added. ---- */

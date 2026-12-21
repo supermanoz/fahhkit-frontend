@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -411,6 +412,9 @@ describe('Preview shows the lore', () => {
       lore: 'Born in the pass.',
     })
     const prev = screen.getByTestId('rm-screen-preview')
+    fireEvent.click(
+      within(prev).getByRole('button', { name: /about the boss/i })
+    )
     expect(prev.textContent).toContain('Born in the pass.')
     expect(prev.textContent).toContain('Ends Sunday.')
     expect(prev.querySelector('.raid-tagline').textContent).toBe(

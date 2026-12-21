@@ -56,7 +56,12 @@ export function useEventRegistration({
           err instanceof ApiError
             ? err.message
             : 'Could not complete registration. Please try again.'
-        if (!message.toLowerCase().includes('already registered')) {
+        // "Already registered" from the register call is fine (the player is
+        // in); from a payment on a known registration it is a real failure.
+        if (
+          pendingRegistrationId ||
+          !message.toLowerCase().includes('already registered')
+        ) {
           setRegisterError(message)
         }
         return 'failed'

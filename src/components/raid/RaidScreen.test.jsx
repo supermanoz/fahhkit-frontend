@@ -373,7 +373,7 @@ describe('paid raid, not registered (in-app payment off)', () => {
     await btn('Fight')
     cleanup()
     show(raid({ attackedToday: true }))
-    await btn('Attacked today - come back tomorrow')
+    await btn('Come back tomorrow')
     cleanup()
     show(raid({ defeated: true, iAmRegistered: false }))
     await btn('Boss defeated')
@@ -500,7 +500,7 @@ describe('Fight / Attacked today / Defeated', () => {
     async (reason, note) => {
       const onFight = vi.fn()
       show(raid(), { onFight, fightBlock: reason })
-      const b = await btn('Attacked today - come back tomorrow')
+      const b = await btn('Come back tomorrow')
       expect(b.disabled).toBe(true)
       fireEvent.click(b)
       expect(onFight).not.toHaveBeenCalled()
@@ -557,14 +557,14 @@ describe('Fight / Attacked today / Defeated', () => {
   it('the server\'s attackedToday: a grey "Attacked today" state with the time to local midnight', async () => {
     const onFight = vi.fn()
     show(raid({ iHaveFought: true, attackedToday: true }), { onFight })
-    const b = await btn('Attacked today - come back tomorrow')
+    const b = await btn('Come back tomorrow')
     expect(b.disabled).toBe(true)
     expect(b.className).toMatch(/raid-btn-done/)
     fireEvent.click(b)
     expect(onFight).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: 'Fight' })).toBeNull()
     expect(screen.getByTestId('raid-reset-time').textContent).toMatch(
-      /^New attack in (\d+h \d+m|\d+m|under 1m)$/
+      /^Attacked today · New attack in (\d+h \d+m|\d+m|under 1m)$/
     )
     // the old wording is gone
     expect(document.body.textContent).not.toMatch(
@@ -576,9 +576,7 @@ describe('Fight / Attacked today / Defeated', () => {
     'a run that started today on this phone (%s): the same grey state',
     async (reason) => {
       show(raid(), { onFight: vi.fn(), fightBlock: reason })
-      expect((await btn('Attacked today - come back tomorrow')).disabled).toBe(
-        true
-      )
+      expect((await btn('Come back tomorrow')).disabled).toBe(true)
       expect(screen.queryByRole('button', { name: 'Fight' })).toBeNull()
     }
   )
@@ -608,7 +606,7 @@ describe('Fight / Attacked today / Defeated', () => {
       await act(async () => {})
       expect(
         screen.getByRole('button', {
-          name: 'Attacked today - come back tomorrow',
+          name: 'Come back tomorrow',
         })
       ).toBeTruthy()
       refresh.mockClear()
@@ -686,44 +684,118 @@ describe('one scroll container', () => {
   })
 })
 
-describe('About the boss', () => {
-  const LONG = 'The wyrm sleeps under the pass. '.repeat(8)
+describe('About the boss (accordion)', () => {
+  const open = () =>
+    fireEvent.click(screen.getByRole('button', { name: /about the boss/i }))
 
-  it('shows lore and the event description, no block when both empty', () => {
+  it('is collapsed by default, opens to lore then the description', () => {
     show(
       raid({
         boss: { id: 'b', name: 'W', lore: 'Born of frost.' },
         description: 'Ends Sunday.',
       })
     )
-    expect(screen.getByText('About the boss')).toBeTruthy()
+    const head = screen.getByRole('button', { name: /about the boss/i })
+    expect(head.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByTestId('raid-lore')).toBeNull()
+    open()
+    expect(head.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByTestId('raid-lore').textContent).toBe('Born of frost.')
     expect(screen.getByTestId('raid-description').textContent).toBe(
       'Ends Sunday.'
     )
-    cleanup()
+    open()
+    expect(screen.queryByTestId('raid-lore')).toBeNull()
+  })
+
+  it('is hidden when there is neither lore nor a description', () => {
     show(raid({ boss: { id: 'b', name: 'W', lore: '  ' }, description: '' }))
-    expect(screen.queryByText('About the boss')).toBeNull()
+    expect(screen.queryByRole('button', { name: /about the boss/i })).toBeNull()
     expect(document.querySelector('.raid-lore')).toBeNull()
   })
 
-  it('a description alone shows without the lore heading', () => {
-    show(raid({ description: 'Ends Sunday.' }))
-    expect(screen.queryByText('About the boss')).toBeNull()
-    expect(screen.getByTestId('raid-description')).toBeTruthy()
+  it('is the last thing on the screen', () => {
+    show(raid({ boss: { id: 'b', name: 'W', lore: 'Born of frost.' } }))
+    const body = document.querySelector('.raid-body')
+    expect(body.lastElementChild.className).toMatch(/raid-lore/)
+  })
+})
+
+describe('layout order and the pinned action card', () => {
+  const kids = () =>
+    [...document.querySelector('.raid-body').children].map((c) => c.className)
+
+  it('HP card, action card, top fighters, About (in that order)', () => {
+    show(raid({ boss: { id: 'b', name: 'W', lore: 'x' } }))
+    const order = kids().map((c) =>
+      ['raid-hp', 'raid-dock', 'raid-top', 'raid-lore'].find((k) =>
+        c.split(' ').includes(k)
+      )
+    )
+    expect(order).toEqual(['raid-hp', 'raid-dock', 'raid-top', 'raid-lore'])
   })
 
-  it('short text has no toggle; long text toggles Read more / Show less', () => {
-    show(raid({ boss: { id: 'b', name: 'W', lore: 'Short.' } }))
-    expect(screen.queryByRole('button', { name: /read more/i })).toBeNull()
-    cleanup()
-    show(raid({ boss: { id: 'b', name: 'W', lore: LONG } }))
-    const t = screen.getByTestId('raid-lore')
-    expect(t.className).not.toMatch(/is-open/)
-    fireEvent.click(screen.getByRole('button', { name: 'Read more' }))
-    expect(t.className).toMatch(/is-open/)
+  const states = {
+    notreg: [raid({ iAmRegistered: false }), 'not-registered'],
+    fight: [raid(), 'fight'],
+    attacked: [raid({ iHaveFought: true, attackedToday: true }), 'attacked'],
+    defeated: [
+      raid({ defeated: true, currentScore: 5000, iHaveFought: true }),
+      'defeated',
+    ],
+  }
+  for (const [name, [r, state]] of Object.entries(states)) {
+    it(`${name}: the action card is there, with a status line and a button`, async () => {
+      api.getEvent.mockResolvedValue({ entryFee: 500 })
+      show(r)
+      const dock = screen.getByTestId('raid-dock')
+      expect(
+        dock.querySelector('.raid-status').textContent.length
+      ).toBeGreaterThan(0)
+      expect(dock.querySelector('button')).toBeTruthy()
+      await waitFor(() => expect(dock.dataset.state).toBe(state))
+    })
+  }
+
+  it('Check again is a small outline button, not a big slab', async () => {
+    api.getEvent.mockResolvedValue({ entryFee: 500 })
+    show(raid({ iAmRegistered: false }))
+    const b = await btn('Check again')
+    expect(b.className).toMatch(/raid-btn-outline/)
+    expect(b.className).not.toMatch(/gbtn/)
+  })
+
+  it('Fight is the filled main button', () => {
+    show()
+    expect(screen.getByRole('button', { name: 'Fight' }).className).toMatch(
+      /raid-btn-main/
+    )
+  })
+
+  it('shows three fighters, the rest behind See all; empty state is one line', async () => {
+    api.getRaidTop.mockResolvedValue([
+      ...TOP,
+      { rank: 4, userId: 'd', fullName: 'Dev P', damage: 30 },
+      { rank: 5, userId: 'e', fullName: 'Esha Q', damage: 20 },
+    ])
+    show()
+    await screen.findByText('Sita')
+    expect(document.querySelectorAll('.raid-fighter').length).toBe(3)
+    fireEvent.click(screen.getByRole('button', { name: 'See all' }))
+    expect(document.querySelectorAll('.raid-fighter').length).toBe(5)
     fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
-    expect(t.className).not.toMatch(/is-open/)
+    expect(document.querySelectorAll('.raid-fighter').length).toBe(3)
+    cleanup()
+    api.getRaidTop.mockResolvedValue(TOP)
+    show()
+    await screen.findByText('Sita')
+    expect(screen.queryByRole('button', { name: 'See all' })).toBeNull()
+    cleanup()
+    api.getRaidTop.mockResolvedValue([])
+    show()
+    expect(
+      await screen.findByText(/no fighters yet\. be the first!/i)
+    ).toBeTruthy()
   })
 })
 
