@@ -326,18 +326,7 @@
   box-shadow: 0 0 0 3px #4aa8f0;
 }
 
-/* ---- Territory card arrows: the candy frame on the round buttons and the
-   "2 / 4" counter. Static (no motion). ---- */
-.season-winter .tf-step {
-  border: 5px solid transparent;
-  background:
-    linear-gradient(#f8f6f2, #f8f6f2) padding-box,
-    var(--candy-6) border-box;
-  box-shadow: inset 0 0 0 1px #2a2438;
-}
-.season-winter .tf-step:disabled {
-  opacity: 0.45;
-}
+/* ---- Territory card: tabs keep the card colours; only the counter. ---- */
 .season-winter .tf-count {
   background: #ffe9a8;
 }

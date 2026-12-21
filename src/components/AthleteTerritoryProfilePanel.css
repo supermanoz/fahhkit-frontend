@@ -354,11 +354,9 @@
 /* Small phones: both pills + Back stay; the name truncates and the chrome
    tightens instead. */
 @media (max-width: 380px) {
-  .tf-row {
-    gap: 4px;
-  }
   .tf-step {
-    flex-basis: 46px;
+    flex-basis: 56px;
+    width: 56px;
   }
   .territory-focus-banner {
     gap: 6px;
@@ -457,48 +455,73 @@
   background: var(--gold, #f5b82e);
   font-variant-numeric: tabular-nums;
 }
-/* Arrow | card | arrow. */
+/* One piece: [prev tab | card | next tab]. The row is the shell (outline,
+   radius, shadow, card background); the tabs are full-height strips split from
+   the content by a 3px dark divider. */
 .tf-row {
-  pointer-events: none;
+  pointer-events: auto;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
+  align-items: stretch;
   width: 100%;
-  max-width: 520px;
+  max-width: 420px;
+  box-sizing: border-box;
+  border-radius: 16px;
+  background: var(--white);
+  border: 3px solid var(--game-ink);
+  box-shadow: 0 4px 0 var(--game-ink);
+  overflow: hidden;
+}
+.tf-row .territory-focus-banner {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.tf-row .territory-focus-banner::before {
+  border-radius: 0;
 }
 .tf-step {
-  pointer-events: auto;
-  flex: 0 0 46px;
-  width: 46px;
-  height: 46px;
+  flex: 0 0 58px;
+  width: 58px;
+  min-width: 44px;
   display: grid;
   place-items: center;
   padding: 0;
-  border-radius: 50%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
   background: var(--white);
-  border: 3px solid var(--game-ink);
-  box-shadow: 0 3px 0 var(--game-ink);
   color: var(--game-ink);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   transition:
-    transform 0.08s ease-out,
-    box-shadow 0.08s ease-out,
+    background-color 0.08s ease-out,
     opacity 0.15s;
 }
+.tf-step-prev {
+  border-right: 3px solid var(--game-ink);
+}
+.tf-step-next {
+  border-left: 3px solid var(--game-ink);
+}
 .tf-step svg {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
+  stroke: currentColor;
+  stroke-width: 3.5;
+  paint-order: stroke;
 }
 .tf-step:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 var(--game-ink);
+  background: #e2dccd;
 }
 .tf-step:disabled {
   opacity: 0.4;
   cursor: default;
-  box-shadow: none;
-  transform: translateY(2px);
 }
 @media (prefers-reduced-motion: reduce) {
   .tf-step {

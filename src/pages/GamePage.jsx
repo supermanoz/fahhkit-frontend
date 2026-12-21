@@ -9409,7 +9409,17 @@ function GamePageInner() {
       <AnimatePresence>
         {territoryFocus && (
           <div className="territory-focus-wrap">
-            <div className="tf-row">
+            <motion.div
+              className="tf-row"
+              initial={reduceMotion ? { opacity: 0 } : { y: -90, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={reduceMotion ? { opacity: 0 } : { y: -90, opacity: 0 }}
+              transition={
+                reduceMotion
+                  ? { duration: 0.01 }
+                  : { type: 'spring', stiffness: 420, damping: 30 }
+              }
+            >
               {showStepArrows && (
                 <TerritoryStepButton
                   dir={-1}
@@ -9417,21 +9427,13 @@ function GamePageInner() {
                   onClick={() => handleStepTerritory(-1)}
                 />
               )}
-              <motion.div
+              <div
                 className="territory-focus-banner"
                 style={{
                   '--tf-color': territoryFocus.color || 'var(--gold, #f5b82e)',
                 }}
                 role="status"
                 data-testid="territory-focus-banner"
-                initial={reduceMotion ? { opacity: 0 } : { y: -90, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={reduceMotion ? { opacity: 0 } : { y: -90, opacity: 0 }}
-                transition={
-                  reduceMotion
-                    ? { duration: 0.01 }
-                    : { type: 'spring', stiffness: 420, damping: 30 }
-                }
               >
                 <div className="tf-top">
                   <span
@@ -9514,7 +9516,7 @@ function GamePageInner() {
                     </span>
                   )}
                 </div>
-              </motion.div>
+              </div>
               {showStepArrows && (
                 <TerritoryStepButton
                   dir={1}
@@ -9522,7 +9524,7 @@ function GamePageInner() {
                   onClick={() => handleStepTerritory(1)}
                 />
               )}
-            </div>
+            </motion.div>
           </div>
         )}
       </AnimatePresence>
