@@ -145,7 +145,10 @@ async function loadMapResourceOnce(params, abortController, now) {
   const ttl = type === 'json' ? TTL_JSON_MS : TTL_MS
   const fresh = saved && now() - saved.at < ttl
   // Fresh copy, or no connection at all: no trip to the network.
-  if (saved && (fresh || !isOnline())) return { data: answer(type, saved.buf) }
+  if (saved && (fresh || !isOnline())) {
+    netStats.tiles.cacheHits += 1
+    return { data: answer(type, saved.buf) }
+  }
   try {
     const buf = await networkFetch(url, abortController?.signal)
     // Saving never delays or fails the answer.

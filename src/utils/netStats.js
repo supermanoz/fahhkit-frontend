@@ -2,7 +2,7 @@
 // flight / have been made. Read by utils/mapStats.js on every zoomend.
 export const netStats = {
   api: { inFlight: 0, total: 0 },
-  tiles: { inFlight: 0, total: 0, deduped: 0 },
+  tiles: { inFlight: 0, total: 0, deduped: 0, cacheHits: 0 },
 }
 
 export function trackStart(kind) {

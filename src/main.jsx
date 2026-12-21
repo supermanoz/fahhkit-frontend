@@ -33,6 +33,11 @@ import {
   reportPreviousMapBreadcrumb,
 } from './utils/mapBreadcrumb.js'
 
+// Dev-only network meter (src/dev/netMeter.js): bytes/requests per group.
+// Dead-code-eliminated from production builds unless VITE_NET_METER=true.
+if (import.meta.env.DEV || import.meta.env.VITE_NET_METER === 'true') {
+  import('./dev/netMeter.js').then((m) => m.installNetMeter())
+}
 installGlobalErrorHandlers()
 resetStaleStorage()
 // Read before anything of this session overwrites it.

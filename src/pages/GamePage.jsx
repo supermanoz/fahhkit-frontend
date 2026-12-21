@@ -3064,12 +3064,13 @@ function GamePageInner() {
     if (
       !force &&
       c &&
-      Date.now() - c.at < 60_000 &&
+      Date.now() - c.at < NEARBY_REUSE_MS &&
       haversineDistance({ lat: c.lat, lng: c.lng }, { lat, lng }) <=
         VIEW_RADIUS_METERS - NEARBY_COVER_MARGIN_METERS
     ) {
       return
     }
+    if (!force && c && Date.now() - c.at < NEARBY_MIN_GAP_MS) return
     state.controller?.abort()
     const controller = new AbortController()
     state.controller = controller
@@ -10277,6 +10278,10 @@ const FOREGROUND_SYNC_MIN_GAP_MS = 20000
 // A parcel answer still "covers" the player until they are this close to the
 // edge of the radius it was fetched for.
 const NEARBY_COVER_MARGIN_METERS = 2000
+// An unforced lookup reuses the last answer (same area) for this long, and a
+// network fetch is never repeated sooner than the minimum gap.
+const NEARBY_REUSE_MS = 5 * 60_000
+const NEARBY_MIN_GAP_MS = 30_000
 // Second look at the streak after a run: the backend updates it async.
 const STREAK_RETRY_MS = 2000
 

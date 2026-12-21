@@ -6,6 +6,10 @@ import { isAppActive, onAppActivityChange } from '../utils/appActivity'
 
 const RECONNECT_BASE_MS = 2000
 const RECONNECT_MAX_MS = 30000
+// A connection must last this long before the backoff resets.
+const STABLE_AFTER_MS = 30_000
+// Catch-up refetches (handlers.onConnect) at most this often.
+const ONCONNECT_MIN_GAP_MS = 30_000
 
 // Live pushes from the backend's STOMP broker (WebSocketBrokerConfig: raw
 // WebSocket endpoint at /ws, simple broker on /all and /specific). There's no
@@ -90,6 +94,8 @@ export function useGameSocket(userId, handlers) {
     }
     syncRaidRef.current = syncRaid
 
+    let stableTimer = null
+    let lastOnConnectAt = 0
     client.onConnect = () => {
       client.subscribe(`/specific/${userId}`, (message) => {
         const payload = parse(message)
@@ -119,12 +125,22 @@ export function useGameSocket(userId, handlers) {
       })
       raidSub = null // a new connection starts with no subscriptions
       syncRaid()
-      client.reconnectDelay = RECONNECT_BASE_MS
-      handlersRef.current?.onConnect?.()
+      // Reset the backoff only once the connection has proven stable: a socket
+      // that connects and drops again at once must keep backing off (and not
+      // refetch everything on every flap).
+      clearTimeout(stableTimer)
+      stableTimer = setTimeout(() => {
+        client.reconnectDelay = RECONNECT_BASE_MS
+      }, STABLE_AFTER_MS)
+      const now = Date.now()
+      const refetch = now - lastOnConnectAt >= ONCONNECT_MIN_GAP_MS
+      if (refetch) lastOnConnectAt = now
+      if (refetch) handlersRef.current?.onConnect?.()
     }
 
     // Exponential backoff between reconnect attempts (reset on connect).
     client.onWebSocketClose = () => {
+      clearTimeout(stableTimer)
       client.reconnectDelay = Math.min(
         (client.reconnectDelay || RECONNECT_BASE_MS) * 2,
         RECONNECT_MAX_MS
@@ -139,7 +155,6 @@ export function useGameSocket(userId, handlers) {
     // so a long absence forces a fresh connection even if `connected` is true.
     let backgroundedAt = null
     const reconnectNow = () => {
-      client.reconnectDelay = RECONNECT_BASE_MS
       client.deactivate().then(() => {
         if (isAppActive()) client.activate()
       })
@@ -161,6 +176,7 @@ export function useGameSocket(userId, handlers) {
     }
     window.addEventListener('online', onOnline)
     return () => {
+      clearTimeout(stableTimer)
       offActivity()
       window.removeEventListener('online', onOnline)
       syncRaidRef.current = () => {}
