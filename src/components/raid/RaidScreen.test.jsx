@@ -160,7 +160,9 @@ describe('Join (free raid, not registered)', () => {
     await userEvent.click(screen.getByRole('checkbox'))
     expect(join.disabled).toBe(false)
     await userEvent.click(join)
-    await waitFor(() => expect(refresh).toHaveBeenCalledWith({ fresh: true }))
+    await waitFor(() =>
+      expect(refresh).toHaveBeenCalledWith({ fresh: true, history: true })
+    )
     expect(client.postJson).toHaveBeenCalledWith('/v1/event/e1/register')
     expect(ext.openPaymentExternal).not.toHaveBeenCalled()
     expect(takeRaidPaymentReturn()).toBe(false)
@@ -385,12 +387,12 @@ describe('paid raid, not registered (in-app payment off)', () => {
     const { refresh } = show(unreg())
     await check()
     expect(refresh).toHaveBeenCalledTimes(1)
-    expect(refresh).toHaveBeenCalledWith({ fresh: true })
+    expect(refresh).toHaveBeenCalledWith({ fresh: true, history: true })
   })
 
   it('a registered raid also re-reads fresh on open', async () => {
     const { refresh } = show(raid())
-    expect(refresh).toHaveBeenCalledWith({ fresh: true })
+    expect(refresh).toHaveBeenCalledWith({ fresh: true, history: true })
     await btn('Fight')
   })
 
@@ -817,5 +819,80 @@ describe('tagline quotes', () => {
   it('a tagline that is only quotes shows no pill', () => {
     show(raid({ boss: { id: 'b', name: 'W', tagline: '""' } }))
     expect(document.querySelector('.raid-tagline')).toBeNull()
+  })
+})
+
+describe('attacked today, the raid ends before the next attack', () => {
+  const local = () => new Date(2026, 11, 16, 15, 0, 0)
+  const midnight = new Date(2026, 11, 17, 0, 0, 0).getTime()
+  afterEach(() => vi.useRealTimers())
+  const open = (endsAtMs, o = {}) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(local())
+    return show(
+      raid({
+        iHaveFought: true,
+        attackedToday: true,
+        endsAt: new Date(endsAtMs).toISOString(),
+        ...o,
+      })
+    )
+  }
+  const doneBtn = (name) => screen.getByRole('button', { name })
+
+  it('ends before midnight: "Attack used · Raid ends in …" and a grey "No more attacks"', () => {
+    open(midnight - 3 * 3600e3)
+    expect(screen.getByTestId('raid-ends-in').textContent).toMatch(
+      /^Attack used · Raid ends in \d/
+    )
+    const b = doneBtn('No more attacks')
+    expect(b.disabled).toBe(true)
+    expect(b.className).toMatch(/raid-btn-done/)
+    expect(screen.queryByTestId('raid-reset-time')).toBeNull()
+    expect(document.body.textContent).not.toMatch(
+      /come back tomorrow|new attack in/i
+    )
+  })
+
+  it('the boundary: endsAt equal to midnight is "No more attacks"', () => {
+    open(midnight)
+    expect(screen.getByTestId('raid-ends-in')).toBeTruthy()
+    expect(doneBtn('No more attacks')).toBeTruthy()
+    expect(
+      screen.queryByRole('button', { name: 'Come back tomorrow' })
+    ).toBeNull()
+  })
+
+  it('one ms after midnight: "Attacked today · New attack in …" and "Come back tomorrow"', () => {
+    open(midnight + 1)
+    expect(screen.getByTestId('raid-reset-time').textContent).toMatch(
+      /^Attacked today · New attack in /
+    )
+    expect(doneBtn('Come back tomorrow').disabled).toBe(true)
+    expect(screen.queryByTestId('raid-ends-in')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'No more attacks' })).toBeNull()
+  })
+
+  it('a raid with days left keeps the usual copy', () => {
+    open(midnight + 5 * 24 * 3600e3)
+    expect(screen.getByTestId('raid-reset-time')).toBeTruthy()
+    expect(doneBtn('Come back tomorrow')).toBeTruthy()
+  })
+
+  it('a defeated boss the player attacked today: "Boss defeated" and "No more attacks"', () => {
+    open(midnight + 5 * 24 * 3600e3, { defeated: true, currentScore: 5000 })
+    expect(screen.getByTestId('raid-defeated-used').textContent).toBe(
+      'Boss defeated'
+    )
+    expect(doneBtn('No more attacks').disabled).toBe(true)
+    expect(document.body.textContent).not.toMatch(/come back tomorrow/i)
+  })
+
+  it('a defeated boss the player did not attack today keeps its old wording', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(local())
+    show(raid({ defeated: true, currentScore: 5000, iHaveFought: true }))
+    expect(doneBtn('Boss defeated')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'No more attacks' })).toBeNull()
   })
 })

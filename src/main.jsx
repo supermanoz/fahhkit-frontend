@@ -5,7 +5,7 @@ import { BrowserRouter } from 'react-router-dom'
 import './index.css'
 import App from './App.jsx'
 import { ThemeProvider } from './context/ThemeContext.jsx'
-import { initNativeShell } from './utils/nativeShell.js'
+import { initNativeShell, hideNativeSplash } from './utils/nativeShell.js'
 import { removeLegacyReminders } from './utils/legacyReminderCleanup.js'
 import { hydrateAuthStorage } from './utils/authStorage.js'
 import { start as startConnectivity } from './utils/connectivity.js'
@@ -110,4 +110,6 @@ hydrateAuthStorage()
         </ErrorBoundary>
       </StrictMode>
     )
+    // Hide the native splash only once React has painted its first frame.
+    requestAnimationFrame(() => requestAnimationFrame(hideNativeSplash))
   })

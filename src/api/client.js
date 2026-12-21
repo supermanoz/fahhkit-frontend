@@ -364,6 +364,7 @@ const AUTH_FLOW_PATHS = [
   '/register',
   '/forgot-password',
   '/update-password',
+  '/reset-password',
 ]
 
 function authHeaders(token = getToken()) {
@@ -401,6 +402,7 @@ const NO_RECOVERY_PREFIXES = [
   '/v1/authenticate',
   '/v1/auth/',
   '/v1/user/forgot-password',
+  '/v1/user/reset-password',
 ]
 
 export function describeTokenExpiry(token, now = Date.now()) {

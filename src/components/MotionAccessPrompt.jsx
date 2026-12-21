@@ -5,7 +5,7 @@ import GameButton from './ui/GameButton'
 // Motion access is required to run: there is no "skip". Shown on run start
 // while access is missing; "Allow access" asks again, closing cancels the run.
 export default function MotionAccessPrompt({
-  denied,
+  status,
   busy,
   native,
   onAllow,
@@ -18,7 +18,12 @@ export default function MotionAccessPrompt({
         Run Conquest needs motion and orientation access to turn the map the way
         you face and to check your run. You cannot start a run without it.
       </p>
-      {denied && (
+      {status === 'unknown' && (
+        <p className="training-start-copy" role="alert">
+          We couldn&apos;t confirm motion access. Tap Allow access to try again.
+        </p>
+      )}
+      {status === 'denied' && (
         <p className="training-start-copy" role="alert">
           Access was declined.{' '}
           {native
@@ -35,7 +40,7 @@ export default function MotionAccessPrompt({
         >
           Allow access
         </GameButton>
-        {denied && native && (
+        {status === 'denied' && native && (
           <GameButton variant="neutral" fullWidth onClick={onOpenSettings}>
             Open Settings
           </GameButton>

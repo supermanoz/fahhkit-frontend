@@ -77,6 +77,35 @@ describe('RaidChip', () => {
     expect(screen.getByText('Attacked today')).toBeTruthy()
   })
 
+  describe('the raid ends before the next attack', () => {
+    const local = new Date(2026, 11, 16, 15, 0, 0).getTime()
+    const midnight = new Date(2026, 11, 17, 0, 0, 0).getTime()
+    const att = (endsAtMs) =>
+      raid({
+        iHaveFought: true,
+        attackedToday: true,
+        endsAt: new Date(endsAtMs).toISOString(),
+      })
+    it('"Attack used" (not "Attacked today") when it ends before midnight', () => {
+      render(
+        <RaidChip raid={att(midnight - 3600e3)} now={local} onOpen={() => {}} />
+      )
+      expect(screen.getByText('Attack used')).toBeTruthy()
+      expect(screen.queryByText('Attacked today')).toBeNull()
+      expect(chip().querySelector('.raid-chip-check')).toBeTruthy()
+    })
+    it('the boundary: ends exactly at midnight is "Attack used"', () => {
+      render(<RaidChip raid={att(midnight)} now={local} onOpen={() => {}} />)
+      expect(screen.getByText('Attack used')).toBeTruthy()
+    })
+    it('one ms later (still live at midnight): "Attacked today"', () => {
+      render(
+        <RaidChip raid={att(midnight + 1)} now={local} onOpen={() => {}} />
+      )
+      expect(screen.getByText('Attacked today')).toBeTruthy()
+    })
+  })
+
   it('fought on an earlier day only: back to the countdown (once a day)', () => {
     render(
       <RaidChip

@@ -2,29 +2,44 @@ import { isNative } from '../utils/geo'
 
 // Who may see the boss raid at all (App Store review).
 //
-// Web: everyone, exactly as before.
-// Android / iOS apps: ONLY a player the backend says has already entered, via a
-// boolean on the /v1/raid/latest answer - `entered` (or `eligible`). Anything
-// else - the field missing (backend not shipped yet), false, null, a string -
-// means NOTHING of the raid exists in the app: no chip, screen, popup, socket
-// topic, teaser or "locked" message. The apps also never take a raid payment
-// (see raidPaymentUiAllowed).
+// RAID_APP_ACCESS_GATE = false (now): no gate on any platform. The
+// /v1/raid/latest answer is used as is - chip, raid screen, Join / Fight /
+// Not registered states, defeat popup, reward picker - in the Android / iOS
+// apps exactly as on the web.
+//
+// RAID_APP_ACCESS_GATE = true (store review builds): web is unchanged, and the
+// Android / iOS apps show the raid ONLY to a player the backend says has
+// already entered: a boolean on the answer - `entered` (or `eligible`) - or
+// `iAmRegistered === true`. Anything else - the field missing, false, null, a
+// string - means NOTHING of the raid exists in the app: no chip, screen, popup,
+// socket topic, teaser or "locked" message.
 //
 // This is the ONE place that decision is made. The raid store runs every
 // server answer through gateRaid(), so every raid surface downstream simply
-// sees "no raid". When the backend ships the field, this starts working with
-// no further frontend change.
+// sees "no raid". The apps never take a raid payment either way (see
+// raidPaymentUiAllowed).
+//
+// Set to true before submitting a build to App Store / Google Play review.
+export const RAID_APP_ACCESS_GATE = false
+
 export const RAID_ACCESS_FIELDS = Object.freeze(['entered', 'eligible'])
 
-export function raidAccessGranted(raid, native = isNative) {
+export function raidAccessGranted(
+  raid,
+  native = isNative,
+  gate = RAID_APP_ACCESS_GATE
+) {
   if (!raid) return false
-  if (!native) return true
-  return RAID_ACCESS_FIELDS.some((f) => raid[f] === true)
+  if (!gate || !native) return true
+  return (
+    RAID_ACCESS_FIELDS.some((f) => raid[f] === true) ||
+    raid.iAmRegistered === true
+  )
 }
 
 // The raid as the app is allowed to know it: itself, or null.
-export function gateRaid(raid, native = isNative) {
-  return raidAccessGranted(raid, native) ? raid : null
+export function gateRaid(raid, native = isNative, gate = RAID_APP_ACCESS_GATE) {
+  return raidAccessGranted(raid, native, gate) ? raid : null
 }
 
 // The Pay / Join / entry-fee UI and the browser payment page exist on the web

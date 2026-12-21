@@ -1,8 +1,51 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { gateRaid, raidAccessGranted, raidPaymentUiAllowed } from './raidAccess'
+import {
+  RAID_APP_ACCESS_GATE,
+  gateRaid as gate3,
+  raidAccessGranted as granted3,
+  raidPaymentUiAllowed,
+} from './raidAccess'
 import { routeForPush } from '../utils/pushRouting'
 
 const raid = (o = {}) => ({ eventId: 'e1', iAmRegistered: true, ...o })
+// The tests below are about the gate being ON (store review builds); the
+// constant's own value and the gate-off behaviour have their own describes.
+const raidAccessGranted = (r, native, gate = true) => granted3(r, native, gate)
+const gateRaid = (r, native, gate = true) => gate3(r, native, gate)
+
+describe('RAID_APP_ACCESS_GATE', () => {
+  it('is off in the committed code', () => {
+    expect(RAID_APP_ACCESS_GATE).toBe(false)
+  })
+})
+
+describe('gate OFF: the app sees the raid exactly like the web', () => {
+  it.each([true, false])('native=%s: every answer is used as is', (native) => {
+    for (const extra of [
+      {},
+      { entered: false },
+      { entered: null },
+      { entered: true },
+      { iAmRegistered: false },
+    ]) {
+      const r = raid(extra)
+      expect(gate3(r, native, false)).toBe(r)
+      expect(granted3(r, native, false)).toBe(true)
+    }
+  })
+  it('still no raid when there is no raid', () => {
+    expect(gate3(null, true, false)).toBeNull()
+    expect(gate3(undefined, false, false)).toBeNull()
+  })
+  it('the default is the constant (off): native shows an answer with no field', () => {
+    const r = raid()
+    expect(gate3(r, true)).toBe(r)
+  })
+  it('payment UI stays off in the apps, on for the web (unchanged)', () => {
+    expect(raidPaymentUiAllowed(true)).toBe(false)
+    expect(raidPaymentUiAllowed(false)).toBe(true)
+  })
+})
 
 describe('raidAccessGranted (native)', () => {
   it('entered: shown', () => {
@@ -10,17 +53,32 @@ describe('raidAccessGranted (native)', () => {
     expect(raidAccessGranted(raid({ eligible: true }), true)).toBe(true)
   })
   it('not entered: hidden', () => {
-    expect(raidAccessGranted(raid({ entered: false }), true)).toBe(false)
-    expect(raidAccessGranted(raid({ eligible: false }), true)).toBe(false)
-    expect(raidAccessGranted(raid({ entered: null }), true)).toBe(false)
+    expect(
+      raidAccessGranted(raid({ entered: false, iAmRegistered: false }), true)
+    ).toBe(false)
+    expect(
+      raidAccessGranted(raid({ eligible: false, iAmRegistered: false }), true)
+    ).toBe(false)
+    expect(
+      raidAccessGranted(raid({ entered: null, iAmRegistered: false }), true)
+    ).toBe(false)
   })
-  it('field missing (backend not shipped): hidden, even if iAmRegistered', () => {
-    expect(raidAccessGranted(raid(), true)).toBe(false)
-    expect(gateRaid(raid(), true)).toBeNull()
+  it('field missing: hidden unless iAmRegistered is true', () => {
+    expect(raidAccessGranted(raid({ iAmRegistered: false }), true)).toBe(false)
+    expect(raidAccessGranted(raid({ iAmRegistered: null }), true)).toBe(false)
+    expect(gateRaid(raid({ iAmRegistered: undefined }), true)).toBeNull()
+  })
+  it('iAmRegistered === true alone lets it through (gate on)', () => {
+    const r = raid({ iAmRegistered: true })
+    expect(raidAccessGranted(r, true)).toBe(true)
+    expect(gateRaid(r, true)).toBe(r)
+    expect(raidAccessGranted(raid({ iAmRegistered: 'true' }), true)).toBe(false)
   })
   it('only a real boolean true counts', () => {
     for (const v of ['true', 1, 'yes', {}]) {
-      expect(raidAccessGranted(raid({ entered: v }), true)).toBe(false)
+      expect(
+        raidAccessGranted(raid({ entered: v, iAmRegistered: false }), true)
+      ).toBe(false)
     }
   })
   it('no raid at all: hidden', () => {
@@ -53,9 +111,15 @@ describe('native store gate', () => {
   afterEach(() => {
     vi.doUnmock('../utils/geo')
     vi.doUnmock('../api/raid')
+    vi.doUnmock('../config/raidAccess')
   })
-  async function storeFor(native, answer) {
+  async function storeFor(native, answer, gate = true) {
     vi.doMock('../utils/geo', () => ({ isNative: native }))
+    // the store's gate, with the platform and the constant pinned
+    vi.doMock('../config/raidAccess', async (orig) => {
+      const real = await orig()
+      return { ...real, gateRaid: (r) => real.gateRaid(r, native, gate) }
+    })
     vi.doMock('../api/raid', () => ({
       getLatestRaid: vi.fn().mockResolvedValue(answer),
     }))
@@ -63,19 +127,31 @@ describe('native store gate', () => {
   }
   it.each([
     ['entered', { entered: true }, true],
-    ['not entered', { entered: false }, false],
-    ['field missing', {}, false],
-  ])('native, %s', async (_n, extra, shown) => {
+    ['not entered', { entered: false, iAmRegistered: false }, false],
+    ['field missing, registered', {}, true],
+    ['field missing, not registered', { iAmRegistered: false }, false],
+  ])('native, gate on, %s', async (_n, extra, shown) => {
     const s = await storeFor(true, raid(extra))
     await s.refreshRaid('u1')
     expect(s.getRaidSnapshot().raid !== null).toBe(shown)
     expect(s.getRaidSnapshot().loaded).toBe(true)
   })
   it('a live socket push cannot resurrect a hidden raid', async () => {
-    const s = await storeFor(true, raid())
+    const s = await storeFor(true, raid({ iAmRegistered: false }))
     await s.refreshRaid('u1')
     s.applyLiveRaid({ eventId: 'e1', currentScore: 99 })
     expect(s.getRaidSnapshot().raid).toBeNull()
+  })
+  it('native, gate off: the raid shows whatever the field says', async () => {
+    const s = await storeFor(
+      true,
+      raid({ entered: false, iAmRegistered: false }),
+      false
+    )
+    await s.refreshRaid('u1')
+    expect(s.getRaidSnapshot().raid).not.toBeNull()
+    s.applyLiveRaid({ eventId: 'e1', currentScore: 99 })
+    expect(s.getRaidSnapshot().raid.currentScore).toBe(99)
   })
   it('web shows the raid whatever the field says', async () => {
     const s = await storeFor(false, raid())
@@ -104,9 +180,12 @@ describe('against the real /v1/raid/latest shape (native)', () => {
     const r = REAL(true)
     expect(gateRaid(r, true)).toBe(r)
   })
-  it('entered:false, null (Java Boolean) and absent are all hidden', () => {
-    expect(gateRaid(REAL(false), true)).toBeNull()
-    expect(gateRaid(REAL(null), true)).toBeNull()
-    expect(gateRaid(REAL(undefined), true)).toBeNull()
+  it('entered:false, null (Java Boolean) and absent: hidden unless iAmRegistered', () => {
+    const notIn = (e) => ({ ...REAL(e), iAmRegistered: false })
+    expect(gateRaid(notIn(false), true)).toBeNull()
+    expect(gateRaid(notIn(null), true)).toBeNull()
+    expect(gateRaid(notIn(undefined), true)).toBeNull()
+    // the real shape with iAmRegistered:true is let through by the new rule
+    expect(gateRaid(REAL(undefined), true)).not.toBeNull()
   })
 })

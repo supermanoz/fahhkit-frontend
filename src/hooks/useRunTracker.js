@@ -62,6 +62,11 @@ import {
 import { getRunMode, getRunModeLabel } from '../utils/runModeLabel'
 import { getDebugFlag } from '../utils/mapDebugFlags'
 import {
+  isMotionGranted,
+  motionAccessNeedsPrompt,
+  noteMotionEvent,
+} from '../utils/motionAccess'
+import {
   VEHICLE_NOTIFICATION_HEADER,
   alertVehicleDiscarded,
   alertVehicleWarning,
@@ -400,6 +405,11 @@ export function useRunTracker() {
   const handleDeviceMotion = useCallback((event) => {
     const acc = event.accelerationIncludingGravity || event.acceleration
     if (!acc || acc.x == null) return
+    if (!motionAvailableRef.current) {
+      motionAvailableRef.current = true
+      detectorRef.current?.setMotionAvailable(true)
+    }
+    noteMotionEvent()
     const magnitude = Math.sqrt(
       (acc.x || 0) ** 2 + (acc.y || 0) ** 2 + (acc.z || 0) ** 2
     )
@@ -417,12 +427,10 @@ export function useRunTracker() {
     }
   }, [handleDeviceMotion])
 
-  // iOS 13+ Safari requires an explicit, gesture-triggered permission prompt;
-  // every other browser exposes devicemotion with no permission step at all.
-  // Called from start()/the resume-on-mount effect, both already inside a
-  // user-gesture call stack (or a page load that already had geolocation
-  // permission), so the synchronous call here still counts as "from a
-  // gesture" even though the rest of this function is async.
+  // Permission is asked once, from the tap that starts the run (see
+  // utils/motionAccess.js); this only reuses that outcome and never calls
+  // requestPermission() again. Where no grant is on record (a resume after a
+  // reload) it listens anyway and the first real event marks motion available.
   const armMotionSensing = useCallback(() => {
     if (
       typeof window === 'undefined' ||
@@ -432,27 +440,12 @@ export function useRunTracker() {
       detectorRef.current?.setMotionAvailable(false)
       return
     }
-    const attach = () => {
-      if (motionAttachedRef.current) return
-      motionAttachedRef.current = true
-      window.addEventListener('devicemotion', handleDeviceMotion)
-    }
-    if (typeof DeviceMotionEvent.requestPermission === 'function') {
-      DeviceMotionEvent.requestPermission()
-        .then((result) => {
-          motionAvailableRef.current = result === 'granted'
-          detectorRef.current?.setMotionAvailable(motionAvailableRef.current)
-          if (motionAvailableRef.current) attach()
-        })
-        .catch(() => {
-          motionAvailableRef.current = false
-          detectorRef.current?.setMotionAvailable(false)
-        })
-      return
-    }
-    motionAvailableRef.current = true
-    detectorRef.current?.setMotionAvailable(true)
-    attach()
+    const granted = isMotionGranted() || !motionAccessNeedsPrompt()
+    motionAvailableRef.current = granted
+    detectorRef.current?.setMotionAvailable(granted)
+    if (motionAttachedRef.current) return
+    motionAttachedRef.current = true
+    window.addEventListener('devicemotion', handleDeviceMotion)
   }, [handleDeviceMotion])
 
   const clearTimers = useCallback(() => {
@@ -1395,6 +1388,8 @@ export function useRunTracker() {
     () => ({
       distance: distanceRef.current,
       movingSeconds: metricsRef.current.movingSeconds(),
+      // The last fix's accuracy (m): the boss view skips poor ones for pace.
+      accuracy: lastAccuracyRef.current,
       paused: pausedRef.current,
       status: statusRef.current,
     }),

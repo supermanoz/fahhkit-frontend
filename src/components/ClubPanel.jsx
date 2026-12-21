@@ -4,7 +4,6 @@ import Badge from '../game/ui/Badge'
 import { normalizeProgress } from '../utils/normalizeProfile'
 import { canKickMember } from '../utils/clubPermissions'
 import CoinIcon from './CoinIcon'
-import ClubEmblemEditor from './ClubEmblemEditor'
 import { afterCoinChange } from '../state/coins'
 import { useEffect, useState } from 'react'
 import {
@@ -956,13 +955,6 @@ export default function ClubPanel({
                   </h3>
                 </div>
               </div>
-              <ClubEmblemEditor
-                club={myClub}
-                canEdit={canManage}
-                onUploaded={(updated) =>
-                  setMyClub((prev) => ({ ...prev, ...(updated || {}) }))
-                }
-              />
               <div className="club-stats">
                 <div className="club-stat">
                   <span className="club-stat-value">

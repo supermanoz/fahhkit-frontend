@@ -28,6 +28,7 @@ import {
   RAID_ACTION,
   formatDamage,
   formatTimeLeft,
+  hasAttackTomorrow,
   hpRemainingFraction,
   isAttackedToday,
   localDayKey,
@@ -87,7 +88,7 @@ export default function RaidScreen({
   const refreshRef = useRef(refresh)
   refreshRef.current = refresh
   useEffect(() => {
-    refreshRef.current?.({ fresh: true })
+    refreshRef.current?.({ fresh: true, history: true })
   }, [])
   const registration = useEventRegistration({
     eventId: raid.eventId,
@@ -166,6 +167,11 @@ export default function RaidScreen({
 
   // The primary action. Fight is the one filled orange button; "Check again" is
   // a small outline secondary; a finished state is a grey, disabled slab.
+  // After today's attack: is there another one to come (the raid is still live
+  // at the next local midnight), or was this the last?
+  const comeBack = hasAttackTomorrow(raid, now)
+  // A defeated boss the player attacked today: no more attacks to make.
+  const usedAndDefeated = Boolean(raid.defeated) && attacked
   let button
   if (notRegistered) {
     button = (
@@ -243,9 +249,13 @@ export default function RaidScreen({
         className="raid-btn-main raid-btn-done"
       >
         {action === RAID_ACTION.ATTACKED
-          ? 'Come back tomorrow'
+          ? comeBack
+            ? 'Come back tomorrow'
+            : 'No more attacks'
           : raid.defeated
-            ? 'Boss defeated'
+            ? usedAndDefeated
+              ? 'No more attacks'
+              : 'Boss defeated'
             : 'Raid over'}
       </GameButton>
     )
@@ -274,12 +284,20 @@ export default function RaidScreen({
     status = (
       <>
         <IconCheck className="raid-status-icon" aria-hidden="true" />
-        <span data-testid="raid-reset-time">
-          Attacked today · New attack in{' '}
-          {formatTimeLeft(msUntilLocalMidnight(now))}
-        </span>
+        {comeBack ? (
+          <span data-testid="raid-reset-time">
+            Attacked today · New attack in{' '}
+            {formatTimeLeft(msUntilLocalMidnight(now))}
+          </span>
+        ) : (
+          <span data-testid="raid-ends-in">
+            Attack used · Raid ends in {formatTimeLeft(raidMsLeft(raid, now))}
+          </span>
+        )}
       </>
     )
+  } else if (action === RAID_ACTION.DEFEATED && usedAndDefeated) {
+    status = <span data-testid="raid-defeated-used">Boss defeated</span>
   } else if (action === RAID_ACTION.DEFEATED) {
     status = (
       <span>

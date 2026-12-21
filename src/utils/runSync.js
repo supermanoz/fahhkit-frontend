@@ -12,6 +12,7 @@
 //  - any other 4xx (validation, anti-cheat, too old...) -> 'failed' with the
 //    server's reason, never retried automatically, and the next run continues.
 // Every attempt is appended to the record's `attemptLog` (last 5) for support.
+import { noteRaidAttack } from './raidAttackMarker'
 import {
   RUN_STATUS,
   listOutbox,
@@ -98,6 +99,17 @@ function attemptEntry(err, at) {
   }
 }
 
+// Today's boss attack is made (uploaded / already counted): remember it past
+// the outbox record's life.
+function noteAttack(userId, record) {
+  if (!isRaidRecord(record)) return
+  noteRaidAttack(
+    userId,
+    record.summary.eventId,
+    record.summary.startedAt ?? record.createdAt
+  )
+}
+
 async function run({ userId, send, onSynced, onRaidDayRejected, now, force }) {
   const result = { sent: 0, failed: 0, nextDueAt: null }
   await pruneDone(now())
@@ -126,6 +138,7 @@ async function run({ userId, send, onSynced, onRaidDayRejected, now, force }) {
         result: { id: created?.id ?? null, avgPace: created?.avgPace ?? null },
       })
       result.sent += 1
+      noteAttack(userId, record)
       onSynced?.(done, created)
     } catch (err) {
       // A raid run is the player's one run: "already exists" means the server
@@ -139,6 +152,7 @@ async function run({ userId, send, onSynced, onRaidDayRejected, now, force }) {
           result: { id: null, avgPace: null, alreadyExisted: true },
         })
         result.sent += 1
+        noteAttack(userId, record)
         onSynced?.(done, { id: null, alreadyExisted: true })
         continue
       }
@@ -146,6 +160,8 @@ async function run({ userId, send, onSynced, onRaidDayRejected, now, force }) {
       // gets no damage. It is DONE with: removed, no retry, and the caller
       // refreshes the raid and says so calmly.
       if (isRaidRecord(record) && alreadyAttackedToday(err)) {
+        // The record goes, the marker stays: today is spent.
+        noteAttack(userId, record)
         await removeOutboxRun(record.clientRunId)
         onRaidDayRejected?.(record)
         continue
