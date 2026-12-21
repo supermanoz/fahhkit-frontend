@@ -1,5 +1,6 @@
 import {
   estimateDamage,
+  paceScore,
   formatDamage,
   hpRemainingFraction,
   optimisticScore,
@@ -60,6 +61,26 @@ export class DamagePool {
 export const MIN_PACE_HIT_METERS = 100
 export const LOST_WINDOW_MS = 5 * 60 * 1000
 
+// ---- smoothing -----------------------------------------------------------------
+// The pace shown (and the pace part of the damage estimate) is a moving average
+// over the last ~12 s of samples, so one GPS wobble cannot swing it. A sample
+// whose fix is worse than ~30 m is ignored for that. Until the run has 30 s of
+// moving time or 50 m, the pace is "--" and the estimate is the distance part
+// only (a handful of metres says nothing about pace).
+export const PACE_WINDOW_MS = 12 * 1000
+export const MAX_SAMPLE_ACCURACY_M = 30
+export const WARMUP_SECONDS = 30
+export const WARMUP_METERS = 50
+// Less distance than this inside the window is no basis for a pace.
+const MIN_WINDOW_METERS = 8
+
+// ---- the HP bar never goes backwards ---------------------------------------
+// Displayed HP = min(previous displayed HP, server HP - my estimated damage).
+// The hold is released - the bar may follow the number again, and the hold
+// starts over from there - only when the server's score has risen by at least
+// my estimate (my hit is in it) or HP_HOLD_MAX_MS has passed.
+export const HP_HOLD_MAX_MS = 6 * 60 * 1000
+
 export function createFightEngine({
   targetScore = 0,
   serverScore = 0,
@@ -77,10 +98,14 @@ export function createFightEngine({
   let distance = 0
   let movingSeconds = 0
   let estimate = estimateDamage({ distanceMeters: 0, movingSeconds: 0 })
-  // The boss never heals on screen: the HP bar follows the best estimate so far
-  // (an average pace that drifts back out of the band lowers the COUNTER, not
-  // the HP the player has already seen taken).
-  let peak = 0
+  // [t, distance, movingSeconds] of the good samples of the last PACE_WINDOW_MS.
+  let paceWindow = []
+  let smoothPace = null
+  // The HP the bar shows is held (see the notes at HP_HOLD_MAX_MS): the score
+  // it stands at, and what the hold started from.
+  let shownScore = null
+  let holdServer = server
+  let holdSince = now
   let paceHitDone = false
   let kmDone = 0
   let phase = fightPhase(
@@ -101,13 +126,52 @@ export function createFightEngine({
       ...mults,
     })
 
-  function hpScore() {
-    return optimisticScore({
+  // The score the bar should show after the hold rules (higher = less HP).
+  function hpScore(t) {
+    const candidate = optimisticScore({
       serverScore: server,
       targetScore: target,
-      myEstimate: peak,
+      myEstimate: estimate.total,
       myRunCounted: counted,
     })
+    if (shownScore == null) {
+      shownScore = candidate
+      return shownScore
+    }
+    const released =
+      (estimate.total > 0 && server - holdServer >= estimate.total) ||
+      t - holdSince >= HP_HOLD_MAX_MS
+    if (released) {
+      shownScore = candidate
+      holdServer = server
+      holdSince = t
+    } else {
+      shownScore = Math.max(shownScore, candidate)
+    }
+    return shownScore
+  }
+
+  const warm = () =>
+    movingSeconds >= WARMUP_SECONDS || distance >= WARMUP_METERS
+
+  // The damage shown: distance part only while warming up, then the pace part
+  // from the smoothed pace.
+  function displayEstimate() {
+    const raw = estimateAt(distance, movingSeconds)
+    if (!warm()) return { ...raw, total: raw.effort, pace: 0, paceScore: 0 }
+    const pace = estimateDamageFromPace(smoothPace, raw)
+    return pace
+  }
+  function estimateDamageFromPace(p, raw) {
+    if (!(p > 0)) return raw
+    const score = paceScore(p)
+    const pacePts = 20 * score * mults.heroPaceMult
+    return {
+      ...raw,
+      pace: pacePts,
+      paceScore: score,
+      total: pacePts + raw.effort,
+    }
   }
 
   function lostInWindow(t) {
@@ -123,7 +187,7 @@ export function createFightEngine({
   }
 
   function view(t) {
-    const score = hpScore()
+    const score = hpScore(t)
     const remaining = defeated ? 0 : hpRemainingFraction(score, target)
     const lost = lostInWindow(t)
     return {
@@ -135,7 +199,8 @@ export function createFightEngine({
       damageText: formatDamage(estimate.total),
       distance,
       movingSeconds,
-      avgPace: distance > 0 ? movingSeconds / 60 / (distance / 1000) : null,
+      // The smoothed pace, or null (shown as "--") while warming up.
+      avgPace: warm() ? smoothPace : null,
       lost,
       lostText:
         lost >= 1
@@ -160,19 +225,44 @@ export function createFightEngine({
 
   return {
     // Once a second: { distance (m), movingSeconds }. Returns the hits it made.
-    sample({ distance: d = 0, movingSeconds: s = 0 } = {}, t = Date.now()) {
+    sample(
+      { distance: d = 0, movingSeconds: s = 0, accuracy = null } = {},
+      t = Date.now()
+    ) {
       distance = Math.max(0, Number(d) || 0)
       movingSeconds = Math.max(0, Number(s) || 0)
-      estimate = estimateAt(distance, movingSeconds)
-      peak = Math.max(peak, estimate.total)
+      // A poor fix is not a basis for pace or damage: time and distance still
+      // show, the smoothing and the estimate wait for a good one.
+      const poorFix =
+        accuracy != null &&
+        Number.isFinite(Number(accuracy)) &&
+        Number(accuracy) > MAX_SAMPLE_ACCURACY_M
+      const raw = estimateAt(distance, movingSeconds)
+      if (!poorFix) {
+        paceWindow.push([t, distance, movingSeconds])
+        while (paceWindow.length > 1 && paceWindow[0][0] < t - PACE_WINDOW_MS) {
+          paceWindow.shift()
+        }
+        const [, d0, s0] = paceWindow[0]
+        const dd = distance - d0
+        smoothPace =
+          paceWindow.length > 1 && dd >= MIN_WINDOW_METERS
+            ? (movingSeconds - s0) / 60 / (dd / 1000)
+            : distance > 0
+              ? movingSeconds / 60 / (distance / 1000)
+              : null
+        estimate = displayEstimate()
+      }
       const events = []
+      // The +X hits follow the run's own average, as before.
       if (
+        !poorFix &&
         !paceHitDone &&
         distance >= MIN_PACE_HIT_METERS &&
-        estimate.paceScore >= 1
+        raw.paceScore >= 1
       ) {
         paceHitDone = true
-        events.push({ kind: 'pace', amount: estimate.pace })
+        events.push({ kind: 'pace', amount: raw.pace })
       }
       const km = Math.floor(distance / 1000)
       while (kmDone < km) {
@@ -208,6 +298,11 @@ export function createFightEngine({
       const next = Boolean(value)
       if (next === counted) return
       counted = next
+      // The server's number now holds my hit: that is the release condition
+      // (its score includes my estimate), so the hold starts over.
+      if (next) shownScore = null
+      holdServer = server
+      holdSince = t
       publish(t, [])
     },
     getView: (t = Date.now()) => view(t),

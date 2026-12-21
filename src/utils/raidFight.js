@@ -1,6 +1,13 @@
 import { loadActiveRun } from './run'
 import { listOutbox } from './runOutbox'
-import { isAttackedToday, isRaidLive, startedToday } from './raidState'
+import {
+  hasAttackTomorrow,
+  isAttackedToday,
+  isRaidLive,
+  localDayKey,
+  startedToday,
+} from './raidState'
+import { attackMarkerBlocks, readAttackMarker } from './raidAttackMarker'
 
 // The rules around the boss raid's ONE ATTACK PER CALENDAR DAY. Once the
 // server has saved today's run it is spent (even if anti-cheat zeroes its
@@ -27,7 +34,10 @@ export const isRaidRecord = (record) =>
 //   'queued'   an outbox record STARTED TODAY: waiting, uploading or FAILED
 //              (a failed one is still today's run: Retry only)
 //   'today'    the server says attackedToday, or a finished (DONE) outbox
-//              record started today (unless the server says false)
+//              record started today, or the phone's "attacked today" marker
+//              (utils/raidAttackMarker.js - it outlives the outbox record).
+//              The server's answer wins: attackedToday === false (read today)
+//              lifts the DONE-record and marker blocks, never an unsent run.
 // A run that started on an earlier local date never blocks.
 // `tracker`: { status, isRaid, eventId, pendingRun } from useRunTracker.
 // `activeRun`: what is stored on disk (utils/run.js loadActiveRun()).
@@ -38,6 +48,7 @@ export function fightBlockReason({
   activeRun = null,
   outbox = [],
   raid = null,
+  marker = null,
   now = Date.now(),
 } = {}) {
   if (!eventId) return null
@@ -63,10 +74,15 @@ export function fightBlockReason({
       startedToday(r.summary.startedAt ?? r.createdAt, now)
   )
   if (todays.some((r) => r.status !== 'done')) return 'queued'
-  // A DONE record is today's attack already counted - unless the server, when
-  // it tells us, says it did not count (its answer is preferred).
-  if (todays.length > 0 && raid?.attackedToday !== false) return 'today'
   if (isAttackedToday(raid, now)) return 'today'
+  // A DONE record / the marker is today's attack already counted - unless the
+  // server, when it tells us for today, says it did not (its answer wins).
+  const serverSaysNo =
+    raid?.attackedToday === false &&
+    (raid.attackedDay == null || raid.attackedDay === localDayKey(now))
+  if (serverSaysNo) return null
+  if (todays.length > 0) return 'today'
+  if (attackMarkerBlocks(marker, now)) return 'today'
   return null
 }
 
@@ -76,6 +92,17 @@ export const FIGHT_BLOCK_COPY = Object.freeze({
   queued: 'Your boss fight is saved on this phone and will be sent.',
   today: 'You already attacked the boss today. Come back tomorrow!',
 })
+
+// The same message, honest about tomorrow: when the raid ends before the next
+// attack opens there is nothing to come back to.
+export const ATTACK_USED_COPY =
+  'You already attacked the boss today. No more attacks in this raid.'
+export function fightBlockCopy(reason, raid = null, now = Date.now()) {
+  if (reason === 'today' && raid && !hasAttackTomorrow(raid, now)) {
+    return ATTACK_USED_COPY
+  }
+  return PREFLIGHT_COPY[reason]
+}
 
 // Blocks that mean "today's attack is already made" (the raid screen shows the
 // grey "Attacked today" state for these; 'running' keeps the Fight button).
@@ -106,6 +133,7 @@ export async function readFightBlock({
     activeRun: loadActiveRun(),
     outbox,
     raid,
+    marker: readAttackMarker(userId, eventId),
     now,
   })
 }

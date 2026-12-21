@@ -1,6 +1,7 @@
 import { getLatestRaid } from '../api/raid'
 import { localDayKey, mergeLiveRaid } from '../utils/raidState'
 import { gateRaid } from '../config/raidAccess'
+import { syncAttackFromHistory } from '../utils/raidAttackHistory'
 import { noteRaidCall } from '../components/raid/raidDebug' // TEMP debug
 
 // THE one place the current boss raid lives, so the chip, the raid screen, the
@@ -41,7 +42,10 @@ export function subscribeRaid(listener) {
 // keeps what we already hold. A slower, older answer can never overwrite a
 // newer one, and an answer for a signed-out / switched account is dropped.
 // `fresh`: skip request sharing (the Fight tap needs THIS moment's answer).
-export async function refreshRaid(userId, { fresh = false } = {}) {
+export async function refreshRaid(
+  userId,
+  { fresh = false, history = false } = {}
+) {
   if (!userId) return null
   const mine = ++seq
   try {
@@ -59,6 +63,12 @@ export async function refreshRaid(userId, { fresh = false } = {}) {
     if (mine !== seq) return snapshot.userId === userId ? snapshot.raid : null
     snapshot = { raid, loaded: true, userId, fetchedAt: Date.now() }
     emit()
+    // Opening the raid screen / coming back to the app: if the server does not
+    // say whether today's attack was made, ask the run history (another phone,
+    // a reinstall) - see utils/raidAttackHistory.js.
+    if (history && raid && typeof raid.attackedToday !== 'boolean') {
+      syncAttackFromHistory(userId, raid)
+    }
     return raid
   } catch {
     return snapshot.userId === userId ? snapshot.raid : null

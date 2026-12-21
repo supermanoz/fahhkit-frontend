@@ -6,7 +6,9 @@ const outbox = vi.hoisted(() => ({ listOutbox: vi.fn(async () => []) }))
 vi.mock('./runOutbox', () => outbox)
 
 import {
+  ATTACK_USED_COPY,
   FIGHT_BLOCK_COPY,
+  fightBlockCopy,
   PREFLIGHT_COPY,
   RAID_NOT_SPENT_CODES,
   alreadyUploaded,
@@ -516,5 +518,28 @@ describe('discarding a refused raid run', () => {
     expect(
       canDiscardRaidRun({ localIssue: true, errorCode: 'SERVER_ERROR' })
     ).toBe(true)
+  })
+})
+
+describe('fightBlockCopy (honest about tomorrow)', () => {
+  const now = new Date(2026, 11, 16, 15, 0, 0).getTime()
+  const midnight = new Date(2026, 11, 17, 0, 0, 0).getTime()
+  const r = (ms) => ({ endsAt: new Date(ms).toISOString(), defeated: false })
+  it('another attack to come: the usual "Come back tomorrow"', () => {
+    expect(fightBlockCopy('today', r(midnight + 1), now)).toBe(
+      FIGHT_BLOCK_COPY.today
+    )
+  })
+  it('the raid ends first (boundary included): no "tomorrow"', () => {
+    for (const ms of [midnight - 1, midnight]) {
+      const t = fightBlockCopy('today', r(ms), now)
+      expect(t).toBe(ATTACK_USED_COPY)
+      expect(t).not.toMatch(/tomorrow/i)
+    }
+  })
+  it('other reasons are unchanged', () => {
+    expect(fightBlockCopy('queued', r(midnight), now)).toBe(
+      FIGHT_BLOCK_COPY.queued
+    )
   })
 })

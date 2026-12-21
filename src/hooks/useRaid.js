@@ -10,6 +10,7 @@ import {
 import { isRaidLive, msUntilLocalMidnight } from '../utils/raidState'
 import { visibleInterval } from '../utils/visibleInterval'
 import { onAppActivityChange } from '../utils/appActivity'
+import { pruneAttackMarkers } from '../utils/raidAttackMarker'
 
 // The server tallies the boss's HP about every 5 minutes: asking more often
 // only returns the same number.
@@ -38,6 +39,7 @@ export function useRaid(userId, active = true) {
       return undefined
     }
     if (!active) return undefined
+    pruneAttackMarkers(userId)
     refreshRaid(userId)
     const stop = visibleInterval(
       () => refreshRaid(userId),
@@ -70,7 +72,7 @@ export function useRaid(userId, active = true) {
       }
       if (Date.now() - lastResume < RESUME_MIN_GAP_MS) return
       lastResume = Date.now()
-      refreshRaid(userId)
+      refreshRaid(userId, { history: true })
     })
     return () => {
       stop()

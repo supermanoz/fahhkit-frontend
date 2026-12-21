@@ -39,6 +39,17 @@ export function msUntilLocalMidnight(now = Date.now()) {
     new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - now
   )
 }
+// Is there another attack to come after today's? The next one opens at the next
+// local midnight (nextAttackAt); a raid that is defeated, or that ends at or
+// before that moment, has none - "come back tomorrow" would be a lie.
+export function nextAttackAt(now = Date.now()) {
+  return now + msUntilLocalMidnight(now)
+}
+export function hasAttackTomorrow(raid, now = Date.now()) {
+  if (!raid || raid.defeated) return false
+  const ends = new Date(raid.endsAt).getTime()
+  return Number.isFinite(ends) && ends > nextAttackAt(now)
+}
 // The server's `attackedToday` (when it sends one) says the player attacked
 // today. It was true on the day it was read: after local midnight it is stale
 // until the next read (the store stamps `attackedDay`).

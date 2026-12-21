@@ -2,6 +2,7 @@
 import { memo } from 'react'
 import {
   formatTimeLeft,
+  hasAttackTomorrow,
   hpRemainingFraction,
   isAttackedToday,
   isRaidLive,
@@ -28,7 +29,9 @@ function RaidChip({ raid, now, onOpen, attackedToday = false }) {
   // A gold crown marks a defeated boss the player fought. Over, it reads
   // "Fought ✓"; live, "Attacked today ✓" or the time left.
   let sub
-  if (attacked) sub = 'Attacked today'
+  // "Attack used" when the raid ends before the next attack could open.
+  if (attacked)
+    sub = hasAttackTomorrow(raid, now) ? 'Attacked today' : 'Attack used'
   else if (!live && fought) sub = 'Fought'
   else if (live && raid.iAmRegistered === false) sub = 'Not registered'
   else if (live) sub = `Ends in ${formatTimeLeft(raidMsLeft(raid, now))}`

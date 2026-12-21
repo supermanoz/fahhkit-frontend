@@ -21,6 +21,42 @@ describe('RaidFightConfirm', () => {
     )
   })
 
+  describe('the last attack of the raid', () => {
+    const now = new Date(2026, 11, 16, 15, 0, 0).getTime()
+    const midnight = new Date(2026, 11, 17, 0, 0, 0).getTime()
+    const endsAt = (ms) => new Date(ms).toISOString()
+    const show = (ms) =>
+      render(
+        <RaidFightConfirm
+          raid={{ ...raid, endsAt: endsAt(ms) }}
+          now={now}
+          onCancel={() => {}}
+          onConfirm={() => {}}
+        />
+      )
+    it('ends before tomorrow: says it is the last attack, no "again tomorrow"', async () => {
+      show(midnight - 1000)
+      await screen.findByText('One attack per day. Ready?')
+      const text = screen.getByTestId('raid-confirm-text').textContent
+      expect(text).toMatch(/last attack/i)
+      expect(text).not.toMatch(/again tomorrow/i)
+    })
+    it('the boundary: ends exactly at midnight is the last attack too', async () => {
+      show(midnight)
+      await screen.findByText('One attack per day. Ready?')
+      expect(screen.getByTestId('raid-confirm-text').textContent).toMatch(
+        /last attack/i
+      )
+    })
+    it('still live at midnight: attack again tomorrow, not "last"', async () => {
+      show(midnight + 1)
+      await screen.findByText('One attack per day. Ready?')
+      const text = screen.getByTestId('raid-confirm-text').textContent
+      expect(text).toMatch(/again tomorrow/i)
+      expect(text).not.toMatch(/last attack/i)
+    })
+  })
+
   it('Start Fight confirms, Not yet cancels', async () => {
     const onCancel = vi.fn()
     const onConfirm = vi.fn()

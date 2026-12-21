@@ -26,6 +26,7 @@ vi.mock('../../dev/perfLog', () => ({
 }))
 
 import RaidFightView from './RaidFightView'
+import { setRaidDamageSlot } from '../../utils/raidDamageSlot'
 
 const raid = (o = {}) => ({
   eventId: 'e1',
@@ -61,18 +62,24 @@ afterEach(() => {
   delete Element.prototype.animate
 })
 
+// The run panel's Damage figure (GamePage owns it; the fight view writes it).
+function damageSlot() {
+  const el = document.createElement('span')
+  el.dataset.testid = 'run-damage'
+  document.body.appendChild(el)
+  setRaidDamageSlot(el)
+  return el
+}
+
 function show(props = {}) {
   let current = sampleAt(0, 6)
   const readSample = vi.fn(() => current)
+  const slot = damageSlot()
   const utils = render(
-    <RaidFightView
-      eventId="e1"
-      heroName="blaze"
-      readSample={readSample}
-      {...props}
-    />
+    <RaidFightView eventId="e1" readSample={readSample} {...props} />
   )
   return {
+    slot,
     ...utils,
     readSample,
     run: (km, pace) => {
@@ -84,21 +91,30 @@ function show(props = {}) {
 }
 
 describe('RaidFightView: what is on screen', () => {
-  it('boss name, HP bar with the 25/50/75 marks, stats card, one boss picture', () => {
+  it('the boss chip: name, a slim HP bar with 3 faint ticks, no HP numbers', () => {
     const v = show()
-    expect(v.q('.rf-hp-name').textContent).toBe('Frost Wyrm')
+    expect(v.q('.rf-name').textContent).toBe('Frost Wyrm')
     expect(v.all('[data-testid="rf-tick"]').map((t) => t.style.left)).toEqual([
       '25%',
       '50%',
       '75%',
     ])
-    expect(v.container.textContent).toMatch(/Your damage/)
-    expect(v.all('img, svg').length).toBeGreaterThanOrEqual(1)
+    expect(v.container.textContent).not.toMatch(/HP|\d\s*\/\s*\d/)
     // Never a canvas: the map underneath is the only one on the run screen.
     expect(v.all('canvas')).toHaveLength(0)
   })
 
-  it('with the boss art: exactly one <img>', () => {
+  it('no big boss art and no centre stats box any more', () => {
+    const v = show()
+    expect(v.q('.rf-stage')).toBeNull()
+    expect(v.q('.rf-card')).toBeNull()
+    expect(v.container.textContent).not.toMatch(
+      /Your damage|Distance|Time|Pace/
+    )
+    expect(v.q('[data-testid="rf-hero"]')).toBeNull()
+  })
+
+  it('with the boss art: exactly one <img> in the round portrait', () => {
     store.snap = {
       raid: raid({
         boss: { name: 'Frost Wyrm', portraitUrl: 'https://x/boss.webp' },
@@ -107,28 +123,44 @@ describe('RaidFightView: what is on screen', () => {
     const v = show()
     expect(v.all('img')).toHaveLength(1)
     expect(v.q('img').getAttribute('src')).toBe('https://x/boss.webp')
+    expect(v.q('.raid-chip-face img')).not.toBeNull()
+    expect(v.q('[data-testid="boss-phantom"]')).toBeNull()
   })
 
-  it('writes the numbers once a second: damage (one decimal), HP, distance, time, pace', () => {
+  it('writes the damage into the run panel (one decimal)', () => {
     const v = show()
+    expect(v.slot.textContent).toBe('0.0')
     v.run(2, 6)
     tick()
-    const text = v.container.textContent
-    expect(text).toContain('24.0') // 20 pace + 2*2
-    expect(text).toContain('2.00 km')
-    expect(text).toContain('12:00')
-    expect(text).toContain('6:00 /km')
-    expect(text).toMatch(/976 \/ 1,000 HP/)
+    tick(500) // the damage number counts up over ~400 ms
+    expect(v.slot.textContent).toBe('24.0') // 20 pace + 2*2
     expect(v.q('.rf-hp-fill').style.transform).toBe('scaleX(0.9760)')
   })
 
-  it('"Boss lost N HP in the last 5 min" appears when the socket number moves', () => {
+  it('the damage counts up over ~400 ms (no React state) and lands on the value', () => {
     const v = show()
-    expect(v.q('.rf-lost').textContent).toBe('')
-    push(raid({ currentScore: 120 }))
-    expect(v.q('.rf-lost').textContent).toBe(
-      'Boss lost 120 HP in the last 5 min'
-    )
+    const num = () => v.slot.textContent
+    expect(num()).toBe('0.0')
+    v.run(2, 6)
+    tick(1000) // the 1 Hz sample picks it up; the count-up starts
+    tick(100)
+    const mid = Number(num())
+    expect(mid).toBeGreaterThan(0)
+    expect(mid).toBeLessThan(24)
+    tick(500)
+    expect(num()).toBe('24.0')
+  })
+
+  it('warming up: the pace part is not dealt yet, distance only', () => {
+    const v = show()
+    v.run(0.03, 6) // 30 m, 11 s: under 30 s and 50 m
+    tick()
+    tick(500)
+    expect(Number(v.slot.textContent)).toBeLessThan(1)
+    v.run(0.5, 6)
+    tick()
+    tick(500)
+    expect(Number(v.slot.textContent)).toBeGreaterThan(20)
   })
 
   it('a push for another raid is ignored', () => {
@@ -139,19 +171,79 @@ describe('RaidFightView: what is on screen', () => {
 
   it('my run already in the server number: my estimate is not added again', () => {
     const v = show()
+    const fill = () => v.q('.rf-hp-fill').style.transform
     v.run(5, 6) // 30 estimated
     push(raid({ currentScore: 0, myDamage: 0 }))
     tick()
-    expect(v.container.textContent).toMatch(/970 \/ 1,000 HP/)
+    expect(fill()).toBe('scaleX(0.9700)')
     push(raid({ currentScore: 30, myDamage: 30 }))
-    expect(v.container.textContent).toMatch(/970 \/ 1,000 HP/)
+    expect(fill()).toBe('scaleX(0.9700)')
     push(raid({ currentScore: 130, myDamage: 30 }))
-    expect(v.container.textContent).toMatch(/870 \/ 1,000 HP/)
+    expect(fill()).toBe('scaleX(0.8700)')
+  })
+
+  it('the HP bar never moves backwards during a run', () => {
+    const v = show()
+    const fill = () => Number(v.q('.rf-hp-fill').style.transform.slice(7, -1))
+    push(raid({ currentScore: 500 }))
+    const low = fill()
+    expect(low).toBeLessThanOrEqual(0.5)
+    push(raid({ currentScore: 300 })) // a lower server number (e.g. a refund)
+    expect(fill()).toBeLessThanOrEqual(low)
+    v.run(0.2, 6)
+    tick()
+    expect(fill()).toBeLessThanOrEqual(low)
+  })
+})
+
+describe('RaidFightView: the Phantom fallback portrait', () => {
+  // The sheet loads through a dynamic import: real timers so it can resolve.
+  beforeEach(() => {
+    vi.useRealTimers()
+  })
+  it('no portraitUrl: the Phantom head (emote 5) in the same round ring', async () => {
+    const v = show()
+    const head = v.q('[data-testid="boss-phantom"]')
+    expect(head).not.toBeNull()
+    await vi.waitFor(() => expect(head.style.backgroundImage).toMatch(/url\(/))
+    expect(v.q('.raid-chip-face').contains(head)).toBe(true)
+    // Animated with the sheet's own frames: one background-position step each.
+    const call = animate.mock.calls.find((c) =>
+      c[0].some((k) => 'backgroundPosition' in k)
+    )
+    expect(call).toBeTruthy()
+    expect(call[0].length).toBe(27)
+    expect(call[1].iterations).toBe(Infinity)
+    expect(v.all('img')).toHaveLength(0)
+  })
+
+  it('a portrait that fails to load falls back to the Phantom', async () => {
+    store.snap = {
+      raid: raid({
+        boss: { name: 'Frost Wyrm', portraitUrl: 'https://x/b.webp' },
+      }),
+    }
+    const v = show()
+    expect(v.q('[data-testid="boss-phantom"]')).toBeNull()
+    act(() => {
+      v.q('img').dispatchEvent(new Event('error'))
+    })
+    await act(async () => {})
+    expect(v.q('[data-testid="boss-phantom"]')).not.toBeNull()
+    expect(v.all('img')).toHaveLength(0)
+  })
+
+  it('prefers-reduced-motion: the head stays still on its first frame', async () => {
+    window.matchMedia = vi.fn(() => ({ matches: true }))
+    const v = show()
+    const head = v.q('[data-testid="boss-phantom"]')
+    await vi.waitFor(() => expect(head.style.backgroundImage).toMatch(/url\(/))
+    expect(animate).not.toHaveBeenCalled()
   })
 })
 
 describe('RaidFightView: phases (the only React state)', () => {
-  it('full -> hurt below 58% -> critical below 25%, with cracks + tint only in critical', () => {
+  it('full -> hurt below 58% -> critical below 25%, with cracks only in critical', () => {
     const v = show()
     const root = () => v.q('.raid-fight')
     expect(root().dataset.phase).toBe('full')
@@ -162,7 +254,6 @@ describe('RaidFightView: phases (the only React state)', () => {
     push(raid({ currentScore: 760 })) // 24% left
     expect(root().dataset.phase).toBe('critical')
     expect(v.q('[data-testid="rf-cracks"]')).not.toBeNull()
-    expect(v.q('[data-testid="rf-tint"]')).not.toBeNull()
   })
 
   it('starts in the phase the server HP is already in', () => {
@@ -197,11 +288,7 @@ describe('RaidFightView: phases (the only React state)', () => {
       return (
         <>
           <button onClick={() => setN(n + 1)}>{n}</button>
-          <RaidFightView
-            eventId="e1"
-            heroName="blaze"
-            readSample={readSample}
-          />
+          <RaidFightView eventId="e1" readSample={readSample} />
         </>
       )
     }
@@ -243,24 +330,40 @@ describe('RaidFightView: hits and the damage-number pool', () => {
     expect(after[0].textContent).toBe('+2.0')
   })
 
-  it('a hit flashes + recoils the boss and plays the hero slash, with transform/opacity only', () => {
+  it('a hit flashes red and shakes the portrait ~300 ms and floats the number 1.2 s', () => {
+    store.snap = {
+      raid: raid({
+        boss: { name: 'Frost Wyrm', portraitUrl: 'https://x/b.webp' },
+      }),
+    }
     const v = show()
     v.run(0.5, 6)
     tick()
-    const keyframes = animate.mock.calls.map((c) => c[0])
-    expect(keyframes).toHaveLength(4) // number, boss, flash, hero
-    const props = new Set(keyframes.flat().flatMap((k) => Object.keys(k)))
+    const calls = animate.mock.calls
+    expect(calls).toHaveLength(3) // number, shake, flash
+    const durations = calls.map((c) => c[1].duration).sort((a, b) => a - b)
+    expect(durations).toEqual([300, 300, 1200])
+    const props = new Set(
+      calls.flatMap((c) => c[0].flatMap((k) => Object.keys(k)))
+    )
     expect(props.has('filter')).toBe(false)
     expect(props.has('transform')).toBe(true)
     expect(props.has('opacity')).toBe(true)
   })
 
-  it('no hero art for an unknown hero: no slash, nothing breaks', () => {
-    const v = show({ heroName: 'no-such-hero' })
-    expect(v.q('[data-testid="rf-hero"]')).toBeNull()
+  it('the +number starts over the run panel Damage figure', () => {
+    const v = show()
+    v.slot.getBoundingClientRect = () => ({
+      left: 100,
+      top: 400,
+      width: 60,
+      height: 30,
+    })
     v.run(0.5, 6)
     tick()
-    expect(animate).toHaveBeenCalled()
+    const n = v.all('[data-testid="rf-dmg"]')[0]
+    expect(n.style.left).toBe('130px')
+    expect(n.style.top).toBe('400px')
   })
 
   it('a quiet second animates nothing', () => {
@@ -271,8 +374,13 @@ describe('RaidFightView: hits and the damage-number pool', () => {
     expect(animate).not.toHaveBeenCalled()
   })
 
-  it('prefers-reduced-motion: the number only fades - no recoil, flash, slash or travel', () => {
+  it('prefers-reduced-motion: the number only fades - no shake, flash or travel', () => {
     window.matchMedia = vi.fn(() => ({ matches: true }))
+    store.snap = {
+      raid: raid({
+        boss: { name: 'Frost Wyrm', portraitUrl: 'https://x/b.webp' },
+      }),
+    }
     const v = show()
     v.run(0.5, 6)
     tick()
@@ -286,6 +394,11 @@ describe('RaidFightView: lifecycle', () => {
   it('stops sampling and cancels animations when the run ends', () => {
     const cancel = vi.fn()
     animate.mockImplementation(() => ({ cancel }))
+    store.snap = {
+      raid: raid({
+        boss: { name: 'Frost Wyrm', portraitUrl: 'https://x/b.webp' },
+      }),
+    }
     const v = show()
     v.run(0.5, 6)
     tick()

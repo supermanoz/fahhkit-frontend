@@ -15,25 +15,54 @@ const rule = (selector) => {
 }
 
 describe('in-run boss view', () => {
-  it('starts under the HUD row, from the HUD token (safe area included)', () => {
-    const top = rule('.raid-fight').match(/top:\s*([^;]+);/)[1]
-    expect(top).toContain('--hud-bottom')
-    expect(top).not.toMatch(/^\s*\d+px\s*$/)
+  it('the chip sits where the Boss Raid chip does and shares its candy frame', () => {
+    // .raid-fight itself is a full-screen, click-through layer; the chip inside
+    // wears .raid-chip (same top / left under the level bar).
+    expect(rule('.raid-fight')).toContain('pointer-events: none')
+    expect(rule('.raid-chip')).toContain('--hud-top')
+    expect(css).toContain('.raid-fight .rf-chip')
   })
-  it('"HP / total" is never wrapped or squeezed', () => {
-    const r = rule('.rf-hp-num')
-    expect(r).toContain('white-space: nowrap')
-    expect(r).toContain('flex: 0 0 auto')
+  it('round portrait is 52px; the pill shows the name and a 10px bar', () => {
+    expect(rule('.rf-chip .raid-chip-face')).toContain('width: 52px')
+    expect(rule('.rf-bar')).toContain('height: 10px')
+    expect(rule('.rf-hp-tick')).toMatch(/rgba\(255, 255, 255, 0\.[1-3]/)
   })
-  it('the boss art is about 270px wide, at most 38% of the screen height', () => {
-    const w = rule('.rf-stage').match(/width:\s*([^;]+);/)[1]
-    expect(w).toContain('270px')
-    expect(w).toContain('38 *')
+  it('boss name: Lilita 17px, dark ink, no outline', () => {
+    const r = rule('.rf-name')
+    expect(r).toContain('font-size: 17px')
+    expect(r).toContain('var(--font-display')
+    expect(r).toContain('color: var(--raid-ink')
+    expect(r).toContain('-webkit-text-stroke-width: 0')
+    expect(r).toContain('text-shadow: none')
   })
-  it('the art is contained and centered; opaque art gets rounded corners', () => {
-    expect(rule('.rf-boss-img')).toContain('object-fit: contain')
-    expect(rule('.rf-boss')).toContain('justify-content: center')
-    expect(rule('img.rf-boss-img')).toContain('border-radius')
+  it('there is no HP number, "lost" line, big art or centre card left', () => {
+    for (const gone of [
+      '.rf-hp-num',
+      '.rf-lost',
+      '.rf-stage',
+      '.rf-boss-img',
+      '.rf-card',
+    ])
+      expect(css).not.toContain(gone)
+  })
+  it('the cracks overlay and the red flash are round and click-through', () => {
+    expect(css).toMatch(/\.rf-flash,\s*\.rf-cracks \{[^}]*border-radius: 50%/)
+    expect(rule('.rf-flash')).toContain('rgba(232, 48, 31')
+  })
+  it('below 25% the bar is solid red', () => {
+    expect(css).toMatch(/data-phase='critical'\][^{]*\{[^}]*--rf-hp: #e0201a/)
+  })
+  it('the +number: Lilita, thin 2px outline behind the fill, over the run panel', () => {
+    const d = rule('.rf-dmg')
+    expect(d).toContain('-webkit-text-stroke: 2px')
+    expect(d).toContain('paint-order: stroke fill')
+    expect(Number(d.match(/z-index:\s*(\d+)/)[1])).toBeGreaterThan(600)
+  })
+  it('run panel: Damage is orange #ff6b4a, the rest white', () => {
+    expect(css).toMatch(
+      /\.game-stat-damage \.game-stat-value \{\s*color: #ff6b4a/
+    )
+    expect(css).toMatch(/is-raid \.game-stat-value \{\s*color: #fff/)
   })
   it('adds no heavy effect (no filter / blend / backdrop)', () => {
     const fight = css.slice(
@@ -160,46 +189,20 @@ describe('text legibility', () => {
       .join('\n')
 
   it('cream panels opt out of the global stroke and shadow, children included', () => {
-    for (const sel of ['.rf-card', '.raid-result', '.raid-defeat-stat']) {
+    for (const sel of ['.raid-result', '.raid-defeat-stat']) {
       const body = groups(sel)
       expect(body, sel).toContain('--game-text-stroke-width: 0px')
       expect(body, sel).toContain('--game-text-shadow: none')
     }
   })
   it('panel labels: Nunito 700, muted, no stroke', () => {
-    for (const sel of ['.rf-stat-label', '.raid-defeat-label']) {
+    for (const sel of ['.raid-defeat-label']) {
       const r = rule(sel)
       expect(r).toMatch(/font-family:\s*var\(--font-body/)
       expect(r).toContain('font-weight: 700')
       expect(r).toContain('color: #6b5f73')
       expect(r).not.toMatch(/stroke|text-shadow/)
     }
-  })
-  it('labels beat the game-wide display-font rule (more specific than 0,3,0)', () => {
-    const sel = '.game-page .raid-fight .rf-stat .rf-stat-label'
-    expect(css).toContain(sel)
-    // 4 class selectors > `.game-page *:not(code):not(pre)` (3)
-    expect(sel.match(/\./g).length).toBeGreaterThan(3)
-    expect(css).toMatch(
-      /\.rf-stat-label,[\s\S]*?\{\s*font-family:\s*var\(--font-body/
-    )
-  })
-  it('panel values: Lilita, tabular digits, ink; damage red', () => {
-    const v = rule('.rf-stat-value')
-    expect(v).toContain('font-size: 22px')
-    expect(v).toContain('color: #2b2233')
-    expect(v).toContain('tabular-nums')
-    expect(rule('.rf-stat-main .rf-stat-value')).toContain('color: #c8281e')
-    expect(rule('.raid-result-rank')).toContain('color: #2b2233')
-  })
-  it('text over the map: white, no stroke, soft shadow only', () => {
-    const head = rule('.rf-hp-head')
-    expect(head).toContain('--game-text-stroke-width: 0px')
-    expect(head).toContain('text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55)')
-    expect(rule('.rf-hp-name')).toContain('font-size: 22px')
-    const num = rule('.rf-hp-num')
-    expect(num).toContain('font-size: 14px')
-    expect(num).toContain('font-weight: 800')
   })
   it('only the floating damage number keeps a thin outline', () => {
     const d = rule('.rf-dmg')
@@ -241,5 +244,13 @@ describe('raid screen scrolling', () => {
   it('small text in the cards has no outline', () => {
     expect(css).toMatch(/\.raid-lore-text,/)
     expect(css).toMatch(/\.raid-status,/)
+  })
+})
+
+describe('in-run HP bar motion', () => {
+  it('the bar eases over 300 ms, transform only', () => {
+    const r = rule('.rf-hp-fill')
+    expect(r).toContain('transition: transform 0.3s')
+    expect(r).not.toMatch(/transition:[^;]*(width|left|filter)/)
   })
 })

@@ -551,7 +551,6 @@ svg.raid-hero-art {
    cream panels (stats card, result block, defeat stats) that smears dark text,
    so these surfaces zero the two tokens the rule reads (children inherit):
    plain ink, no outline. Labels Nunito 700 muted; values Lilita One. */
-.rf-card,
 .raid-result,
 .raid-defeat-stat {
   --game-text-stroke-width: 0px;
@@ -563,9 +562,6 @@ svg.raid-hero-art {
 
 /* Sentence-style text keeps Nunito: the game-wide `.game-page *` display-font
    rule (specificity 0,3,0) outranks a single class, so these are 0,4,0. */
-.game-page .raid-fight .rf-stat .rf-stat-label,
-.game-page .raid-fight .rf-hp-head .rf-hp-num,
-.game-page .raid-fight .rf-lost,
 .game-page .raid-result .raid-result-note,
 .game-page .raid-defeat .raid-defeat-stat .raid-defeat-label,
 .game-page .raid-defeat .raid-defeat-stat .raid-defeat-sub {
@@ -688,70 +684,77 @@ svg.raid-hero-art {
 }
 
 /* ---- in-run boss view ----
-   Sits over the live map (which stays mounted underneath). Everything that
-   moves is transform / opacity, started from JS with element.animate(): no
-   filters, no blend modes, no canvas. pointer-events are off so the map and the
-   run controls underneath stay usable. */
+   The boss chip sits where the Boss Raid chip does (under the level bar), in
+   the same candy frame: a 52px round portrait and a cream pill with the boss
+   name and a slim HP bar. No HP numbers. Everything that moves is transform /
+   opacity (the Phantom fallback steps a 46px background), started from JS with
+   element.animate(): no filters, no blend modes, no canvas. pointer-events are
+   off so the map and the run controls underneath stay usable. */
 .raid-fight {
-  --rf-hp: #e8452f;
+  --rf-hp: linear-gradient(
+    180deg,
+    var(--red-300, #ff8a7a),
+    var(--red-500, #e8452f)
+  );
   position: absolute;
-  left: 0;
-  right: 0;
-  /* Under the HUD row (level / XP / coins / chest): --hud-bottom is the
-     HUD's own bottom edge, safe area included. */
-  top: calc(var(--hud-bottom, 70px) + 8px);
-  z-index: 560;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 0 max(12px, env(safe-area-inset-left, 0px));
+  inset: 0;
+  /* No z-index of its own: the chip keeps the raid chip's 590 and the damage
+     numbers sit just over the run panel (600), both in the page's context. */
   pointer-events: none;
   font-family: var(--font-body, 'Nunito', sans-serif);
 }
-.raid-fight[data-phase='hurt'] {
-  --rf-hp: #f2a325;
-}
 .raid-fight[data-phase='critical'] {
-  --rf-hp: #ff3b30;
+  --rf-hp: #e0201a;
 }
-.rf-hp {
-  width: min(420px, 100%);
+.raid-fight .rf-chip {
+  pointer-events: none;
+  max-width: min(260px, calc(100% - 96px));
 }
-.rf-hp-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  color: #fff;
-  /* On the map, not on a panel: white, no stroke, a soft shadow only. */
-  --game-text-stroke-width: 0px;
-  --game-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
-  -webkit-text-stroke-width: 0;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+.rf-chip .raid-chip-face {
+  width: 52px;
+  height: 52px;
+  border-color: var(--red-500, #e8452f);
+  will-change: transform;
 }
-.rf-hp-name {
-  min-width: 0;
+.rf-portrait {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+i.rf-portrait {
+  width: 46px;
+  height: 46px;
+  background-repeat: no-repeat;
+}
+.rf-chip .rf-body {
+  flex: 1 1 auto;
+  min-width: 150px;
+  gap: 4px;
+  padding-top: 6px;
+  padding-bottom: 8px;
+}
+/* Small text on a light pill: plain, no outline. */
+.rf-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-display, 'Lilita One', sans-serif);
-  font-size: 22px;
+  font-size: 17px;
+  line-height: 1.05;
+  color: var(--raid-ink, #2a2438);
+  --game-text-stroke-width: 0px;
+  --game-text-shadow: none;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
 }
-/* "HP / total" is never cut or wrapped; the name gives way instead. */
-.rf-hp-num {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  font-family: var(--font-body, 'Nunito', sans-serif);
-  font-size: 14px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-.rf-hp-bar {
+.rf-bar {
   position: relative;
-  height: 16px;
+  display: block;
+  height: 10px;
   overflow: hidden;
-  border: 3px solid var(--ink, #2b2a24);
+  border: 2px solid var(--ink, #2b2a24);
   border-radius: 999px;
   background: var(--raid-hp-track, #3a2d4a);
 }
@@ -760,150 +763,71 @@ svg.raid-hero-art {
   inset: 0;
   background: var(--rf-hp);
   transform-origin: left center;
-  transition: transform 0.6s ease-out;
+  transition: transform 0.3s ease-out;
   will-change: transform;
 }
 .rf-hp-tick {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 2px;
-  margin-left: -1px;
-  background: rgba(255, 255, 255, 0.7);
-}
-.rf-lost {
-  min-height: 0;
-  margin: 3px 0 0;
-  font-size: 12px;
-  font-weight: 800;
-  color: #fff;
-  text-align: center;
-  --game-text-stroke-width: 0px;
-  --game-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
-  -webkit-text-stroke-width: 0;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
-}
-.rf-lost:empty {
-  display: none;
-}
-.rf-stage {
-  position: relative;
-  /* About 270px wide, never more than 38% of the screen height, so the map
-     and the stats card stay visible. */
-  width: min(270px, calc(38 * var(--dvh, 1vh)), 100%);
-  aspect-ratio: 1 / 1;
-}
-.rf-boss {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  will-change: transform;
-}
-.rf-boss-img {
-  display: block;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-}
-/* Cut-out art keeps its shape; opaque art sits in a rounded frame, not a hard
-   square (the box hugs the picture). */
-img.rf-boss-img {
-  border-radius: 18px;
-}
-svg.rf-boss-img {
-  width: 100%;
-  height: 100%;
+  width: 1px;
+  margin-left: -0.5px;
+  background: rgba(255, 255, 255, 0.28);
 }
 .rf-flash,
-.rf-tint,
 .rf-cracks {
   position: absolute;
-  inset: 8%;
-  border-radius: 40%;
+  inset: 0;
+  border-radius: 50%;
   pointer-events: none;
 }
 .rf-flash {
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(232, 48, 31, 0.85);
   opacity: 0;
-}
-/* Red tint: a plain translucent layer, not a filter. */
-.rf-tint {
-  background: rgba(232, 48, 31, 0.28);
 }
 /* Cracks: one small inline drawing, shown only below 25% HP. */
 .rf-cracks {
-  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='%231f1533' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M50 8 L44 28 L54 40 L42 58 L50 70'/><path d='M54 40 L72 46 L80 62'/><path d='M42 58 L26 56 L18 70'/><path d='M44 28 L30 22'/></g></svg>")
-    center / contain no-repeat;
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='%231f1533' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'><path d='M50 6 L42 28 L56 42 L40 62 L52 94'/><path d='M56 42 L80 50 L92 68'/><path d='M40 62 L18 58 L8 74'/><path d='M42 28 L24 20'/></g></svg>")
+      center / 100% 100% no-repeat,
+    rgba(232, 48, 31, 0.18);
 }
+/* "+20.0": floats up from the Damage figure of the run panel; thin outline. */
 .rf-dmg {
   position: absolute;
-  left: 50%;
-  top: 28%;
-  margin-left: -40px;
-  width: 80px;
-  text-align: center;
+  left: 0;
+  top: 0;
+  z-index: 601;
+  margin-top: -26px;
+  white-space: nowrap;
   font-family: var(--font-display, 'Lilita One', sans-serif);
-  font-size: 28px;
-  color: #ffd84a;
-  /* The one outlined text here: thin, painted behind the fill. */
+  font-size: 26px;
+  color: #fff;
   -webkit-text-stroke: 2px var(--ink, #2b2a24);
   paint-order: stroke fill;
   text-shadow: none;
   opacity: 0;
   will-change: transform, opacity;
 }
-.rf-dmg[data-kind='km'] {
-  font-size: 22px;
+
+/* The run panel's Damage figure (GamePage): orange, same size as km / pace. */
+.game-controls .game-run-card.is-raid .game-stat-value {
   color: #fff;
 }
-.rf-hero {
-  position: absolute;
-  left: 50%;
-  bottom: -4%;
-  margin-left: -64px;
-  background-repeat: no-repeat;
-  opacity: 0;
-  will-change: transform, opacity;
+.game-controls .game-run-card.is-raid .game-stat-label {
+  color: var(--live-muted, #8e8e93);
 }
-.rf-card {
-  display: grid;
-  grid-template-columns: repeat(4, auto);
-  gap: 4px 14px;
-  padding: 8px 14px;
-  border: 3px solid var(--ink, #2b2a24);
-  border-radius: 14px;
-  background: var(--raid-cream, #f3ecdc);
-  box-shadow: 0 3px 0 var(--ink, #2b2a24);
+.game-controls .game-run-card.is-raid .game-stat-damage .game-stat-value {
+  color: #ff6b4a;
 }
-.rf-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
+.game-run-card.is-raid .game-run-card-metrics {
+  gap: 14px;
 }
-.rf-stat-label {
-  font-family: var(--font-body, 'Nunito', sans-serif);
-  font-size: 12px;
-  font-weight: 700;
-  color: #6b5f73;
+.game-run-card.is-raid .game-stat-time .game-stat-value {
+  font-size: 36px;
 }
-.rf-stat-value {
-  font-family: var(--font-display, 'Lilita One', sans-serif);
-  font-size: 22px;
-  color: #2b2233;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.rf-stat-main .rf-stat-value {
-  color: #c8281e;
-}
-@media (max-width: 360px) {
-  .rf-card {
-    gap: 4px 8px;
-    padding: 8px 8px;
-  }
+.game-run-card.is-raid .game-run-card-metrics .game-stat-value {
+  font-size: 24px;
 }
 @media (prefers-reduced-motion: reduce) {
   .rf-hp-fill {

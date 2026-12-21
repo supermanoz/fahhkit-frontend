@@ -10,6 +10,7 @@ import RegisterPage from './pages/RegisterPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import TermsPage from './pages/TermsPage'
 import UpdatePasswordPage from './pages/UpdatePasswordPage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 import EditProfilePage from './pages/EditProfilePage'
 import EventsPage from './pages/EventsPage'
 import EventDetailPage from './pages/EventDetailPage'
@@ -89,6 +90,7 @@ export default function WebShell() {
         <Route path="/terms" element={<GameLegalPage doc="terms" />} />
         <Route path="/privacy" element={<GameLegalPage doc="privacy" />} />
         <Route path="/terms/:type" element={<TermsPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/update-password" element={<UpdatePasswordPage />} />
         <Route
           path="/update-password/:phone/:password"

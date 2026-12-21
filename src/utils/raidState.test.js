@@ -4,6 +4,8 @@ import {
   estimateDamage,
   formatDamage,
   formatShareOfBoss,
+  hasAttackTomorrow,
+  nextAttackAt,
   hpPhase,
   hpRemainingFraction,
   isAttackedToday,
@@ -350,5 +352,33 @@ describe('formatShareOfBoss', () => {
     for (const v of [null, undefined, 'x', -1, NaN]) {
       expect(formatShareOfBoss(v)).toBeNull()
     }
+  })
+})
+
+describe('hasAttackTomorrow / nextAttackAt', () => {
+  const now = new Date(2026, 11, 16, 15, 0, 0).getTime()
+  const midnight = new Date(2026, 11, 17, 0, 0, 0).getTime()
+  const live = (endsAtMs, o = {}) => ({
+    endsAt: new Date(endsAtMs).toISOString(),
+    defeated: false,
+    ...o,
+  })
+  it('nextAttackAt is the next local midnight', () => {
+    expect(nextAttackAt(now)).toBe(midnight)
+  })
+  it('a raid still live at midnight has another attack', () => {
+    expect(hasAttackTomorrow(live(midnight + 1), now)).toBe(true)
+    expect(hasAttackTomorrow(live(midnight + 3 * 24 * 3600e3), now)).toBe(true)
+  })
+  it('the boundary: ending exactly at midnight has none', () => {
+    expect(hasAttackTomorrow(live(midnight), now)).toBe(false)
+    expect(hasAttackTomorrow(live(midnight - 1), now)).toBe(false)
+  })
+  it('defeated, no raid or a bad end time: none', () => {
+    expect(
+      hasAttackTomorrow(live(midnight + 1e9, { defeated: true }), now)
+    ).toBe(false)
+    expect(hasAttackTomorrow(null, now)).toBe(false)
+    expect(hasAttackTomorrow({ endsAt: 'nope' }, now)).toBe(false)
   })
 })

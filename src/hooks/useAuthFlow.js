@@ -96,6 +96,13 @@ export function useAuthFlow() {
     []
   )
 
+  // Public. Completes the emailed reset link; never signs the user in.
+  const resetPassword = useCallback(
+    (token, newPassword) =>
+      postJson('/v1/user/reset-password', { token, newPassword }),
+    []
+  )
+
   // Mirrors UpdatePasswordPage: there's no dedicated "set password" endpoint
   // - the athlete authenticates once with the emailed password (to prove
   // they received it) and immediately changes it. The short-lived token from
@@ -138,6 +145,7 @@ export function useAuthFlow() {
     signInWithApple,
     signUpAthlete,
     forgotPassword,
+    resetPassword,
     completePasswordSetup,
     finishSignIn,
     signOut,

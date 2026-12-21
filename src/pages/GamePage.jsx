@@ -428,6 +428,7 @@ import { applyLiveRaid } from '../state/raidStore'
 import { isChipVisible, isComingSoonVisible } from '../utils/raidState'
 import {
   PREFLIGHT_COPY,
+  fightBlockCopy,
   ATTACKED_TODAY_BLOCKS,
   ATTACKED_TODAY_MESSAGE,
   alreadyAttackedToday,
@@ -440,15 +441,18 @@ import {
   preflightFight,
   readFightBlock,
 } from '../utils/raidFight'
+import {
+  clearRaidAttack,
+  noteRaidAttack,
+  useAttackMarker,
+} from '../utils/raidAttackMarker'
 import RaidFightConfirm from '../components/raid/RaidFightConfirm'
 import RaidFightView from '../components/raid/RaidFightView'
+import { setRaidDamageSlot } from '../utils/raidDamageSlot'
 import RaidRejectedDiscardConfirm from '../components/raid/RaidRejectedDiscardConfirm'
 import RaidChip from '../components/raid/RaidChip'
 import { RaidSoonChip, RaidSoonDialog } from '../components/raid/RaidComingSoon'
 import RaidDefeatPopup from '../components/raid/RaidDefeatPopup'
-import SeasonWinnersSection, {
-  SeasonWinnersEmpty,
-} from '../components/season/SeasonWinnersSection'
 import SeasonRankingScreen from '../components/season/SeasonRankingScreen'
 import SeasonResultPopup from '../components/season/SeasonResultPopup'
 import { useSeasonWinners } from '../hooks/useSeasonWinners'
@@ -480,7 +484,7 @@ import TrainingStartSheet from '../components/TrainingStartSheet'
 import StepsPermissionPrompt from '../components/StepsPermissionPrompt'
 import MotionAccessPrompt from '../components/MotionAccessPrompt'
 import RunModeIcon from '../components/RunModeIcon'
-import { ensureMotionAccess } from '../utils/motionAccess'
+import { beginMotionAccess } from '../utils/motionAccess'
 import { useIndoorRun } from '../hooks/useIndoorRun'
 import { TRAINING_KIND } from '../utils/trainingKind'
 import { isIndoorSummary, rememberIndoorRun } from '../utils/indoorRuns'
@@ -1578,30 +1582,35 @@ function GamePageInner() {
     next?.()
   }
 
-  // Motion access is mandatory for a run: ask first (from the tap), and while
-  // it is missing keep the run from starting and ask again.
-  const [motionPrompt, setMotionPrompt] = useState(null) // null | { denied, busy }
+  // Motion access is mandatory for a run. The check starts in the tap itself
+  // (iOS only honours requestPermission() inside the tap's activation window)
+  // and runs alongside the countdown, so it adds no start delay. The result
+  // is checked when the countdown ends: granted -> go; otherwise the run is
+  // held and the popup asks again.
+  const [motionPrompt, setMotionPrompt] = useState(null) // null | { status: 'denied' | 'unknown', busy }
   const motionNextRef = useRef(null)
-  async function requireMotionThen(next) {
-    const result = await ensureMotionAccess()
-    if (result !== 'denied') {
-      next()
+  async function gateOnMotion(motion, next) {
+    const result = await motion.result
+    if (result === 'denied' || result === 'unknown') {
+      motionNextRef.current = next
+      setMotionPrompt({ status: result, busy: false })
       return
     }
-    motionNextRef.current = next
-    setMotionPrompt({ denied: true, busy: false })
+    next()
   }
   async function retryMotionAccess() {
+    // A fresh tap: begin the request synchronously, before any await.
+    const motion = beginMotionAccess()
     setMotionPrompt((p) => ({ ...p, busy: true }))
-    const result = await ensureMotionAccess()
-    if (result !== 'denied') {
-      const next = motionNextRef.current
-      motionNextRef.current = null
-      setMotionPrompt(null)
-      next?.()
+    const result = await motion.result
+    if (result === 'denied' || result === 'unknown') {
+      setMotionPrompt({ status: result, busy: false })
       return
     }
-    setMotionPrompt({ denied: true, busy: false })
+    const next = motionNextRef.current
+    motionNextRef.current = null
+    setMotionPrompt(null)
+    next?.()
   }
   function cancelMotionPrompt() {
     motionNextRef.current = null
@@ -1609,13 +1618,12 @@ function GamePageInner() {
   }
 
   function beginCountdownThenStart(startFn) {
+    const motion = beginMotionAccess() // same tick as the tap
     resetForRunStart()
-    requireMotionThen(() =>
-      askStepsThen(() => {
-        pendingStartRef.current = startFn
-        setStartCountdown(3)
-      })
-    )
+    askStepsThen(() => {
+      pendingStartRef.current = () => gateOnMotion(motion, startFn)
+      setStartCountdown(3)
+    })
   }
 
   // Indoor Training: no countdown, no GPS - straight to the timer.
@@ -3355,8 +3363,8 @@ function GamePageInner() {
     [clubScope]
   )
   const leaderboardOpen = menuOpen && menuTab === 'leaderboard'
-  // Last season's winners (above the live list). Errors / no history -> null
-  // and the section is simply not rendered.
+  // Season winners data: feeds the full ranking screen opened from the
+  // "Season N ended" popup. The leaderboard section itself is removed for now.
   const seasonWinners = useSeasonWinners({
     enabled: leaderboardOpen,
     userId: isAuthed ? (user?.id ?? null) : null,
@@ -4223,10 +4231,10 @@ function GamePageInner() {
         },
       })
       if (!res.ok) {
-        toast.push(PREFLIGHT_COPY[res.reason] || PREFLIGHT_COPY.unreachable, {
-          type: 'info',
-          duration: 5000,
-        })
+        toast.push(
+          fightBlockCopy(res.reason, raid) || PREFLIGHT_COPY.unreachable,
+          { type: 'info', duration: 5000 }
+        )
         return
       }
       setRaidFightConfirm(res.raid)
@@ -4254,7 +4262,10 @@ function GamePageInner() {
       })
       setRaidFightConfirm(null)
       if (blocked) {
-        toast.push(PREFLIGHT_COPY[blocked], { type: 'info', duration: 5000 })
+        toast.push(fightBlockCopy(blocked, target), {
+          type: 'info',
+          duration: 5000,
+        })
         return
       }
       setRaidOpen(false)
@@ -4307,6 +4318,7 @@ function GamePageInner() {
     run,
     message = 'Your boss fight was already counted'
   ) {
+    if (user?.id) noteRaidAttack(user.id, run.eventId, run.startedAt)
     markRunClosed(run.clientRunId)
     await discardDraft()
     setSaving(false)
@@ -4919,6 +4931,9 @@ function GamePageInner() {
   // uploading (fromQueue: that one must not touch the draft/saving state of
   // whatever else is on screen).
   function presentSubmittedRun(run, created, submittedAt, { fromQueue }) {
+    if (isRaidRun(run) && user?.id) {
+      noteRaidAttack(user.id, run.eventId, run.startedAt)
+    }
     // The server has the run: tombstone it before anything else so a kill
     // before the stores are cleared can never resume it.
     markRunClosed(run.clientRunId)
@@ -5064,6 +5079,7 @@ function GamePageInner() {
     if (!user?.id) return
     // offline: true - queued because the upload could not go out now.
     const payload = buildRunPayload(run, { offline: true })
+    if (isRaidRun(run)) noteRaidAttack(user.id, run.eventId, run.startedAt)
     const record = await enqueueRun({
       clientRunId: payload.clientRunId,
       userId: user.id,
@@ -6278,10 +6294,35 @@ function GamePageInner() {
   // player fighting (utils/raidState.js isChipVisible).
   const raidChipSlotFree =
     RAID_ENABLED && isAuthed && !popupBase && ambientAllowed(hudHolding)
-  const raidChipVisible = raidChipSlotFree && isChipVisible(raid, raidNow)
+  const raidRunActive = Boolean(
+    RAID_ENABLED &&
+    tracker.isRaid &&
+    tracker.eventId &&
+    tracker.status === 'tracking'
+  )
+  // Never next to the fight's own chip (it has no "Ends in" line).
+  const raidChipVisible =
+    raidChipSlotFree && !raidRunActive && isChipVisible(raid, raidNow)
   // Why a new boss attack can't start right now (one per local day), or null.
   // Shared by the chip and the raid screen; `raidNow` also flips it at
   // midnight (hooks/useRaid.js useRaidClock).
+  const raidAttackMarker = useAttackMarker(user?.id, raid?.eventId)
+  // A raid run that was stopped / saved is today's attack: remember it past the
+  // run's own life (the upload, the outbox clean-up, a reinstall).
+  const stoppedRaidRun = isRaidRun(tracker.pendingRun)
+    ? tracker.pendingRun
+    : null
+  useEffect(() => {
+    // A run the phone can never upload (too short) is not an attack.
+    if (
+      stoppedRaidRun &&
+      user?.id &&
+      stoppedRaidRun.distance >= MIN_VALID_RUN_DISTANCE_METERS &&
+      stoppedRaidRun.duration >= MIN_VALID_RUN_DURATION_SECONDS
+    ) {
+      noteRaidAttack(user.id, stoppedRaidRun.eventId, stoppedRaidRun.startedAt)
+    }
+  }, [stoppedRaidRun, user?.id])
   const raidFightBlock = raid
     ? fightBlockReason({
         eventId: raid.eventId,
@@ -6292,6 +6333,7 @@ function GamePageInner() {
         },
         outbox: runSync.runs,
         raid,
+        marker: raidAttackMarker,
         now: raidNow,
       })
     : null
@@ -6690,7 +6732,7 @@ function GamePageInner() {
       )}
       {motionPrompt && (
         <MotionAccessPrompt
-          denied={motionPrompt.denied}
+          status={motionPrompt.status}
           busy={motionPrompt.busy}
           native={isNative}
           onAllow={retryMotionAccess}
@@ -6733,16 +6775,12 @@ function GamePageInner() {
       {/* The in-run boss view: memoized, props stable for the whole fight,
           reads the run through tracker.readLiveSample - never re-renders this
           page and never reads tracker.live. */}
-      {RAID_ENABLED &&
-        tracker.isRaid &&
-        tracker.eventId &&
-        tracker.status === 'tracking' && (
-          <RaidFightView
-            eventId={tracker.eventId}
-            heroName={animatedMarkerHero}
-            readSample={tracker.readLiveSample}
-          />
-        )}
+      {raidRunActive && (
+        <RaidFightView
+          eventId={tracker.eventId}
+          readSample={tracker.readLiveSample}
+        />
+      )}
       {raidChipVisible && (
         <RaidChip
           raid={raid}
@@ -6807,6 +6845,10 @@ function GamePageInner() {
         onConfirm={() => {
           setRaidRejectConfirm(false)
           setSaveError(null)
+          // The server refused it before saving: the attack was not spent.
+          if (isRaidRun(pendingRun) && user?.id) {
+            clearRaidAttack(user.id, pendingRun.eventId)
+          }
           discardDraft()
         }}
       />
@@ -7398,6 +7440,8 @@ function GamePageInner() {
                 the layout/skin changed. */}
             <div
               className={`game-run-card${tracker.paused ? ' is-paused' : ''}${
+                raidRunActive ? ' is-raid' : ''
+              }${
                 runStatusLabel.length > 12
                   ? ' has-long-mode'
                   : runStatusLabel.length > 8
@@ -7428,6 +7472,16 @@ function GamePageInner() {
                   <span className="game-stat-label">Time</span>
                 </span>
                 <span className="game-run-card-metrics">
+                  {raidRunActive && (
+                    <span className="game-stat game-stat-damage">
+                      <span
+                        className="game-stat-value"
+                        data-testid="run-damage"
+                        ref={setRaidDamageSlot}
+                      />
+                      <span className="game-stat-label">Damage</span>
+                    </span>
+                  )}
                   <span className="game-stat">
                     <span className="game-stat-value">
                       {formatDistance(smoothedDistance).replace(' km', '')}
@@ -8424,19 +8478,6 @@ function GamePageInner() {
               <>
                 <div className="game-menu-panel game-cards lb-panel">
                   <SponsorBannerCarousel />
-                  {seasonWinners.winners ? (
-                    <SeasonWinnersSection
-                      seasonNumber={seasonWinners.seasonNumber}
-                      winners={seasonWinners.winners}
-                      onOpenPlayer={setViewingProfile}
-                      onSeeAll={() => setSeasonRankingOpen(true)}
-                    />
-                  ) : seasonWinners.status === 'empty' ||
-                    seasonWinners.status === 'error' ? (
-                    <SeasonWinnersEmpty
-                      failed={seasonWinners.status === 'error'}
-                    />
-                  ) : null}
                   <section className="game-card game-card-dark">
                     <div
                       className="game-menu-subtabs game-shop-tabs game-leaderboard-mode"
@@ -9072,8 +9113,13 @@ function GamePageInner() {
                               if (
                                 !isRaidRecord(rec) ||
                                 isRejectedRaidRecord(rec)
-                              )
+                              ) {
+                                // A refused raid run did not spend the attack.
+                                if (isRaidRecord(rec) && user?.id) {
+                                  clearRaidAttack(user.id, rec.summary.eventId)
+                                }
                                 removeOutboxRun(id)
+                              }
                             }}
                             onSync={() => runSync.flush({ force: true })}
                           />

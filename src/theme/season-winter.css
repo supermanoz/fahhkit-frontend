@@ -293,23 +293,12 @@
   box-shadow: inset 0 0 0 1px #2a2438;
 }
 
-/* ---- Boss raid: the in-run boss view. Static: a frosted stats card with the
-   candy frame, an icy HP track. No motion added. ---- */
+/* ---- Boss raid: the in-run boss view. Static: an icy HP track. ---- */
 .season-winter .raid-fight {
   --raid-hp-track: #27406e;
 }
-.season-winter .rf-card {
-  border: 5px solid transparent;
-  background:
-    linear-gradient(#f8f6f2, #f8f6f2) padding-box,
-    var(--candy-6) border-box;
-  box-shadow: inset 0 0 0 1px #2a2438;
-}
-.season-winter .rf-hp-bar {
+.season-winter .rf-bar {
   border-color: #1a2450;
-}
-.season-winter .rf-dmg[data-kind='km'] {
-  color: #e8f4ff;
 }
 
 /* ---- Boss raid: defeat popup + reward picker (static) ---- */
