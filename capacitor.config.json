@@ -15,6 +15,11 @@
     "allowNavigation": ["cafebizarre.com.np"]
   },
   "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": false,
+      "launchFadeOutDuration": 250,
+      "backgroundColor": "#0A0806"
+    },
     "GoogleAuth": {
       "scopes": ["profile", "email"],
       "iosClientId": "373328807298-u3i1175icm5sf0t5btqll3q76eg97s9n.apps.googleusercontent.com",

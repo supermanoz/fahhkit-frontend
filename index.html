@@ -8,9 +8,20 @@
     />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <title>FahhKit</title>
+    <style>
+      /* Boot screen: same artwork + background as the native splash
+         (resources/splash.png), painted before any JS runs. React replaces
+         it on first render. */
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        background: #0a0806 url('/boot-splash.jpg') center / cover no-repeat;
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="boot-splash"></div></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -10,7 +10,19 @@ export function initNativeShell() {
   if (!isNative) return
   StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {})
   initSafeArea()
-  SplashScreen.hide().catch(() => {})
+  // The native splash stays up until the app has rendered (hideNativeSplash,
+  // called from main.jsx), with a safety net so it can never stick.
+  setTimeout(hideNativeSplash, SPLASH_SAFETY_MS)
+}
+
+export const SPLASH_SAFETY_MS = 8000
+const SPLASH_FADE_MS = 250
+let splashHidden = false
+
+export function hideNativeSplash() {
+  if (!isNative || splashHidden) return
+  splashHidden = true
+  SplashScreen.hide({ fadeOutDuration: SPLASH_FADE_MS }).catch(() => {})
 }
 
 // Called from ThemeContext whenever the theme changes, so status bar icons

@@ -32,7 +32,7 @@ export const FAILURES_TO_DOWN = 3
 export const RETRY_FIRST_MS = 10_000
 export const RETRY_MAX_MS = 15_000
 const RETRY_GROWTH = 1.25
-const HEALTH_TIMEOUT_MS = 6000
+const HEALTH_TIMEOUT_MS = 5000
 export const RECOVERED_EVENT = 'fahhkit:server-recovered'
 
 const DOWN_STATUSES = new Set([502, 503, 504, 520, 521, 522, 523, 524])
