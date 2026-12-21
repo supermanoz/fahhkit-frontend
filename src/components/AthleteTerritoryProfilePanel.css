@@ -503,12 +503,6 @@
     background-color 0.08s ease-out,
     opacity 0.15s;
 }
-.tf-step-prev {
-  border-right: 3px solid var(--game-ink);
-}
-.tf-step-next {
-  border-left: 3px solid var(--game-ink);
-}
 .tf-step svg {
   width: 26px;
   height: 26px;
