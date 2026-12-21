@@ -1,7 +1,15 @@
-// Dev-only network meter: how many bytes and requests the app really moves,
-// per minute, grouped by what is asking. Installed from main.jsx only when
-// `import.meta.env.DEV` or VITE_NET_METER=true - production builds never load
-// this file (the dynamic import is dead-code-eliminated).
+// Network meter: how many bytes and requests the app really moves, per minute
+// and (persisted) per hour, grouped by what is asking. Loaded from main.jsx
+// when `import.meta.env.DEV`, VITE_NET_METER=true, or - in a release build -
+// the hidden switch is on (tap the version in Settings 7 times; stored in
+// localStorage `fahhkit_net_meter`). Off by default: a normal player never
+// loads this file or has fetch/XHR/WebSocket wrapped.
+//
+// Hourly totals (last 48 h) survive app restarts (localStorage
+// `fahhkit_net_hours`), together with per-hour event counts: socket connects /
+// reconnects, failed requests and how many were retries of an earlier failure,
+// app foreground/background transitions. `buildReport()` renders them as text
+// for the "Share usage report" button.
 //
 // Sources:
 //   fetch / XHR     response bytes (read from a clone of the body, so it is
@@ -22,8 +30,15 @@
 //           __net.reset(), __net.dump() (JSON, e.g. for the e2e simulation)
 // URL flag: ?netmeter shows the panel at start.
 import { netStats } from '../utils/netStats'
+import { onAppActivityChange } from '../utils/appActivity'
 
 const MINUTE = 60_000
+const HOUR = 3_600_000
+import { FLAG_KEY, HOURS_KEY } from './netMeterKeys'
+const KEEP_HOURS = 48
+const MAX_GROUPS_PER_HOUR = 60
+const FLUSH_EVERY_MS = 30_000
+let enabled = true
 const startedAt = Date.now()
 // group -> { bytesIn, bytesOut, count, perMinute: Map<minuteIdx, {bytes,count}> }
 let groups = new Map()
@@ -32,7 +47,86 @@ let resetAt = startedAt
 
 const minuteOf = (t = Date.now()) => Math.floor((t - startedAt) / MINUTE)
 
-function record(group, { bytesIn = 0, bytesOut = 0, count = 1 }) {
+// ---- persisted per-hour totals -------------------------------------------
+// hours[hourStartEpochMs] = { g: { group: [in, out, count, failed, retries] },
+//                             ev: { name: n } }
+let hours = {}
+let dirty = false
+let flushTimer = null
+
+function loadHours() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HOURS_KEY) || '{}')
+    hours = raw && typeof raw === 'object' ? raw.hours || {} : {}
+  } catch {
+    hours = {}
+  }
+  pruneHours()
+}
+function pruneHours() {
+  const cutoff = Date.now() - KEEP_HOURS * HOUR
+  for (const k of Object.keys(hours)) if (Number(k) < cutoff) delete hours[k]
+}
+export function flushHours() {
+  if (!dirty) return
+  dirty = false
+  pruneHours()
+  try {
+    localStorage.setItem(HOURS_KEY, JSON.stringify({ v: 1, hours }))
+  } catch {
+    // Storage full: drop the oldest half and try once more, never throw.
+    const keys = Object.keys(hours).sort()
+    keys.slice(0, Math.ceil(keys.length / 2)).forEach((k) => delete hours[k])
+    try {
+      localStorage.setItem(HOURS_KEY, JSON.stringify({ v: 1, hours }))
+    } catch {
+      // give up quietly
+    }
+  }
+}
+function hourSlot(t = Date.now()) {
+  const k = String(Math.floor(t / HOUR) * HOUR)
+  return (hours[k] ||= { g: {}, ev: {} })
+}
+function touch() {
+  dirty = true
+  if (!flushTimer) {
+    flushTimer = setTimeout(() => {
+      flushTimer = null
+      flushHours()
+    }, FLUSH_EVERY_MS)
+  }
+}
+function hourRecord(
+  group,
+  { bytesIn = 0, bytesOut = 0, count = 1, failed = 0, retries = 0 }
+) {
+  const slot = hourSlot()
+  let key = group
+  if (!slot.g[key] && Object.keys(slot.g).length >= MAX_GROUPS_PER_HOUR) {
+    key = 'other:overflow'
+  }
+  const a = (slot.g[key] ||= [0, 0, 0, 0, 0])
+  a[0] += bytesIn
+  a[1] += bytesOut
+  a[2] += count
+  a[3] += failed
+  a[4] += retries
+  touch()
+}
+export function noteEvent(name, n = 1) {
+  if (!enabled) return
+  const slot = hourSlot()
+  slot.ev[name] = (slot.ev[name] || 0) + n
+  touch()
+}
+
+function record(
+  group,
+  { bytesIn = 0, bytesOut = 0, count = 1, failed = 0, retries = 0 }
+) {
+  if (!enabled) return
+  hourRecord(group, { bytesIn, bytesOut, count, failed, retries })
   let g = groups.get(group)
   if (!g) {
     g = { bytesIn: 0, bytesOut: 0, count: 0, perMinute: new Map() }
@@ -127,6 +221,8 @@ async function countStream(res) {
 // Marks a resource-timing entry as already counted (by URL + start time) so
 // the PerformanceObserver does not double-count fetch/XHR.
 const countedUrls = new Map() // url -> count of fetch/XHR responses seen
+const recentFailures = new Map() // 'METHOD url' -> when it last failed
+const RETRY_WINDOW_MS = 10 * MINUTE
 
 function patchFetch() {
   const orig = window.fetch.bind(window)
@@ -136,17 +232,35 @@ function patchFetch() {
     const group = classify(url, method)
     const out = bodyBytes(init?.body)
     countedUrls.set(url, (countedUrls.get(url) || 0) + 1)
+    const failKey = `${method.toUpperCase()} ${url.split('?')[0]}`
+    // A request repeated soon after the same one failed counts as a retry.
+    const prior = recentFailures.get(failKey)
+    const isRetry = prior && Date.now() - prior < RETRY_WINDOW_MS
     return orig(input, init).then(
       (res) => {
         // Bytes arrive as the body streams in; count them off a clone.
         countStream(res).then((n) => {
           const len = Number(res.headers.get('content-length')) || 0
-          record(group, { bytesIn: n || len, bytesOut: out })
+          record(group, {
+            bytesIn: n || len,
+            bytesOut: out,
+            failed: res.ok ? 0 : 1,
+            retries: isRetry ? 1 : 0,
+          })
         })
+        if (res.ok) recentFailures.delete(failKey)
+        else recentFailures.set(failKey, Date.now())
         return res
       },
       (err) => {
-        record(group, { bytesOut: out })
+        // An aborted request (the caller moved on) is not a failure.
+        const aborted = err?.name === 'AbortError'
+        record(group, {
+          bytesOut: out,
+          failed: aborted ? 0 : 1,
+          retries: isRetry && !aborted ? 1 : 0,
+        })
+        if (!aborted) recentFailures.set(failKey, Date.now())
         throw err
       }
     )
@@ -205,11 +319,15 @@ function patchWebSocket() {
       protocols === undefined ? new Native(url) : new Native(url, protocols)
     sockets.opened += 1
     record('socket', { count: 0 })
+    noteEvent('socketConnect')
+    // Every connect after the first of this app session is a reconnect.
+    if (sockets.opened > 1) noteEvent('socketReconnect')
     ws.addEventListener('message', (e) =>
       record('socket', { bytesIn: sizeOf(e.data) })
     )
     ws.addEventListener('close', () => {
       sockets.closed += 1
+      noteEvent('socketClose')
     })
     const send = ws.send.bind(ws)
     ws.send = (data) => {
@@ -355,17 +473,161 @@ export function hide() {
   panel = null
 }
 
+// ---- report ----------------------------------------------------------------
+const fmtMB = (b) => (b / MB).toFixed(2)
+const pad = (v, n) => String(v).padStart(n)
+function categoryOf(group) {
+  if (group.startsWith('tiles:')) return 'tiles'
+  if (group.startsWith('api:')) return 'api'
+  if (group === 'socket') return 'socket'
+  if (group.startsWith('images:') || group.startsWith('media:'))
+    return 'images/audio'
+  return 'other'
+}
+const hourLabel = (k) => new Date(Number(k)).toISOString().slice(0, 13) + ':00Z'
+
+// Plain-text report: summary + the last 24 h, hour by hour.
+export function buildReport(nowMs = Date.now()) {
+  flushHours()
+  const from = nowMs - 24 * HOUR
+  const keys = Object.keys(hours)
+    .filter((k) => Number(k) >= from - HOUR)
+    .sort()
+  const total = {}
+  const evTotal = {}
+  let totalBytes = 0
+  for (const k of keys) {
+    for (const [g, a] of Object.entries(hours[k].g)) {
+      const t = (total[g] ||= [0, 0, 0, 0, 0])
+      a.forEach((v, i) => (t[i] += v))
+      totalBytes += a[0] + a[1]
+    }
+    for (const [e, n] of Object.entries(hours[k].ev))
+      evTotal[e] = (evTotal[e] || 0) + n
+  }
+  const lines = []
+  lines.push('Data usage report')
+  lines.push(`Generated ${new Date(nowMs).toISOString()}`)
+  lines.push(
+    `Meter on since ${new Date(startedAt).toISOString()} (this app start)`
+  )
+  lines.push(
+    `Last 24 h: ${fmtMB(totalBytes)} MB over ${keys.length} hour(s) with traffic`
+  )
+  lines.push(
+    `This session: ${dump().totalMB} MB (${dump().seconds}s). Map tile disk-cache hits ${netStats.tiles.cacheHits || 0}, network tile loads ${netStats.tiles.total}`
+  )
+  lines.push('')
+  lines.push('== Top consumers, last 24 h ==')
+  Object.entries(total)
+    .sort((a, b) => b[1][0] + b[1][1] - (a[1][0] + a[1][1]))
+    .slice(0, 12)
+    .forEach(([g, a]) =>
+      lines.push(
+        `${pad(fmtMB(a[0] + a[1]), 9)} MB  ${pad(a[2], 6)} req  ${a[3]} failed (${a[4]} retries)  ${g}`
+      )
+    )
+  lines.push('')
+  lines.push('== Events, last 24 h ==')
+  lines.push(
+    `socket connects ${evTotal.socketConnect || 0}, reconnects ${evTotal.socketReconnect || 0}, closes ${evTotal.socketClose || 0}; ` +
+      `chat refetches ${total['api:GET /v1/club-chat/messages']?.[2] || 0}; ` +
+      `foreground ${evTotal.foreground || 0}, background ${evTotal.background || 0}`
+  )
+  lines.push('')
+  lines.push('== Per hour (newest first) ==')
+  for (const k of [...keys].reverse()) {
+    const h = hours[k]
+    const bytes = Object.values(h.g).reduce((s, a) => s + a[0] + a[1], 0)
+    lines.push(`${hourLabel(k)}  ${fmtMB(bytes)} MB`)
+    const byCat = {}
+    for (const [g, a] of Object.entries(h.g))
+      (byCat[categoryOf(g)] ||= []).push([g, a])
+    for (const cat of ['tiles', 'api', 'socket', 'images/audio', 'other']) {
+      const rows = (byCat[cat] || []).sort(
+        (x, y) => y[1][0] + y[1][1] - (x[1][0] + x[1][1]) || y[1][2] - x[1][2]
+      )
+      const shown = cat === 'api' ? rows.slice(0, 8) : rows
+      for (const [g, a] of shown) {
+        lines.push(
+          `  ${pad(fmtMB(a[0] + a[1]), 8)} MB ${pad(a[2], 5)} req` +
+            `${a[3] ? `  ${a[3]} failed/${a[4]} retry` : ''}  ${g}`
+        )
+      }
+      if (cat === 'api' && rows.length > 8)
+        lines.push(`  ... ${rows.length - 8} more API paths`)
+    }
+    const ev = Object.entries(h.ev)
+    if (ev.length)
+      lines.push('  events: ' + ev.map(([e, n]) => `${e}=${n}`).join(' '))
+  }
+  return lines.join('\n')
+}
+
+export function isEnabled() {
+  return enabled
+}
+export function disable() {
+  enabled = false
+  flushHours()
+  try {
+    localStorage.removeItem(FLAG_KEY)
+  } catch {
+    // ignore
+  }
+}
+export function clearHours() {
+  hours = {}
+  dirty = true
+  flushHours()
+}
+
 let installed = false
 export function installNetMeter() {
-  if (installed || typeof window === 'undefined') return
+  if (installed || typeof window === 'undefined') {
+    enabled = true
+    try {
+      localStorage.setItem(FLAG_KEY, '1')
+    } catch {
+      // ignore
+    }
+    return
+  }
   installed = true
+  enabled = true
+  try {
+    localStorage.setItem(FLAG_KEY, '1')
+  } catch {
+    // ignore
+  }
+  loadHours()
+  noteEvent('appStart')
   patchFetch()
   patchXhr()
   patchWebSocket()
   observeResources()
-  window.__net = { summary, top, perMinute, dump, reset, show, hide, classify }
+  onAppActivityChange((active) =>
+    noteEvent(active ? 'foreground' : 'background')
+  )
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushHours()
+  })
+  window.addEventListener('pagehide', flushHours)
+  window.__net = {
+    summary,
+    top,
+    perMinute,
+    dump,
+    reset,
+    show,
+    hide,
+    classify,
+    report: buildReport,
+    clearHours,
+    disable,
+  }
   // A console summary every 5 minutes so a long session leaves a trail.
-  setInterval(() => summary(8), 5 * MINUTE)
+  setInterval(() => enabled && summary(8), 5 * MINUTE)
   if (/[?&]netmeter\b/.test(location.search)) {
     if (document.body) show()
     else window.addEventListener('DOMContentLoaded', show)

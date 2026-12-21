@@ -7,6 +7,7 @@ import {
   flushActiveRun,
   loadActiveRun,
   saveActiveRun,
+  unpackRun,
 } from './run'
 import { clearStorageProblem, getStorageProblem } from './storageHealth'
 
@@ -33,7 +34,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const stored = () => JSON.parse(localStorage.getItem(KEY) || 'null')
+const stored = () => unpackRun(JSON.parse(localStorage.getItem(KEY) || 'null'))
 
 describe('active-run persistence (crash recovery)', () => {
   it('writes the first record at once, then coalesces point-by-point saves', () => {

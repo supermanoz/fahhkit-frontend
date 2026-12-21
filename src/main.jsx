@@ -33,9 +33,22 @@ import {
   reportPreviousMapBreadcrumb,
 } from './utils/mapBreadcrumb.js'
 
-// Dev-only network meter (src/dev/netMeter.js): bytes/requests per group.
-// Dead-code-eliminated from production builds unless VITE_NET_METER=true.
-if (import.meta.env.DEV || import.meta.env.VITE_NET_METER === 'true') {
+// Network meter (src/dev/netMeter.js): bytes/requests per group, per hour.
+// Off for players. On in dev, with VITE_NET_METER=true, or once the hidden
+// switch was used (tap the version in Settings 7 times): that stays on across
+// restarts.
+function netMeterWanted() {
+  try {
+    return localStorage.getItem('fahhkit_net_meter') === '1'
+  } catch {
+    return false
+  }
+}
+if (
+  import.meta.env.DEV ||
+  import.meta.env.VITE_NET_METER === 'true' ||
+  netMeterWanted()
+) {
   import('./dev/netMeter.js').then((m) => m.installNetMeter())
 }
 installGlobalErrorHandlers()

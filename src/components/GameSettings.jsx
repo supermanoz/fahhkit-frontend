@@ -23,6 +23,12 @@ import { googleSignOut } from '../utils/googleSession'
 import { isNative } from '../utils/geo'
 import { getStoredPushToken } from '../utils/push'
 import { readCrashLog } from '../utils/crashLog'
+import {
+  disableDataMeter,
+  enableDataMeter,
+  isDataMeterOn,
+  shareUsageReport,
+} from '../utils/usageReport'
 import { useBlockedMap } from '../utils/blockedUsers'
 import { unblockPlayer } from '../utils/syncBlocks'
 import { DEBUG_INFO } from '../config/debugInfo'
@@ -196,6 +202,8 @@ export default function GameSettings({
   // Hidden push debug: 7 quick taps on the version text show this phone's FCM
   // token (read from local storage; nothing is sent anywhere).
   const [pushDebugOpen, setPushDebugOpen] = useState(false)
+  const [meterOn, setMeterOn] = useState(() => isDataMeterOn())
+  const [sharingReport, setSharingReport] = useState(false)
   const pushTapsRef = useRef({ n: 0, last: 0 })
   function handleVersionTap() {
     const now = Date.now()
@@ -205,6 +213,14 @@ export default function GameSettings({
     if (t.n >= 7) {
       t.n = 0
       setPushDebugOpen(true)
+      // The same hidden switch turns the data meter on (it stays on across
+      // restarts until switched off in the Diagnostics sheet).
+      if (!isDataMeterOn()) {
+        enableDataMeter().then(() => {
+          setMeterOn(true)
+          toast.push('Data meter ON')
+        })
+      }
     }
   }
   const pushDebugToken = pushDebugOpen ? getStoredPushToken() : null
@@ -625,6 +641,10 @@ export default function GameSettings({
         title="Diagnostics"
       >
         <MapDebugToggles />
+        <p className="set-confirm-text">
+          Data meter:{' '}
+          {meterOn ? 'ON (counts per hour, kept across restarts)' : 'off'}
+        </p>
         {push?.supported && (
           <>
             <p className="set-confirm-text">
@@ -656,6 +676,41 @@ export default function GameSettings({
           {diagLog || 'Log is empty.'}
         </pre>
         <GameActions>
+          {meterOn && (
+            <GameButton
+              disabled={sharingReport}
+              onClick={async () => {
+                setSharingReport(true)
+                const r = await shareUsageReport()
+                setSharingReport(false)
+                if (r === 'failed') toast.push('Could not create the report')
+                else if (r === 'downloaded') toast.push('Report saved')
+              }}
+            >
+              Share usage report
+            </GameButton>
+          )}
+          {meterOn ? (
+            <GameButton
+              onClick={async () => {
+                await disableDataMeter()
+                setMeterOn(false)
+                toast.push('Data meter off')
+              }}
+            >
+              Meter off
+            </GameButton>
+          ) : (
+            <GameButton
+              onClick={async () => {
+                await enableDataMeter()
+                setMeterOn(true)
+                toast.push('Data meter ON')
+              }}
+            >
+              Meter on
+            </GameButton>
+          )}
           <GameButton
             onClick={async () => {
               const ok = await copyText(diagLog)
