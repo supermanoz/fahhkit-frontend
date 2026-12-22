@@ -89,6 +89,10 @@ export default function WebShell() {
             /terms/:type below is the separate FahhKit website terms. */}
         <Route path="/terms" element={<GameLegalPage doc="terms" />} />
         <Route path="/privacy" element={<GameLegalPage doc="privacy" />} />
+        <Route
+          path="/delete-account"
+          element={<GameLegalPage doc="delete" />}
+        />
         <Route path="/terms/:type" element={<TermsPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/update-password" element={<UpdatePasswordPage />} />

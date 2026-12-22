@@ -15,6 +15,7 @@ import {
   isBlocked,
   unblockLocally,
   withoutBlocked,
+  withoutBlockedPlayers,
 } from '../utils/blockedUsers'
 
 beforeEach(() => {
@@ -88,5 +89,42 @@ describe('BlockDialog + block list', () => {
     expect(withoutBlocked(msgs, getBlockedMap()).map((m) => m.id)).toEqual([2])
     unblockLocally(7)
     expect(withoutBlocked(msgs, getBlockedMap())).toHaveLength(2)
+  })
+})
+
+describe('report a club', () => {
+  const clubTarget = { type: 'CLUB', id: 3, userId: 11, name: 'Sprinters' }
+  it('sends targetType CLUB with the leader as the reported user', async () => {
+    ugc.reportContent.mockResolvedValue({})
+    render(<ReportDialog target={clubTarget} onClose={() => {}} />)
+    await userEvent.click(screen.getByLabelText('Spam or scam'))
+    await userEvent.click(screen.getByRole('button', { name: /send report/i }))
+    expect(ugc.reportContent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetType: 'CLUB',
+        targetId: 3,
+        reportedUserId: 11,
+        reason: 'SPAM',
+      })
+    )
+  })
+  it('falls back to the support email when the server rejects it', async () => {
+    ugc.reportContent.mockRejectedValue(new Error('400'))
+    render(<ReportDialog target={clubTarget} onClose={() => {}} />)
+    await userEvent.click(screen.getByLabelText('Spam or scam'))
+    await userEvent.click(screen.getByRole('button', { name: /send report/i }))
+    expect(
+      await screen.findByRole('button', { name: /email us/i })
+    ).toBeInTheDocument()
+  })
+})
+
+describe('withoutBlockedPlayers', () => {
+  it('drops blocked players from leaderboard / member rows', () => {
+    const rows = [{ userId: 1 }, { userId: 2 }, { userId: 3 }]
+    expect(
+      withoutBlockedPlayers(rows, { 2: { name: 'x' } }).map((r) => r.userId)
+    ).toEqual([1, 3])
+    expect(withoutBlockedPlayers(rows, {})).toBe(rows)
   })
 })

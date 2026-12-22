@@ -11,6 +11,7 @@ export const REPORT_TARGETS = Object.freeze({
   USER: 'USER', // the player's nickname / profile
   PHOTO: 'PHOTO', // the player's profile photo
   CHAT_MESSAGE: 'CHAT_MESSAGE',
+  CLUB: 'CLUB', // the club's name / emblem (targetId = club id, reportedUserId = its leader)
 })
 
 export const REPORT_REASONS = Object.freeze([

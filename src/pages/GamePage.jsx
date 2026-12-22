@@ -384,6 +384,7 @@ import GameIntroGlobe from '../components/GameIntroGlobe'
 import GameLoadingBackdrop from '../components/GameLoadingBackdrop'
 import GameLoadingBar from '../components/GameLoadingBar'
 import MailBadgeIcon from '../components/MailBadgeIcon'
+import { useBlockedMap, withoutBlockedPlayers } from '../utils/blockedUsers'
 import LeaderboardPodium, {
   LeaderboardSkeleton,
   LeaderboardDock,
@@ -3377,11 +3378,20 @@ function GamePageInner() {
   const lb = useLeaderboardPages(leaderboardSource, {
     active: leaderboardOpen && leaderboardMode === 'club',
   })
-  const indiv = useIndividualLeaderboard({
+  const indivRaw = useIndividualLeaderboard({
     active: leaderboardOpen && leaderboardMode === 'individual',
     scope: individualScope,
     userId: user?.id,
   })
+  // Blocked players are left off the individual board (my own row never is).
+  const blockedMap = useBlockedMap()
+  const indiv = useMemo(
+    () => ({
+      ...indivRaw,
+      rows: withoutBlockedPlayers(indivRaw.rows, blockedMap),
+    }),
+    [indivRaw, blockedMap]
+  )
   // Hero + emote of the individual top 3 only (3 cached profile reads; the
   // leaderboard payload has neither - see hooks/usePodiumHeroes.js).
   const podiumHeroes = usePodiumHeroes(

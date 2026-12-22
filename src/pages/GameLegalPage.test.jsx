@@ -5,6 +5,7 @@ import WebShell from '../WebShell'
 import {
   GAME_CONTACT_EMAIL,
   GAME_LEGAL_DOCS,
+  buildLegalDocs,
   GAME_MIN_AGE,
 } from '../constants/gameLegal'
 
@@ -29,6 +30,19 @@ describe('public legal routes (no login)', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Privacy Policy' })
     ).toBeInTheDocument()
+    expect(localStorage.getItem('fahhkit_token')).toBeNull()
+  })
+
+  it('/delete-account renders the deletion steps while signed out', async () => {
+    at('/delete-account')
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Delete your account',
+      })
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Settings, then Account/)).toBeInTheDocument()
+    expect(screen.getAllByText(GAME_CONTACT_EMAIL).length).toBeGreaterThan(0)
     expect(localStorage.getItem('fahhkit_token')).toBeNull()
   })
 
@@ -87,6 +101,13 @@ describe('legal content', () => {
     ]) {
       expect(terms).toContain(word.toLowerCase())
     }
+  })
+
+  it('native text has no payment wording; the web text keeps it', () => {
+    const native = JSON.stringify(buildLegalDocs(true)).toLowerCase()
+    for (const w of ['khalti', 'npr', 'payment', 'purchases', 'refund of'])
+      expect(native).not.toContain(w)
+    expect(JSON.stringify(buildLegalDocs(false))).toContain('Khalti')
   })
 
   it('states the 13+ minimum age', () => {

@@ -11,6 +11,7 @@
 //
 // Operator, contact email, country and effective date live in config/legal.js.
 
+import { isNative } from '../utils/geo'
 import {
   CONTACT_EMAIL,
   COUNTRY,
@@ -50,7 +51,11 @@ export const GAME_LEGAL_LAST_UPDATED = formatLegalDate(EFFECTIVE_DATE)
 const intro = (what) =>
   `${what} apply to Run Conquest, a running game made by ${GAME_OPERATOR}, ${COUNTRY} ("we", "us"). By creating an account or playing, you accept them.`
 
-export const GAME_LEGAL_DOCS = {
+// Text that differs on the Android / iOS apps (no payment wording there; the
+// web keeps it). webOnly(web, native): `native` omitted/null drops the item.
+const webOnly = (web, native = null) => ({ __web: web, __native: native })
+
+const WEB_LEGAL_DOCS = {
   terms: {
     title: 'Terms of Use',
     intro: intro('These terms'),
@@ -99,7 +104,10 @@ export const GAME_LEGAL_DOCS = {
         paras: [
           'Fahhcoin, heroes, cosmetics and other in-game items are virtual. They have no cash value, cannot be exchanged for money or transferred between accounts, and are only licensed to you to use in the game. You do not own them.',
           'Territory is a feature of the game only. Capturing or holding a parcel on the map gives you no legal right, title or claim over any real land or place, and it is not a real-world boundary.',
-          'Fahhcoin can be earned by playing or added with a redeem code. Where a purchase is offered, you pay in NPR through Khalti and the price is shown before you pay. Purchases are final except where the law or Khalti requires a refund.',
+          webOnly(
+            'Fahhcoin can be earned by playing or added with a redeem code. Where a purchase is offered, you pay in NPR through Khalti and the price is shown before you pay. Purchases are final except where the law or Khalti requires a refund.',
+            'Fahhcoin can be earned by playing or added with a redeem code.'
+          ),
         ],
       },
       {
@@ -128,7 +136,10 @@ export const GAME_LEGAL_DOCS = {
         id: 'termination',
         title: 'Ending your account',
         paras: [
-          'You can stop playing at any time and delete your account yourself in the app: Settings → Account → Delete account. We may suspend or end an account that breaks these terms. If we end your account for breaking these terms you are not entitled to a refund of any virtual items.',
+          webOnly(
+            'You can stop playing at any time and delete your account yourself in the app: Settings → Account → Delete account. We may suspend or end an account that breaks these terms. If we end your account for breaking these terms you are not entitled to a refund of any virtual items.',
+            'You can stop playing at any time and delete your account yourself in the app: Settings → Account → Delete account. We may suspend or end an account that breaks these terms. If we end your account for breaking these terms you are not entitled to any compensation for virtual items.'
+          ),
         ],
       },
       {
@@ -171,7 +182,10 @@ export const GAME_LEGAL_DOCS = {
           'Run data: for each run the route (a list of GPS points with time, accuracy, altitude and speed), distance, duration, pace, step count and the territory and rewards it earned. This is to record your run, work out territory and scores, and spot cheating.',
           'Motion data: the phone’s step counter and compass, to count steps and show the direction you face. Step counts are saved with your run.',
           'Club and chat: your club membership and the messages you write in your club chat. Everyone in your club can see them.',
-          'Purchases and rewards: your Fahhcoin balance, items, redeem codes you use, and a record of each purchase (amount and status). Payment itself happens on Khalti; we never receive your card or wallet details.',
+          webOnly(
+            'Purchases and rewards: your Fahhcoin balance, items, redeem codes you use, and a record of each purchase (amount and status). Payment itself happens on Khalti; we never receive your card or wallet details.',
+            'Rewards: your Fahhcoin balance, items and the redeem codes you use.'
+          ),
           'Push notification token: a code from Apple (APNs) or Google (FCM) for your device so we can send the notifications you allow. You can turn categories off in Settings → Notifications.',
           'Technical data: like any online service, our server receives your IP address and technical details such as the app version with each request.',
         ],
@@ -197,7 +211,7 @@ export const GAME_LEGAL_DOCS = {
         list: [
           'Other players: your nickname, profile photo, level, club, territory and leaderboard standing, and your chat messages to your club. Your phone number and date of birth are not shown on your public profile.',
           'Google (Firebase Cloud Messaging) and Apple (APNs) deliver push notifications. Google and Apple also handle sign-in if you choose “Continue with Google / Apple”.',
-          'Khalti processes payments where a purchase is offered.',
+          webOnly('Khalti processes payments where a purchase is offered.'),
           'Map and route providers: OpenFreeMap / OpenStreetMap supply the map tiles and walking routes, and Open-Meteo supplies the weather shown on the map. They receive the map area, route end points or an approximate location that your phone asks for, along with your IP address.',
           'Our hosting providers, who store and serve the game’s data for us.',
           'Authorities, when the law requires it, or to protect players and the game.',
@@ -207,14 +221,20 @@ export const GAME_LEGAL_DOCS = {
         id: 'keep',
         title: 'How long we keep it',
         paras: [
-          'We keep your data while your account is active. When you delete your account we delete or anonymise your personal data, except records we must keep by law (such as payment records) or that we need for security and to prevent abuse, which we keep only as long as needed.',
+          webOnly(
+            'We keep your data while your account is active. When you delete your account we delete or anonymise your personal data, except records we must keep by law (such as payment records) or that we need for security and to prevent abuse, which we keep only as long as needed.',
+            'We keep your data while your account is active. When you delete your account we delete or anonymise your personal data, except records we must keep by law or that we need for security and to prevent abuse, which we keep only as long as needed.'
+          ),
         ],
       },
       {
         id: 'delete',
         title: 'Delete your account',
         paras: [
-          'You can delete your account yourself in the app: open Settings → Account → Delete account and confirm. This removes your profile, runs, territory, club membership, Fahhcoin, items and purchases in the game, and cannot be undone. If you signed in with Apple you can also remove the app from your Apple ID settings.',
+          webOnly(
+            'You can delete your account yourself in the app: open Settings → Account → Delete account and confirm. This removes your profile, runs, territory, club membership, Fahhcoin, items and purchases in the game, and cannot be undone. If you signed in with Apple you can also remove the app from your Apple ID settings.',
+            'You can delete your account yourself in the app: open Settings → Account → Delete account and confirm. This removes your profile, runs, territory, club membership, Fahhcoin, items in the game, and cannot be undone. If you signed in with Apple you can also remove the app from your Apple ID settings.'
+          ),
           `If you cannot open the app, email ${GAME_CONTACT_EMAIL} from your account email and we will delete it for you.`,
         ],
       },
@@ -248,4 +268,66 @@ export const GAME_LEGAL_DOCS = {
       },
     ],
   },
+  // Public page /delete-account (web only): where the store listings point for
+  // "how do I delete my account".
+  delete: {
+    title: 'Delete your account',
+    intro: `How to delete your Run Conquest account, made by ${OPERATOR}, ${COUNTRY}. Deleting is permanent and cannot be undone.`,
+    sections: [
+      {
+        id: 'in-app',
+        title: 'Delete it in the app',
+        paras: ['The quickest way is inside the Run Conquest app:'],
+        list: [
+          'Open Run Conquest and sign in.',
+          'Open Settings, then Account.',
+          'Tap Delete account and confirm.',
+        ],
+        after:
+          'Your account is deleted straight away and you are signed out. If you signed in with Apple, you can also remove the app from your Apple ID settings.',
+      },
+      {
+        id: 'what',
+        title: 'What is deleted',
+        paras: ['Deleting your account permanently removes:'],
+        list: [
+          'your profile, name and nickname;',
+          'your runs, stats, XP and level;',
+          'your territories and club membership;',
+          'your Fahhcoin, heroes and items in the game.',
+        ],
+        after:
+          'Runs saved on your phone that have not uploaded yet will not count. We may keep records we must keep by law, or that we need for security and to prevent abuse, only as long as needed. See the Privacy Policy for details.',
+      },
+      {
+        id: 'by-email',
+        title: 'Cannot open the app? Ask by email',
+        paras: [
+          `If you cannot sign in or open the app, email ${CONTACT_EMAIL} from the email address on your account. Include your nickname and, if you can, your phone number or user id. We will confirm it is your account and delete it for you.`,
+        ],
+      },
+    ],
+  },
 }
+
+// Resolve webOnly() items for a platform: native text never mentions payments.
+export function buildLegalDocs(native) {
+  const pick = (x) =>
+    x && typeof x === 'object' && '__web' in x
+      ? native
+        ? x.__native
+        : x.__web
+      : x
+  const walk = (v) =>
+    Array.isArray(v)
+      ? v
+          .map(pick)
+          .filter((i) => i != null)
+          .map(walk)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(Object.entries(v).map(([k, i]) => [k, walk(i)]))
+        : v
+  return walk(WEB_LEGAL_DOCS)
+}
+
+export const GAME_LEGAL_DOCS = buildLegalDocs(isNative)
