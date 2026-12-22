@@ -368,7 +368,11 @@ import Price from '../components/Price'
 import { getSiteUrl, openShopPack } from '../utils/siteUrl'
 import { openExternal } from '../utils/externalLink'
 import { App as CapacitorApp } from '@capacitor/app'
-import { isNative } from '../utils/geo'
+import {
+  isNative,
+  watchForegroundPosition,
+  clearForegroundWatch,
+} from '../utils/geo'
 import { logEvent } from '../utils/crashLog'
 import {
   GOOD_FIX_ACCURACY_M,
@@ -393,7 +397,6 @@ import SponsorBannerCarousel from '../components/SponsorBannerCarousel'
 import RouteTurnIndicator from '../components/RouteTurnIndicator'
 import { getRouteGuidance } from '../utils/routeNav'
 import defaultAvatarImage from '../assets/avatars/blaze.png'
-import runConquestLogo from '../assets/ui/brand/run_conquest_logo-ui.webp'
 import globeScopeIcon from '../assets/ui/globe-scope.png'
 // TEMP: AVATARS / COMING_SOON_AVATARS / loadAvatarId return with the
 // Shop's Avatar picker (see avatarId below).
@@ -1749,9 +1752,11 @@ function GamePageInner() {
       clearTimeout(timeout)
       setLocating(false)
     }
-    const timeout = fresh ? setTimeout(settle, 5000) : null
-    const watchId = navigator.geolocation.watchPosition(
+    let timeout = fresh ? setTimeout(settle, 5000) : null
+    let cancelled = false
+    const watch = watchForegroundPosition(
       (position) => {
+        if (cancelled) return
         perf.geo('idle-watch')
         const fix = {
           lat: position.coords.latitude,
@@ -1796,14 +1801,27 @@ function GamePageInner() {
         }
       },
       (err) => {
+        if (cancelled) return
         if (err?.code === 1) setLocationDenied(true)
         settle()
       },
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
     )
-    return () => {
+    // Native: this resolves only once the permission prompt is answered. If
+    // the player took longer than the 5s above, settle again from here so the
+    // first fix still centres the map (there is no permission onchange event
+    // to restart the watch).
+    watch.then((id) => {
+      if (cancelled || !isNative || !fresh || id == null) return
+      if (liveLocationRef.current) return
+      settled = false
       clearTimeout(timeout)
-      navigator.geolocation.clearWatch(watchId)
+      timeout = setTimeout(settle, 5000)
+    })
+    return () => {
+      cancelled = true
+      clearTimeout(timeout)
+      watch.then(clearForegroundWatch)
       // Torn down before the first fix settled (React StrictMode runs every
       // effect twice in dev): the next run must count as fresh again, or it
       // starts "settled" with no 5s timeout and `locating` never clears -
@@ -6463,18 +6481,7 @@ function GamePageInner() {
   if (!userLoading && !isAuthed) {
     return (
       <div className="game-page game-root">
-        <Suspense
-          fallback={
-            <div className="game-loading-overlay">
-              <GameLoadingBackdrop />
-              <img
-                src={runConquestLogo}
-                alt="Run Conquest"
-                className="game-loading-logo"
-              />
-            </div>
-          }
-        >
+        <Suspense fallback={<div className="game-loading-overlay is-plain" />}>
           <GameAuthGate
             onAuthenticated={(nextUser) => {
               replaceUser(nextUser)

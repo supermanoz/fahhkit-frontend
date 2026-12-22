@@ -140,22 +140,9 @@
   inset: 0;
 }
 
-/* Run Conquest logo front and centre while the map loads - moved here
-   from the radial menu so it's the first thing players see. */
-.game-loading-logo {
-  width: min(320px, 78vw);
-  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.7));
-  animation: game-loading-bob 2.4s ease-in-out infinite;
-}
-
-@keyframes game-loading-bob {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-6px);
-  }
+/* While the sign-in screens' code loads: the boot colour and nothing else. */
+.game-loading-overlay.is-plain {
+  background: #0a0806;
 }
 
 /* Pokémon GO-style status line + thin progress bar pinned to the bottom. */

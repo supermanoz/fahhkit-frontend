@@ -1,6 +1,5 @@
 import {
   estimateDamage,
-  paceScore,
   formatDamage,
   hpRemainingFraction,
   optimisticScore,
@@ -62,7 +61,7 @@ export const MIN_PACE_HIT_METERS = 100
 export const LOST_WINDOW_MS = 5 * 60 * 1000
 
 // ---- smoothing -----------------------------------------------------------------
-// The pace shown (and the pace part of the damage estimate) is a moving average
+// The pace shown is a moving average
 // over the last ~12 s of samples, so one GPS wobble cannot swing it. A sample
 // whose fix is worse than ~30 m is ignored for that. Until the run has 30 s of
 // moving time or 50 m, the pace is "--" and the estimate is the distance part
@@ -97,6 +96,8 @@ export function createFightEngine({
   let history = [[now, server]]
   let distance = 0
   let movingSeconds = 0
+  // The moving time at the last sample where the distance grew.
+  let creditedSeconds = 0
   let estimate = estimateDamage({ distanceMeters: 0, movingSeconds: 0 })
   // [t, distance, movingSeconds] of the good samples of the last PACE_WINDOW_MS.
   let paceWindow = []
@@ -154,24 +155,18 @@ export function createFightEngine({
   const warm = () =>
     movingSeconds >= WARMUP_SECONDS || distance >= WARMUP_METERS
 
-  // The damage shown: distance part only while warming up, then the pace part
-  // from the smoothed pace.
+  // The damage shown: the distance part only while warming up, then exactly
+  // what the server will score - the pace part from the RUN's average pace.
+  // (Audit: a 12 s window on distance that arrives in lumps swung the pace part
+  // between 20 and 0 on stops, noise and slow walks, and ended up to 4 points
+  // away from the final damage. The smoothed pace is for display only.)
+  // The average is read at the moment the distance last grew: the tracker
+  // credits distance in lumps every few seconds, and time that has passed since
+  // the last lump would otherwise make the average sag until the next one.
   function displayEstimate() {
-    const raw = estimateAt(distance, movingSeconds)
+    const raw = estimateAt(distance, creditedSeconds || movingSeconds)
     if (!warm()) return { ...raw, total: raw.effort, pace: 0, paceScore: 0 }
-    const pace = estimateDamageFromPace(smoothPace, raw)
-    return pace
-  }
-  function estimateDamageFromPace(p, raw) {
-    if (!(p > 0)) return raw
-    const score = paceScore(p)
-    const pacePts = 20 * score * mults.heroPaceMult
-    return {
-      ...raw,
-      pace: pacePts,
-      paceScore: score,
-      total: pacePts + raw.effort,
-    }
+    return raw
   }
 
   function lostInWindow(t) {
@@ -229,8 +224,12 @@ export function createFightEngine({
       { distance: d = 0, movingSeconds: s = 0, accuracy = null } = {},
       t = Date.now()
     ) {
-      distance = Math.max(0, Number(d) || 0)
-      movingSeconds = Math.max(0, Number(s) || 0)
+      // Never backwards: the tracker may re-classify moving time or take a
+      // vehicle stretch back (audit: time dropped 73 s -> 72 s on noisy GPS).
+      const grew = (Number(d) || 0) > distance
+      distance = Math.max(distance, Number(d) || 0)
+      movingSeconds = Math.max(movingSeconds, Number(s) || 0)
+      if (grew) creditedSeconds = movingSeconds
       // A poor fix is not a basis for pace or damage: time and distance still
       // show, the smoothing and the estimate wait for a good one.
       const poorFix =

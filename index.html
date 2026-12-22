@@ -9,14 +9,17 @@
     <link rel="icon" type="image/png" href="/favicon.png" />
     <title>FahhKit</title>
     <style>
-      /* Boot screen: same artwork + background as the native splash
-         (resources/splash.png), painted before any JS runs. React replaces
-         it on first render. */
+      /* Boot screen: the same plain dark colour as the native launch screen,
+         painted before any JS runs. React replaces it on first render. */
+      html,
+      body {
+        background: #0a0806;
+      }
       #boot-splash {
         position: fixed;
         inset: 0;
         z-index: 2147483000;
-        background: #0a0806 url('/boot-splash.jpg') center / cover no-repeat;
+        background: #0a0806;
       }
     </style>
   </head>

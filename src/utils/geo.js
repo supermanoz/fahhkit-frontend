@@ -16,9 +16,9 @@ export const isNative = Capacitor.isNativePlatform()
 export const platform = Capacitor.getPlatform()
 
 // Only watchPosition (the continuous run-tracking stream useRunTracker
-// drives) goes through this - getCurrentPosition is one-shot and used for
-// map-centering elsewhere, where the screen is by definition on and the app
-// foregrounded, so plain @capacitor/geolocation is enough for it.
+// drives) goes through this - getCurrentPosition and watchForegroundPosition
+// are used while the screen is on and the app foregrounded, so plain
+// @capacitor/geolocation is enough for them.
 // BackgroundGeolocation keeps delivering fixes on Android via a foreground
 // service + persistent notification when the screen locks or the app is
 // backgrounded mid-run - no ACCESS_BACKGROUND_LOCATION needed, since a
@@ -109,4 +109,56 @@ export function clearWatch(watchId) {
     return
   }
   BackgroundGeolocation.removeWatcher({ id: watchId })
+}
+
+// @capacitor/geolocation reports failures as {code: 'OS-PLUG-GLOC-00NN'};
+// callers expect the web API's numeric codes. Denied, restricted and location
+// services off all read as PERMISSION_DENIED.
+const DENIED_PLUGIN_CODES = [
+  'OS-PLUG-GLOC-0003',
+  'OS-PLUG-GLOC-0007',
+  'OS-PLUG-GLOC-0008',
+]
+
+function toPositionError(err) {
+  let code = 2
+  if (DENIED_PLUGIN_CODES.includes(err?.code)) code = 1
+  else if (err?.code === 'OS-PLUG-GLOC-0010') code = 3
+  return { ...permissionDeniedError(), code, message: err?.message }
+}
+
+// The map's "where am I" watch: foreground only, so unlike watchPosition it
+// starts no Android foreground service or "Run in progress" notification.
+// Resolves to a watch id (null if it could not start); never rejects.
+export async function watchForegroundPosition(onSuccess, onError, options) {
+  if (!isNative) {
+    return navigator.geolocation.watchPosition(onSuccess, onError, options)
+  }
+  try {
+    if (!(await ensurePermission())) {
+      onError?.(permissionDeniedError())
+      return null
+    }
+    return await Geolocation.watchPosition(
+      // Android otherwise delivers a fix only every `timeout` ms.
+      { interval: 1000, minimumUpdateInterval: 1000, ...options },
+      (position, err) => {
+        if (err) onError?.(toPositionError(err))
+        else if (position) onSuccess(position)
+      }
+    )
+  } catch (err) {
+    // The permission calls reject when location services are switched off.
+    onError?.(toPositionError(err))
+    return null
+  }
+}
+
+export function clearForegroundWatch(watchId) {
+  if (watchId == null) return
+  if (!isNative) {
+    navigator.geolocation.clearWatch(watchId)
+    return
+  }
+  Geolocation.clearWatch({ id: watchId }).catch(() => {})
 }
