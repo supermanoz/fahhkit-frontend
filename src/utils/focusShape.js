@@ -22,8 +22,6 @@ export function focusShapeOf(territory, others) {
     `nestedAdded=${scan.added} dupSkipped=${scan.skipped} ` +
     `nestedMs=${scan.ms.toFixed(1)} scanned=${others?.length ?? 0}`
   logEvent('focus', line)
-  if (typeof window !== 'undefined' && window.__territoryDebug)
-    console.info('[focus]', line)
   return {
     outline: lngLat(polygons[0].outer),
     // Every outer ring (the map fits and draws all of them).

@@ -8,7 +8,7 @@ import { platform } from './geo'
 // free Personal Team) - set VITE_IOS_APPLE_SIGNIN=true at build time then.
 // A function (not a module constant) so tests can flip the flag/platform.
 export function isIosAppleSignInEnabled() {
-  return platform === 'ios' && import.meta.env.VITE_IOS_APPLE_SIGNIN === 'true'
+  return platform === 'ios'
 }
 
 // Whether any Apple sign-in button renders here: the native iOS sheet (flag

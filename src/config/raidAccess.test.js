@@ -14,8 +14,8 @@ const raidAccessGranted = (r, native, gate = true) => granted3(r, native, gate)
 const gateRaid = (r, native, gate = true) => gate3(r, native, gate)
 
 describe('RAID_APP_ACCESS_GATE', () => {
-  it('is off in the committed code', () => {
-    expect(RAID_APP_ACCESS_GATE).toBe(false)
+  it('is on in the committed (store) code', () => {
+    expect(RAID_APP_ACCESS_GATE).toBe(true)
   })
 })
 

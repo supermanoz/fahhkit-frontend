@@ -10,7 +10,8 @@ vi.mock('../api/user', () => api)
 vi.mock('@capacitor-community/apple-sign-in', () => ({
   SignInWithApple: plugin,
 }))
-vi.mock('../utils/geo', () => ({ platform: 'ios', isNative: false }))
+const geo = vi.hoisted(() => ({ platform: 'ios', isNative: false }))
+vi.mock('../utils/geo', () => geo)
 vi.mock('../game/ui/Toast', () => ({ useToast: () => ({ push }) }))
 vi.mock('@capacitor/app', () => ({
   App: { getInfo: vi.fn().mockResolvedValue({ version: '1' }) },
@@ -54,6 +55,7 @@ const appleOk = {
 
 afterEach(cleanup)
 beforeEach(() => {
+  geo.platform = 'ios'
   api.linkApple.mockReset()
   plugin.authorize.mockReset()
   push.mockReset()
@@ -130,7 +132,7 @@ describe('Link Apple ID', () => {
   })
 
   it('hides the row where Apple sign-in is unavailable', () => {
-    vi.stubEnv('VITE_IOS_APPLE_SIGNIN', 'false')
+    geo.platform = 'android'
     render(<GameSettings {...props()} />)
     expect(screen.queryByTestId('apple-link-row')).toBeNull()
   })

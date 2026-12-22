@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const getTerritoryProfile = vi.fn()
@@ -55,7 +55,7 @@ describe('/payment-status (coin purchase)', () => {
       await screen.findByRole('heading', { name: title })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'Return to the game' })
+      screen.getByRole('link', { name: 'Play on the web' })
     ).toBeInTheDocument()
   })
 
@@ -88,27 +88,12 @@ describe('/payment-status (coin purchase)', () => {
     expect(getJson).not.toHaveBeenCalled()
   })
 
-  it('Return to the game opens the app scheme and shows a manual hint', async () => {
-    const loc = { href: '' }
-    const original = window.location
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: loc,
-    })
-    try {
-      renderAt('?purchaseId=p1&status=PAID')
-      fireEvent.click(
-        await screen.findByRole('button', { name: 'Return to the game' })
-      )
-      expect(loc.href).toBe('runconquest://payment-return')
-      expect(
-        screen.getByText(/switch back to the Run Conquest app/)
-      ).toBeTruthy()
-    } finally {
-      Object.defineProperty(window, 'location', {
-        configurable: true,
-        value: original,
-      })
-    }
+  it('has no "Return to the game" button or app-scheme link', async () => {
+    renderAt('?purchaseId=p1&status=PAID')
+    await screen.findByText('Fahhcoin added!')
+    expect(
+      screen.queryByRole('button', { name: 'Return to the game' })
+    ).toBeNull()
+    expect(document.querySelector('a[href^="runconquest:"]')).toBeNull()
   })
 })

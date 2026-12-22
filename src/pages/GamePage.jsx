@@ -4526,17 +4526,6 @@ function GamePageInner() {
         currentScores: sourceParcels.map((p) => p?.currentScore ?? null),
       })
     }
-    // Dev-only: set window.__territoryDebug = true to compare with backend.
-    if (import.meta.env.DEV && window.__territoryDebug) {
-      sourceParcels.filter(Boolean).forEach((p) =>
-        console.log('[territory-tap]', {
-          id: p.id,
-          ownerNickname: p.ownerNickname ?? null,
-          currentScore: p.currentScore ?? null,
-          areaSqMeters: p.areaSqMeters ?? null,
-        })
-      )
-    }
     setTerritoryRunWarning(null)
     const cachedPicture = ownerPictureCacheRef.current.get(parcel.ownerId)
     const knownAvatar =

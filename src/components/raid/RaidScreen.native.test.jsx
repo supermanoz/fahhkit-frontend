@@ -62,7 +62,7 @@ describe('RaidScreen in the Android / iOS apps', () => {
     await waitFor(() => expect(api.getRaidTop).toHaveBeenCalled())
     const text = document.body.textContent
     expect(text).not.toMatch(
-      /Pay Rs|Rs\.|entry fee|Join the raid|Finish paying|payment/i
+      /Pay Rs|Rs\.|\bRs\b|NPR|Khalti|price|entry fee|Join the raid|Finish paying|payment/i
     )
     expect(screen.queryByRole('button', { name: /pay|join/i })).toBeNull()
     expect(document.querySelector('a')).toBeNull()

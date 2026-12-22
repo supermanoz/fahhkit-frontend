@@ -1017,16 +1017,6 @@ i.rf-portrait {
   margin-left: auto;
 }
 
-/* TEMP debug line in the Coming soon dialog */
-.game-page .raid-soon-debug {
-  margin: 8px 0 0;
-  font-family: monospace;
-  font-size: 12px;
-  line-height: 1.3;
-  color: #8a8296;
-  word-break: break-all;
-}
-
 /* ---- layout v2: cards, pinned action card, accordion ---- */
 .raid-card {
   flex: 0 0 auto;

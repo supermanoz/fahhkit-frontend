@@ -8,7 +8,7 @@
     "webContentsDebuggingEnabled": false
   },
   "ios": {
-    "webContentsDebuggingEnabled": true
+    "webContentsDebuggingEnabled": false
   },
   "server": {
     "androidScheme": "https",

@@ -39,9 +39,11 @@ beforeEach(() => {
 })
 
 describe('AppleSignInButton visibility', () => {
-  it('renders nothing on iOS while the flag is off', () => {
-    const { container } = render(<AppleSignInButton onCredential={vi.fn()} />)
-    expect(container).toBeEmptyDOMElement()
+  it('renders on iOS without any env flag', () => {
+    render(<AppleSignInButton onCredential={vi.fn()} />)
+    expect(
+      screen.getByRole('button', { name: 'Sign in with Apple' })
+    ).toBeInTheDocument()
   })
   it('renders on iOS with the flag on', () => {
     vi.stubEnv('VITE_IOS_APPLE_SIGNIN', 'true')

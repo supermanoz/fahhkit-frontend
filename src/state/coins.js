@@ -52,15 +52,12 @@ export const SETTLE_DELAYS_MS = [500, 1500, 3000]
 let settling = null
 const listeners = new Set()
 
-// Dev log of every update: [{ source, old, next, at }] (+ console.debug).
+// Dev log of every update: [{ source, old, next, at }] .
 export const coinLog = []
 function log(source, old, next) {
   const entry = { source, old, next, at: Date.now() }
   coinLog.push(entry)
   if (coinLog.length > 100) coinLog.shift()
-  if (import.meta.env?.DEV && import.meta.env?.MODE !== 'test') {
-    console.debug(`[coins] ${source}: ${old} -> ${next}`)
-  }
 }
 
 const emit = () => listeners.forEach((l) => l())

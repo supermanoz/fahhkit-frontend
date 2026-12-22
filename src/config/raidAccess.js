@@ -2,12 +2,12 @@ import { isNative } from '../utils/geo'
 
 // Who may see the boss raid at all (App Store review).
 //
-// RAID_APP_ACCESS_GATE = false (now): no gate on any platform. The
+// RAID_APP_ACCESS_GATE = false: no gate on any platform. The
 // /v1/raid/latest answer is used as is - chip, raid screen, Join / Fight /
 // Not registered states, defeat popup, reward picker - in the Android / iOS
 // apps exactly as on the web.
 //
-// RAID_APP_ACCESS_GATE = true (store review builds): web is unchanged, and the
+// RAID_APP_ACCESS_GATE = true (now - store builds): web is unchanged, and the
 // Android / iOS apps show the raid ONLY to a player the backend says has
 // already entered: a boolean on the answer - `entered` (or `eligible`) - or
 // `iAmRegistered === true`. Anything else - the field missing, false, null, a
@@ -20,7 +20,7 @@ import { isNative } from '../utils/geo'
 // raidPaymentUiAllowed).
 //
 // Set to true before submitting a build to App Store / Google Play review.
-export const RAID_APP_ACCESS_GATE = false
+export const RAID_APP_ACCESS_GATE = true
 
 export const RAID_ACCESS_FIELDS = Object.freeze(['entered', 'eligible'])
 
