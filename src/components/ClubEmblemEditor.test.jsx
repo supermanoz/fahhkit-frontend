@@ -64,13 +64,25 @@ describe('ClubEmblemEditor: picking', () => {
     render(<ClubEmblemEditor club={CLUB} canEdit />)
     open()
     pick(png(1000, 'image/gif'))
-    expect(screen.getByTestId('emblem-error').textContent).toMatch(
-      /PNG, WebP or JPG/
+    expect(screen.getByTestId('emblem-error').textContent).toBe(
+      'Use a PNG, WebP or JPG under 3 MB'
     )
     pick(png(3 * 1024 * 1024 + 1))
     expect(screen.getByTestId('emblem-error').textContent).toMatch(/3 MB/)
     expect(screen.getByTestId('emblem-upload').disabled).toBe(true)
     expect(api.uploadClubEmblem).not.toHaveBeenCalled()
+  })
+})
+
+describe('ClubEmblemEditor: chosen state', () => {
+  it('shows the file name and size, hides the native input', () => {
+    render(<ClubEmblemEditor club={CLUB} canEdit />)
+    open()
+    expect(screen.getByTestId('emblem-input').style.display).toBe('none')
+    pick(png(412 * 1024))
+    expect(screen.getByText('e.png')).toBeTruthy()
+    expect(screen.getByText('412 KB')).toBeTruthy()
+    expect(screen.getByText('Change')).toBeTruthy()
   })
 })
 
