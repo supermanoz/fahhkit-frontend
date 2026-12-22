@@ -5,41 +5,43 @@ PODS:
   - AppAuth/Core (1.7.6)
   - AppAuth/ExternalUserAgent (1.7.6):
     - AppAuth/Core
-  - Capacitor (6.2.2):
+  - Capacitor (8.7.1):
     - CapacitorCordova
-  - CapacitorApp (6.0.2):
+  - CapacitorApp (8.1.3):
     - Capacitor
-  - CapacitorBrowser (6.0.6):
+  - CapacitorBrowser (8.0.6):
     - Capacitor
-  - CapacitorCommunityAppleSignIn (6.0.0):
+  - CapacitorCommunityAppleSignIn (7.1.0):
     - Capacitor
-  - CapacitorCommunityBackgroundGeolocation (1.3.1):
+  - CapacitorCommunityBackgroundGeolocation (1.3.2):
     - Capacitor
-  - CapacitorCommunityKeepAwake (5.0.1):
+  - CapacitorCommunityKeepAwake (8.0.1):
     - Capacitor
-  - CapacitorCommunityMedia (6.0.0):
+  - CapacitorCommunityMedia (8.0.1):
     - Capacitor
     - SDWebImage
-  - CapacitorCordova (6.2.2)
-  - CapacitorFilesystem (6.0.4):
+  - CapacitorCordova (8.7.1)
+  - CapacitorFilesystem (8.1.7):
     - Capacitor
-  - CapacitorGeolocation (6.0.2):
+    - IONFilesystemLib (= 2.0.1)
+  - CapacitorGeolocation (8.2.7):
     - Capacitor
-  - CapacitorHaptics (6.0.2):
+    - IONGeolocationLib (= 3.0.0)
+  - CapacitorHaptics (8.0.3):
     - Capacitor
-  - CapacitorLocalNotifications (6.1.3):
+  - CapacitorLocalNotifications (8.3.2):
     - Capacitor
-  - CapacitorNativeSettings (6.0.6):
+  - CapacitorNativeSettings (8.2.0):
     - Capacitor
-  - CapacitorPreferences (6.0.3):
+  - CapacitorPreferences (8.0.2):
     - Capacitor
-  - CapacitorPushNotifications (6.0.5):
+  - CapacitorPushNotifications (8.1.4):
     - Capacitor
-  - CapacitorShare (6.0.4):
+  - CapacitorShare (8.0.4):
     - Capacitor
-  - CapacitorSplashScreen (6.0.4):
+  - CapacitorSplashScreen (8.0.3):
     - Capacitor
-  - CapacitorStatusBar (6.0.2):
+  - CapacitorStatusBar (8.0.5):
     - Capacitor
   - CodetrixStudioCapacitorGoogleAuth (0.0.1):
     - Capacitor
@@ -99,6 +101,8 @@ PODS:
     - AppAuth/Core (~> 1.7)
     - GTMSessionFetcher/Core (< 4.0, >= 3.3)
   - GTMSessionFetcher/Core (3.5.0)
+  - IONFilesystemLib (2.0.1)
+  - IONGeolocationLib (3.0.0)
   - nanopb (3.30910.0):
     - nanopb/decode (= 3.30910.0)
     - nanopb/encode (= 3.30910.0)
@@ -143,6 +147,8 @@ SPEC REPOS:
     - GoogleUtilities
     - GTMAppAuth
     - GTMSessionFetcher
+    - IONFilesystemLib
+    - IONGeolocationLib
     - nanopb
     - PromisesObjC
     - SDWebImage
@@ -189,24 +195,24 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   AppAuth: 58e37c546bb9bf2073c1392ccba8cef35ff283cb
-  Capacitor: e5e90f2d4b63d72129511b1afb8247f2f06ad8b7
-  CapacitorApp: 2a8c3a0b0814322e5e6e15fe595f02c3808f0f8b
-  CapacitorBrowser: 9e9a268445f9472b04b68320930c59bdc4d360fa
-  CapacitorCommunityAppleSignIn: c8bba4ca8ff6ff843367ece13ee8af24e9266eb9
-  CapacitorCommunityBackgroundGeolocation: acd72baca07f1ad9275cbf0a4e148960f09ebd05
-  CapacitorCommunityKeepAwake: e2ddd50812e3407f8dc3a2c28e97d66e9b59b2f5
-  CapacitorCommunityMedia: 51cc6c8782b92cf622d9644cac37ae024fafb377
-  CapacitorCordova: c2c76283b5c00cf6073bab0b1311e3b10bd17254
-  CapacitorFilesystem: 45e086a4396be03456c3d53d34b17c89169dd8cd
-  CapacitorGeolocation: 9db9e7ed7cfb5d5d8f01b108ab483ad9c9d2865d
-  CapacitorHaptics: b53409aaca1203f79c6d0eb3ed5de40556339518
-  CapacitorLocalNotifications: b205182fab8947a0c412d56d72b709738a9d28e7
-  CapacitorNativeSettings: 024d3e0638b694756a566803c3ba6a1d97bc03ca
-  CapacitorPreferences: 9f9935bce493977183511362131a93f7b260191a
-  CapacitorPushNotifications: 83974a7be0f6829c26148f6ed65745b96a7d16bd
-  CapacitorShare: 44c43f74b95500ba7399c2ac21f0d55efc1a931e
-  CapacitorSplashScreen: f65292695df7d7b24a22954a6cfbaecadd1718a4
-  CapacitorStatusBar: 3b9ac7d0684770522c532d1158a1434512ab1477
+  Capacitor: 7dec053f0335f7597c51fcb4c0fb13d8c2fb8e08
+  CapacitorApp: 2149b5a20380c04adef8d65dc304e5914fe7b88a
+  CapacitorBrowser: 3844d4c59150d2e76fa30de4c0ee674c3000811e
+  CapacitorCommunityAppleSignIn: 59bc8ade5677e6ea60a14bdca8d3f4bdc91069e2
+  CapacitorCommunityBackgroundGeolocation: b9da95ed08453adc4706631d09a03d0c39064029
+  CapacitorCommunityKeepAwake: 4eaeafc83573f2520fac18e136254ef34694f75b
+  CapacitorCommunityMedia: a3ee57c1452d352d8013e5bff2668f7154b379a4
+  CapacitorCordova: f92923f1220293d3ea658126657856f5b7c84ba2
+  CapacitorFilesystem: 49fec4ae86dc7be36a9dc28a22417a45cc1df204
+  CapacitorGeolocation: 5e65db9d91f1bfc5e005159ddbc0d9803ab60e85
+  CapacitorHaptics: c3fbe7b8a348413ac924ec520764ce04673b114a
+  CapacitorLocalNotifications: 2363434d93f0f20c5b17c106bed13d493f21c0f9
+  CapacitorNativeSettings: d4d10e9626d16a97a23b6f00ab1f30fc85801311
+  CapacitorPreferences: 9176e4dfd45551ca8cc94eeae738f893ffd65579
+  CapacitorPushNotifications: f4e3d7764e2a350cff4acb7f2b7d0eed72f30dd8
+  CapacitorShare: c980d2e1ea72b98ceeb6bd5b76b3d09611a54fc7
+  CapacitorSplashScreen: 7459c1524e2509cb35d3f4a88bf74fb2c0791717
+  CapacitorStatusBar: 9601f1e76312e228536f0256771b9ea99071d948
   CodetrixStudioCapacitorGoogleAuth: 017c3dfd1fe2dac46735bf34546344610471d6de
   FirebaseCore: efb3893e5b94f32b86e331e3bd6dadf18b66568e
   FirebaseCoreInternal: 9afa45b1159304c963da48addb78275ef701c6b4
@@ -217,6 +223,8 @@ SPEC CHECKSUMS:
   GoogleUtilities: 7dc09b3fa9ecb5c2298b952313d14628b61b9da3
   GTMAppAuth: 4a3fbbb34098b327feaa51cfbf98b0b12f6892e7
   GTMSessionFetcher: 5aea5ba6bd522a239e236100971f10cb71b96ab6
+  IONFilesystemLib: 306469e4c563f61de82d7bca2bbfed9e64d1b2d2
+  IONGeolocationLib: a125d4f91ea353652026e5da6e5bee0414a57d37
   nanopb: fad817b59e0457d11a5dfbde799381cd727c1275
   PromisesObjC: 752c3227f599e3467650e47ea36f433eeb10c273
   SDWebImage: e9fc87c1aab89a8ab1bbd74eba378c6f53be8abf
