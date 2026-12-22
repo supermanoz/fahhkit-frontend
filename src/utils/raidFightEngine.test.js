@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { estimateDamage } from './raidState'
 import {
   CRITICAL_BELOW,
   DAMAGE_POOL_SIZE,
@@ -149,7 +150,7 @@ describe('hits', () => {
     e.sample(at(5, 6), T0 + 1000) // 30 dmg
     const hpAfterGood = e.getView(T0 + 1000).remaining
     expect(hpAfterGood).toBeCloseTo(0.7)
-    e.sample(at(5, 20), T0 + 2000) // pace collapses -> lower estimate
+    e.sample(at(5.001, 20), T0 + 2000) // pace collapses -> lower estimate
     expect(e.getView(T0 + 2000).damage).toBeLessThan(30)
     expect(e.getView(T0 + 2000).remaining).toBeCloseTo(0.7)
   })
@@ -313,7 +314,11 @@ describe('pace smoothing', () => {
     for (let s = 1; s <= 60; s++) e.sample(steady(s, 6), T0 + s * 1000)
     const good = e.getView(T0 + 60000)
     const events = e.sample(
-      { distance: 400, movingSeconds: 61, accuracy: 45 },
+      {
+        distance: steady(61, 6).distance + 40,
+        movingSeconds: 61,
+        accuracy: 45,
+      },
       T0 + 61000
     )
     const after = e.getView(T0 + 61000)
@@ -322,23 +327,54 @@ describe('pace smoothing', () => {
     expect(after.damage).toBeCloseTo(good.damage, 5)
     expect(after.movingSeconds).toBe(61)
     // a 30 m fix still counts
-    e.sample({ ...steady(62, 6), accuracy: 30 }, T0 + 62000)
-    expect(e.getView(T0 + 62000).avgPace).toBeCloseTo(6, 0)
+    e.sample(
+      {
+        distance: steady(62, 6).distance + 40,
+        movingSeconds: 62,
+        accuracy: 30,
+      },
+      T0 + 62000
+    )
+    // (its 40 m lump is in the window now, so the pace reads faster)
+    expect(e.getView(T0 + 62000).avgPace).toBeLessThan(good.avgPace)
   })
-  it('the damage estimate uses the smoothed pace', () => {
+  it('the damage is what the server will score: the run average, not the window', () => {
     const e = make()
     for (let s = 1; s <= 90; s++) e.sample(steady(s, 6), T0 + s * 1000)
-    // a stretch so slow the smoothed pace leaves the band (16 min/km) ...
+    // a stretch so slow the 12 s pace leaves the band (16 min/km) ...
     let d = steady(90, 6).distance
+    let m = 90
     for (let s = 91; s <= 110; s++) {
       d += 1000 / 960
+      m = s
       e.sample({ distance: d, movingSeconds: s }, T0 + s * 1000)
     }
     const v = e.getView(T0 + 110000)
-    expect(v.avgPace).toBeGreaterThan(12)
-    // ... costs pace damage even though the run average is still in the band
-    const full = 20 + 2 * (d / 1000)
-    expect(v.damage).toBeLessThan(full - 1)
+    expect(v.avgPace).toBeGreaterThan(12) // the shown pace follows the window
+    // ... but the damage does not flicker: it is the final formula on the run
+    const final = estimateDamage({ distanceMeters: d, movingSeconds: m })
+    expect(v.damage).toBeCloseTo(final.total, 6)
+    expect(v.damage).toBeGreaterThan(20) // pace part still in
+  })
+  it('distance and moving time never go backwards, whatever the tracker says', () => {
+    const e = make()
+    e.sample({ distance: 120, movingSeconds: 40 }, T0 + 1000)
+    e.sample({ distance: 118, movingSeconds: 38 }, T0 + 2000)
+    const v = e.getView(T0 + 2000)
+    expect(v.distance).toBe(120)
+    expect(v.movingSeconds).toBe(40)
+  })
+  it('lumpy distance (credited every few seconds) does not move the damage down', () => {
+    const e = make()
+    let last = 0
+    let d = 0
+    for (let s = 1; s <= 200; s++) {
+      if (s % 7 === 0) d += 8 // 1.2 m/s walk, credited in lumps
+      e.sample({ distance: d, movingSeconds: s }, T0 + s * 1000)
+      const dm = e.getView(T0 + s * 1000).damage
+      expect(dm).toBeGreaterThanOrEqual(last - 1e-9)
+      last = dm
+    }
   })
 })
 
@@ -350,7 +386,7 @@ describe('the HP bar never moves backwards during a run', () => {
     e.sample({ distance: 5000, movingSeconds: 1800 }, T0 + 1000) // 30 dmg
     const low = hp(e, T0 + 1000)
     expect(low).toBe(570)
-    e.sample({ distance: 5000, movingSeconds: 6000 }, T0 + 2000) // pace collapses
+    e.sample({ distance: 5001, movingSeconds: 6000 }, T0 + 2000) // pace collapses
     expect(e.getView(T0 + 2000).damage).toBeLessThan(30)
     expect(hp(e, T0 + 2000)).toBeLessThanOrEqual(low)
     expect(e.getView(T0 + 2000).remaining).toBeLessThanOrEqual(0.57 + 1e-9)
@@ -373,7 +409,7 @@ describe('the HP bar never moves backwards during a run', () => {
   it('released when the server score has risen by at least my estimate', () => {
     const e = make({ targetScore: 1000, serverScore: 400 })
     e.sample({ distance: 5000, movingSeconds: 1800 }, T0 + 1000) // 30 dmg -> 570
-    e.sample({ distance: 5000, movingSeconds: 6000 }, T0 + 2000) // estimate falls
+    e.sample({ distance: 5001, movingSeconds: 6000 }, T0 + 2000) // estimate falls
     const held = hp(e, T0 + 2000)
     // the server number moves, but by less than my estimate: still held
     e.setServer({ currentScore: 405 }, T0 + 3000)
@@ -386,21 +422,21 @@ describe('the HP bar never moves backwards during a run', () => {
   it('released after 6 minutes, and holds again from there', () => {
     const e = make({ targetScore: 1000, serverScore: 400 })
     e.sample({ distance: 5000, movingSeconds: 1800 }, T0 + 1000) // 570 left
-    e.sample({ distance: 5000, movingSeconds: 6000 }, T0 + 2000) // estimate falls
+    e.sample({ distance: 5001, movingSeconds: 6000 }, T0 + 2000) // estimate falls
     const held = hp(e, T0 + 2000)
     expect(hp(e, T0 + 5 * MIN)).toBeLessThanOrEqual(held) // not yet
-    e.sample({ distance: 5000, movingSeconds: 6000 }, T0 + 6 * MIN + 1000)
+    e.sample({ distance: 5001, movingSeconds: 6000 }, T0 + 6 * MIN + 1000)
     const after = hp(e, T0 + 6 * MIN + 1000)
     expect(after).toBeGreaterThan(held) // released: follows the lower estimate
     // and it holds again: a further drop of the estimate cannot raise HP
-    e.sample({ distance: 5000, movingSeconds: 9000 }, T0 + 6 * MIN + 2000)
+    e.sample({ distance: 5002, movingSeconds: 9000 }, T0 + 6 * MIN + 2000)
     expect(hp(e, T0 + 6 * MIN + 2000)).toBeLessThanOrEqual(after)
   })
   it('exactly 6 minutes releases, just under does not', () => {
     const make2 = () => {
       const e = make({ targetScore: 1000, serverScore: 400 })
       e.sample({ distance: 5000, movingSeconds: 1800 }, T0 + 1000)
-      e.sample({ distance: 5000, movingSeconds: 6000 }, T0 + 2000)
+      e.sample({ distance: 5001, movingSeconds: 6000 }, T0 + 2000)
       return e
     }
     const a = make2()
