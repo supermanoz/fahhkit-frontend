@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
@@ -9,7 +10,7 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
         <activity
-            android:configChanges="keyboardHidden|keyboard|locale|smallestScreenSize|screenLayout|uiMode"
+            android:configChanges="keyboardHidden|keyboard|locale|smallestScreenSize|screenLayout|uiMode|density|orientation|screenSize|navigation"
             android:name=".MainActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
@@ -63,7 +64,7 @@
     <!-- Saving run images to the gallery (src/utils/saveImage.js ->
          GallerySavePlugin). Android 10+ inserts through MediaStore into
          Pictures/Run Conquest and needs NO storage permission. Only
-         Android 9 and below (minSdk 22) has no scoped storage, so the legacy
+         Android 9 and below (API 28) has no scoped storage, so the legacy
          WRITE_EXTERNAL_STORAGE is declared for API <= 28 only; nothing
          grants the app read access to the player's photo library. -->
     <uses-permission
@@ -80,4 +81,11 @@
     <uses-feature
         android:name="android.hardware.sensor.stepcounter"
         android:required="false" />
+
+    <!-- Merged in by plugins but not needed: the only scheduled notification (the
+         come-back nudge, src/utils/dailyNudge.js) is explicitly inexact, and the
+         Google sign-in plugin's USE_CREDENTIALS is a pre-API-23 leftover. Removed
+         so Play does not ask for an exact-alarm declaration. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
+    <uses-permission android:name="android.permission.USE_CREDENTIALS" tools:node="remove" />
 </manifest>

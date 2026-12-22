@@ -31,6 +31,9 @@
       "smallIcon": "ic_stat_notify",
       "iconColor": "#DD571C"
     },
+    "SystemBars": {
+      "insetsHandling": "disable"
+    },
     "PushNotifications": {
       "presentationOptions": []
     }

@@ -83,6 +83,8 @@ describe('scheduleDailyNudge', () => {
       title: 'Run Conquest',
       channelId: 'daily_nudge',
       smallIcon: 'ic_stat_notify',
+      // inexact on purpose: the app does not hold SCHEDULE_EXACT_ALARM
+      isExactNotification: false,
       extra: { kind: 'daily-nudge' },
     })
     expect(n[0].body).toBeTruthy()

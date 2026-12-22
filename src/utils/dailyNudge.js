@@ -80,6 +80,9 @@ export async function scheduleDailyNudge(now = new Date()) {
           channelId: NUDGE_CHANNEL_ID,
           smallIcon: 'ic_stat_notify',
           schedule: { at, allowWhileIdle: true },
+          // Not an alarm: a few minutes either way is fine, and it keeps the app
+          // off the Android exact-alarm permission (SCHEDULE_EXACT_ALARM).
+          isExactNotification: false,
           extra: { kind: NUDGE_KIND },
         },
       ],
