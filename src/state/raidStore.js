@@ -2,7 +2,6 @@ import { getLatestRaid } from '../api/raid'
 import { localDayKey, mergeLiveRaid } from '../utils/raidState'
 import { gateRaid } from '../config/raidAccess'
 import { syncAttackFromHistory } from '../utils/raidAttackHistory'
-import { noteRaidCall } from '../components/raid/raidDebug' // TEMP debug
 
 // THE one place the current boss raid lives, so the chip, the raid screen, the
 // fight view and the popups all read the same thing (see utils/raidState.js
@@ -53,7 +52,6 @@ export async function refreshRaid(
     // `entered` for this player is treated as no raid at all.
     const rawRaid = (await getLatestRaid({ fresh })) || null
     const got = gateRaid(rawRaid)
-    noteRaidCall({ gated: Boolean(rawRaid && !got), entered: rawRaid?.entered }) // TEMP debug
     // `attackedToday` is only true for the day it was read (see
     // utils/raidState.js isAttackedToday).
     const raid =

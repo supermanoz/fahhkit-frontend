@@ -125,6 +125,12 @@ export function useIsBlocked(userId) {
   return userId != null && String(userId) in map
 }
 
+// Rows (leaderboard entries, club members) of players who are not blocked.
+export function withoutBlockedPlayers(rows, map, key = 'userId') {
+  if (!map || Object.keys(map).length === 0 || !Array.isArray(rows)) return rows
+  return rows.filter((r) => !(String(r?.[key]) in map))
+}
+
 // Messages not written by a blocked player.
 export function withoutBlocked(messages, map) {
   if (!map || Object.keys(map).length === 0) return messages

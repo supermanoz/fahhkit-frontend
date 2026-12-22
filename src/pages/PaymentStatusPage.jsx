@@ -8,7 +8,6 @@ import { afterCoinChange, useCoinsSession } from '../state/coins'
 import { formatCoins } from '../utils/format'
 import {
   COIN_STATUS_CONTENT,
-  GAME_APP_SCHEME_URL,
   normalizeCoinStatus,
 } from '../utils/paymentStatus'
 import Navbar from '../components/Navbar'
@@ -46,7 +45,6 @@ export default function PaymentStatusPage() {
   const registrationId = numericId(searchParams.get('registrationId'))
   const purchaseId = searchParams.get('purchaseId')
   const coinStatus = normalizeCoinStatus(searchParams.get('status'))
-  const [appHint, setAppHint] = useState(false)
   const [registration, setRegistration] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -123,13 +121,6 @@ export default function PaymentStatusPage() {
     coinStatus
   )
 
-  function returnToGame() {
-    // Phone browser: ask the OS to bring the app forward. If it is not
-    // installed nothing happens, so show the manual hint too.
-    setAppHint(true)
-    window.location.href = GAME_APP_SCHEME_URL
-  }
-
   return (
     <div className="payment-status-page">
       <Navbar />
@@ -196,13 +187,6 @@ export default function PaymentStatusPage() {
               </dl>
 
               <div className="payment-status-actions">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={returnToGame}
-                >
-                  Return to the game
-                </button>
                 <Link to="/shop" className="btn btn-outline">
                   {retryable ? 'Try Again' : 'Buy More Fahhcoin'}
                 </Link>
@@ -210,12 +194,6 @@ export default function PaymentStatusPage() {
                   Play on the web
                 </Link>
               </div>
-              {appHint && (
-                <p className="payment-status-muted">
-                  If the game did not open, switch back to the Run Conquest app
-                  yourself. Your Fahhcoin balance updates when you return.
-                </p>
-              )}
             </>
           )}
 

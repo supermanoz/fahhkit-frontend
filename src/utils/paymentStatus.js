@@ -73,9 +73,3 @@ export const COIN_STATUS_CONTENT = {
       'This payment was refunded by Khalti, so no Fahhcoin was added. You can start a new purchase below.',
   },
 }
-
-// "Return to the game" for the phone browser the payment ran in. The native
-// app registers this scheme (Info.plist / AndroidManifest); opening it just
-// brings the app forward, and GamePage's resume handler then refreshes the
-// balance. No account data travels in the link.
-export const GAME_APP_SCHEME_URL = 'runconquest://payment-return'

@@ -54,7 +54,9 @@ export function ReportDialog({ target, onClose, onDone }) {
     const body = [
       `Report: ${label}`,
       `Type: ${target.type}`,
-      `Player: ${target.name || ''} (id ${target.userId ?? target.id})`,
+      target.type === 'CLUB'
+        ? `Club: ${target.name || ''} (id ${target.id})`
+        : `Player: ${target.name || ''} (id ${target.userId ?? target.id})`,
       target.type === 'CHAT_MESSAGE' ? `Message id: ${target.id}` : '',
       details ? `Details: ${details}` : '',
     ]
@@ -81,8 +83,9 @@ export function ReportDialog({ target, onClose, onDone }) {
       {state === 'sent' ? (
         <>
           <p className="club-confirm-text" data-testid="report-sent">
-            Thanks. We will review your report and act on it. You can also block
-            this player so you do not see them.
+            {target?.type === 'CLUB'
+              ? 'Thanks. We will review your report and act on it.'
+              : 'Thanks. We will review your report and act on it. You can also block this player so you do not see them.'}
           </p>
           <GameActions>
             <GameButton variant="primary" onClick={onClose}>
@@ -95,7 +98,9 @@ export function ReportDialog({ target, onClose, onDone }) {
           <p className="club-confirm-text">
             {target?.type === 'CHAT_MESSAGE'
               ? `Report this message from ${target?.name || 'this player'}.`
-              : `Report ${target?.name || 'this player'}.`}{' '}
+              : target?.type === 'CLUB'
+                ? `Report the club ${target?.name || ''} (its name or emblem).`
+                : `Report ${target?.name || 'this player'}.`}{' '}
             What is wrong?
           </p>
           {target?.preview && <p className="report-quote">{target.preview}</p>}

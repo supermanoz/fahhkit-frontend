@@ -33,11 +33,10 @@ beforeEach(() => {
 })
 
 describe('isIosAppleSignInEnabled', () => {
-  it('is off by default, even on iOS', () => {
-    expect(isIosAppleSignInEnabled()).toBe(false)
+  it('is on for native iOS without any env flag', () => {
+    expect(isIosAppleSignInEnabled()).toBe(true)
   })
-  it('is on only for iOS with the flag set', () => {
-    vi.stubEnv('VITE_IOS_APPLE_SIGNIN', 'true')
+  it('is on only for iOS', () => {
     expect(isIosAppleSignInEnabled()).toBe(true)
     state.platform = 'android'
     expect(isIosAppleSignInEnabled()).toBe(false)

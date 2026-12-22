@@ -6,6 +6,9 @@ import { canKickMember } from '../utils/clubPermissions'
 import CoinIcon from './CoinIcon'
 import { afterCoinChange } from '../state/coins'
 import { useEffect, useState } from 'react'
+import { ReportDialog } from './ReportBlock'
+import { REPORT_TARGETS } from '../api/ugc'
+import { useBlockedMap, withoutBlockedPlayers } from '../utils/blockedUsers'
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -201,6 +204,9 @@ export default function ClubPanel({
   const [descError, setDescError] = useState(null)
 
   const [roster, setRoster] = useState([])
+  // Blocked players are not listed (the full roster still drives roles/counts).
+  const blockedMap = useBlockedMap()
+  const [reportClub, setReportClub] = useState(null)
   const [rosterError, setRosterError] = useState(null)
   const [joinRequests, setJoinRequests] = useState([])
   const [treasury, setTreasury] = useState(null)
@@ -1304,71 +1310,76 @@ export default function ClubPanel({
                 />
               ) : (
                 <ul className="game-rows club-member-rows">
-                  {roster.map((member, index) => {
-                    const isMe = member.userId === userId
-                    const actions = memberActions(member)
-                    const openProfile = () =>
-                      onViewProfile?.({
-                        userId: member.userId,
-                        fullName: member.fullName,
-                        nickname: member.nickname,
-                        profilePictureUrl: member.profilePictureUrl,
-                        clubRole: member.role,
-                        level: member.level,
-                        clubActions: actions,
-                      })
-                    return (
-                      <li key={member.userId}>
-                        {/* Tap a member to open their profile - promote /
+                  {withoutBlockedPlayers(roster, blockedMap).map(
+                    (member, index) => {
+                      const isMe = member.userId === userId
+                      const actions = memberActions(member)
+                      const openProfile = () =>
+                        onViewProfile?.({
+                          userId: member.userId,
+                          fullName: member.fullName,
+                          nickname: member.nickname,
+                          profilePictureUrl: member.profilePictureUrl,
+                          clubRole: member.role,
+                          level: member.level,
+                          clubActions: actions,
+                        })
+                      return (
+                        <li key={member.userId}>
+                          {/* Tap a member to open their profile - promote /
                             demote / make leader / kick live there, not on
                             the row. */}
-                        <div
-                          className={`game-row game-row-clickable ${isMe ? 'is-me' : ''}`}
-                          role="button"
-                          tabIndex={0}
-                          aria-label={`View ${isMe ? 'your' : `${playerNameOf(member)}'s`} profile`}
-                          onClick={openProfile}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault()
-                              openProfile()
-                            }
-                          }}
-                        >
-                          <span className={rankBadgeClass(index + 1)}>
-                            {index + 1}
-                          </span>
-                          <AvatarWithBorder
-                            player={member}
-                            src={resolveFileUrl(member.profilePictureUrl)}
-                            name={playerNameOf(member)}
-                            size={40}
-                            animated
-                          />
-                          <span className="game-row-info">
-                            <span className="game-row-name">
-                              {playerNameOf(member)}
-                              <StreakBadge
-                                count={member.streakCount}
-                                size="sm"
-                              />
-                              {isMe && (
-                                <span className="club-you-tag">You</span>
-                              )}
+                          <div
+                            className={`game-row game-row-clickable ${isMe ? 'is-me' : ''}`}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`View ${isMe ? 'your' : `${playerNameOf(member)}'s`} profile`}
+                            onClick={openProfile}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault()
+                                openProfile()
+                              }
+                            }}
+                          >
+                            <span className={rankBadgeClass(index + 1)}>
+                              {index + 1}
                             </span>
-                            <span className="game-row-meta">
-                              <RoleChip role={member.role} />
+                            <AvatarWithBorder
+                              player={member}
+                              src={resolveFileUrl(member.profilePictureUrl)}
+                              name={playerNameOf(member)}
+                              size={40}
+                              animated
+                            />
+                            <span className="game-row-info">
+                              <span className="game-row-name">
+                                {playerNameOf(member)}
+                                <StreakBadge
+                                  count={member.streakCount}
+                                  size="sm"
+                                />
+                                {isMe && (
+                                  <span className="club-you-tag">You</span>
+                                )}
+                              </span>
+                              <span className="game-row-meta">
+                                <RoleChip role={member.role} />
+                              </span>
                             </span>
-                          </span>
-                          {actions.length > 0 && (
-                            <span className="club-row-more" aria-hidden="true">
-                              ⋯
-                            </span>
-                          )}
-                        </div>
-                      </li>
-                    )
-                  })}
+                            {actions.length > 0 && (
+                              <span
+                                className="club-row-more"
+                                aria-hidden="true"
+                              >
+                                ⋯
+                              </span>
+                            )}
+                          </div>
+                        </li>
+                      )
+                    }
+                  )}
                 </ul>
               )}
               {actionError && (
@@ -1513,7 +1524,25 @@ export default function ClubPanel({
               {joinError}
             </p>
           )}
+          {viewingClub.id !== myClub?.id && (
+            <GameButton
+              size="sm"
+              variant="neutral"
+              data-testid="report-club"
+              onClick={() =>
+                setReportClub({
+                  type: REPORT_TARGETS.CLUB,
+                  id: viewingClub.id,
+                  userId: viewingClub.leaderId,
+                  name: viewingClub.name,
+                })
+              }
+            >
+              Report club
+            </GameButton>
+          )}
         </section>
+        <ReportDialog target={reportClub} onClose={() => setReportClub(null)} />
 
         <section className="game-card club-card">
           <h3 className="game-card-title game-card-title-sm">
@@ -1528,52 +1557,54 @@ export default function ClubPanel({
             <span className="g-skeleton club-sk-row" aria-hidden="true" />
           ) : (
             <ul className="game-rows club-member-rows">
-              {viewingRoster.map((member, index) => {
-                const openProfile = () =>
-                  onViewProfile?.({
-                    userId: member.userId,
-                    fullName: member.fullName,
-                    nickname: member.nickname,
-                    profilePictureUrl: member.profilePictureUrl,
-                  })
-                return (
-                  <li key={member.userId}>
-                    <div
-                      className="game-row game-row-clickable"
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`View ${playerNameOf(member)}'s profile`}
-                      onClick={openProfile}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          openProfile()
-                        }
-                      }}
-                    >
-                      <span className={rankBadgeClass(index + 1)}>
-                        {index + 1}
-                      </span>
-                      <AvatarWithBorder
-                        player={member}
-                        src={resolveFileUrl(member.profilePictureUrl)}
-                        name={playerNameOf(member)}
-                        size={40}
-                        animated
-                      />
-                      <span className="game-row-info">
-                        <span className="game-row-name">
-                          {playerNameOf(member)}
-                          <StreakBadge count={member.streakCount} size="sm" />
+              {withoutBlockedPlayers(viewingRoster, blockedMap).map(
+                (member, index) => {
+                  const openProfile = () =>
+                    onViewProfile?.({
+                      userId: member.userId,
+                      fullName: member.fullName,
+                      nickname: member.nickname,
+                      profilePictureUrl: member.profilePictureUrl,
+                    })
+                  return (
+                    <li key={member.userId}>
+                      <div
+                        className="game-row game-row-clickable"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`View ${playerNameOf(member)}'s profile`}
+                        onClick={openProfile}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            openProfile()
+                          }
+                        }}
+                      >
+                        <span className={rankBadgeClass(index + 1)}>
+                          {index + 1}
                         </span>
-                        <span className="game-row-meta">
-                          <RoleChip role={member.role} />
+                        <AvatarWithBorder
+                          player={member}
+                          src={resolveFileUrl(member.profilePictureUrl)}
+                          name={playerNameOf(member)}
+                          size={40}
+                          animated
+                        />
+                        <span className="game-row-info">
+                          <span className="game-row-name">
+                            {playerNameOf(member)}
+                            <StreakBadge count={member.streakCount} size="sm" />
+                          </span>
+                          <span className="game-row-meta">
+                            <RoleChip role={member.role} />
+                          </span>
                         </span>
-                      </span>
-                    </div>
-                  </li>
-                )
-              })}
+                      </div>
+                    </li>
+                  )
+                }
+              )}
             </ul>
           )}
         </section>

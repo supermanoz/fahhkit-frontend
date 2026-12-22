@@ -106,37 +106,6 @@ export function resolveAthleteProfileHero({
   const equippedEmoteName =
     equippedItem && resolvedAsset ? equippedItem.name : null
 
-  // Dev-only step-by-step trace - stripped from production builds (Vite
-  // replaces import.meta.env.DEV with a literal false there, so this whole
-  // block dead-code-eliminates). The point: when "shows hero but not
-  // emote" gets reported again, open devtools on the real failing profile
-  // and this prints exactly which step produced null, instead of needing
-  // to re-derive it from the network tab's raw JSON by hand.
-  if (import.meta.env.DEV) {
-    console.debug('[athleteProfileHero] other-player resolve', {
-      heroName,
-      rawHeroId: cosmeticsHero?.storeItem.heroId ?? null,
-      effectiveHeroId: heroId,
-      cosmetics: (cosmetics || []).map((c) => ({
-        name: c.storeItem?.name,
-        category: c.storeItem?.category,
-        rawHeroId: c.storeItem?.heroId ?? null,
-        catalogHeroId: catalogHeroId.get(c.storeItem?.id) ?? null,
-      })),
-      equippedItemAfterHeroIdMatch: cosmeticsHero
-        ? (resolveEquippedEmoteItem(
-            equippedStoreItems,
-            heroId,
-            cosmeticsHero.storeItem.name,
-            { ignoreHidden: true }
-          )?.name ?? null)
-        : null,
-      equippedItemFinal: equippedItem?.name ?? null,
-      resolvedAsset: Boolean(resolvedAsset),
-      equippedEmoteName,
-    })
-  }
-
   return {
     heroName,
     heroAssetUrl: cosmeticsHero?.storeItem.assetUrl || null,

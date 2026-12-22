@@ -62,11 +62,7 @@ import {
   cachedTransformRequest,
   registerMapCache,
 } from '../utils/mapCache'
-import {
-  PLAYER_COLOR,
-  mergeTouchingParcels,
-  polygonAreaSqMeters,
-} from '../utils/territoryGame'
+import { PLAYER_COLOR, mergeTouchingParcels } from '../utils/territoryGame'
 import { haversineDistance } from '../utils/run'
 import {
   GLOBE_ENTER_ZOOM,
@@ -121,7 +117,6 @@ import { isAppActive, onAppActivityChange } from '../utils/appActivity'
 import {
   buildPickIndex,
   choosePick,
-  containsPoint,
   metersPerPixel,
   nestedRings,
   pickTerritories,
@@ -1194,73 +1189,6 @@ const TerritoryLayers = memo(function TerritoryLayers({
   )
 })
 
-// Dev-only (window.__territoryDebug = true): what a tap resolved to, plus a
-// check for parcels whose OUTER rings genuinely overlap (data, not rendering).
-function logTapDiagnostics(latlng, hits, hit, index) {
-  const sel = hit?.territory
-  const overlaps = []
-  if (sel) {
-    for (const e of index) {
-      const o = e.t
-      if (o.id === sel.id) continue
-      const inSel = (pt) => containsPoint(pt, sel.points, sel.holes || [])
-      const inOther = (pt) => containsPoint(pt, o.points, o.holes || [])
-      const a = o.points.filter(inSel).length
-      const b = sel.points.filter(inOther).length
-      if (a || b) {
-        overlaps.push({
-          id: o.id,
-          ownerId: o.ownerId,
-          vertsOfOtherInsideSelected: a,
-          vertsOfSelectedInsideOther: b,
-        })
-      }
-    }
-  }
-  const polys = sel?.polygons || []
-  const sameOwner = sel
-    ? index
-        .filter((e) => e.t.ownerId === sel.ownerId && e.t.id !== sel.id)
-        .map((e) => ({ id: e.t.id, areaKm2: +(e.area / 1e6).toFixed(3) }))
-    : []
-  console.log(
-    '[territory-geometry]',
-    sel && {
-      id: sel.id,
-      sourceIds: sel.sourceIds,
-      geometryKind: sel.geometryKind,
-      polygons: polys.length,
-      ringsPerPolygon: polys.map((p) => 1 + p.holes.length),
-      selfIntersecting: sel.geometryRepaired,
-      backendAreaKm2: +(sel.area / 1e6).toFixed(3),
-      geometryAreaKm2: +(
-        polys.reduce(
-          (a, p) =>
-            a +
-            polygonAreaSqMeters(p.outer) -
-            p.holes.reduce((h, r) => h + polygonAreaSqMeters(r), 0),
-          0
-        ) / 1e6
-      ).toFixed(3),
-      // Other parcels of the SAME owner: if the "missing" red pieces are here,
-      // they are separate parcels, not lost geometry.
-      sameOwnerOtherParcels: sameOwner,
-    }
-  )
-  console.log('[territory-tap]', {
-    tap: { lat: latlng.lat, lng: latlng.lng },
-    queryHits: hits.map((h) => ({
-      id: h.territory.id,
-      ownerId: h.territory.ownerId,
-      exact: h.exact,
-      rings: 1 + (h.territory.holes?.length || 0),
-    })),
-    selectedId: sel?.id ?? null,
-    selectedRings: sel ? 1 + (sel.holes?.length || 0) : 0,
-    overlaps,
-  })
-}
-
 // The ONE place a tap on the map becomes "which territory". Every territory
 // polygon is non-interactive (above), so a tap reaches the map and we resolve
 // it by point: every territory containing it (holes respected, small ones
@@ -1295,9 +1223,6 @@ function TerritoryHitLayer({
         now: Date.now(),
       })
       lastPickRef.current = state
-      if (import.meta.env.DEV && window.__territoryDebug) {
-        logTapDiagnostics(e.latlng, hits, hit, index)
-      }
       if (!hit) return
       onParcelClick?.(hit.territory)
     },
@@ -3388,15 +3313,6 @@ export default function TerritoryMap({
   const lastKnownLocationRef = useRef(playerLocation || null)
   if (playerLocation) lastKnownLocationRef.current = playerLocation
   const markerLocation = playerLocation || lastKnownLocationRef.current
-  // Dev-only: if this ever logs, a real gap got past the fallback above
-  // (the very first render, before any fix has ever arrived) - a fresh
-  // signal for the next time "the character vanished" gets reported,
-  // instead of needing to re-derive it from a user's description again.
-  if (import.meta.env.DEV && !markerLocation) {
-    console.debug(
-      '[TerritoryMap] player marker hidden - no position available yet (no fix, no center fallback upstream)'
-    )
-  }
   // The icon (and its CSS run-cycle animation) only needs rebuilding on an
   // idle<->running swap - which way he's actually FACING is applied
   // separately, imperatively, by useSpriteFacing inside PlayerMarker (see

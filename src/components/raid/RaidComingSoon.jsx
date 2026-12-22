@@ -3,7 +3,6 @@ import { memo } from 'react'
 import { GameActions, GameModal } from '../../game/ui/GameModal'
 import GameButton from '../ui/GameButton'
 import { IconLock } from '../GameIcons'
-import { describeRaidCall, raidDebugOn, useRaidDebug } from './raidDebug' // TEMP debug
 import './raid.css'
 
 // "Boss Raid · Coming soon": shown in the raid chip's own slot while the
@@ -64,17 +63,11 @@ function RaidComingSoonChip({ onOpen }) {
 }
 
 function RaidComingSoonDialog({ open, onClose }) {
-  const dbg = useRaidDebug()
   return (
     <GameModal open={open} onClose={onClose} title={COMING_SOON_COPY.title}>
       <p className="raid-soon-text" data-testid="raid-soon-text">
         {COMING_SOON_COPY.body}
       </p>
-      {raidDebugOn() && (
-        <p className="raid-soon-debug" data-testid="raid-soon-debug">
-          {describeRaidCall(dbg)}
-        </p>
-      )}
       <GameActions>
         <GameButton
           variant="neutral"
