@@ -197,15 +197,20 @@ describe('step sensor corroboration', () => {
 })
 
 describe('signal gaps (> gapSeconds)', () => {
-  it('a gap while MOVING credits at most 1.5 m/s x dt, never the straight line', () => {
+  const movingThenGap = (jumpM) => {
     const f = createDistanceFilter()
     f.process(fix(0, 0, 6, 1.4))
     for (let i = 1; i <= 20; i += 1) f.process(fix(i * 4, i * 3, 6, 1.4))
     expect(f.getState()).toBe(FilterState.MOVING)
-    const at = 20 * 3
-    const r = f.process(fix(80 + 200, at + 60, 6, 1.4)) // 200 m "teleport" over 60 s
-    expect(r.meters).toBeLessThanOrEqual(1.5 * 60 + 0.01)
-    expect(r.meters).toBeLessThan(200)
+    return f.process(fix(80 + jumpM, 20 * 3 + 60, 6, 1.4)).meters
+  }
+
+  it('a gap at running speed credits the straight line', () => {
+    expect(movingThenGap(200)).toBeCloseTo(200, -1)
+  })
+
+  it('a gap faster than any runner credits at most 1.5 m/s x dt', () => {
+    expect(movingThenGap(600)).toBeLessThanOrEqual(1.5 * 60 + 0.01)
   })
 
   it('a gap while STATIONARY credits nothing and does not start a walk', () => {

@@ -1,0 +1,57 @@
+diff --git a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
+index 6d7392c..a61b944 100644
+--- a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
++++ b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
+@@ -104,13 +104,17 @@ public class BackgroundGeolocationService extends Service {
+             LocationCallback callback = new LocationCallback(){
+                 @Override
+                 public void onLocationResult(LocationResult locationResult) {
+-                    Location location = locationResult.getLastLocation();
+-                    Intent intent = new Intent(ACTION_BROADCAST);
+-                    intent.putExtra("location", location);
+-                    intent.putExtra("id", id);
+-                    LocalBroadcastManager.getInstance(
+-                            getApplicationContext()
+-                    ).sendBroadcast(intent);
++                    // A result can hold several fixes (oldest first), e.g. after
++                    // the phone held them back with the screen off. Forward every
++                    // one: keeping only the last left long holes in the run.
++                    for (Location location : locationResult.getLocations()) {
++                        Intent intent = new Intent(ACTION_BROADCAST);
++                        intent.putExtra("location", location);
++                        intent.putExtra("id", id);
++                        LocalBroadcastManager.getInstance(
++                                getApplicationContext()
++                        ).sendBroadcast(intent);
++                    }
+                 }
+                 @Override
+                 public void onLocationAvailability(LocationAvailability availability) {
+diff --git a/node_modules/@capacitor-community/background-geolocation/ios/Plugin/Swift/Plugin.swift b/node_modules/@capacitor-community/background-geolocation/ios/Plugin/Swift/Plugin.swift
+index d4a5965..8a69e15 100644
+--- a/node_modules/@capacitor-community/background-geolocation/ios/Plugin/Swift/Plugin.swift
++++ b/node_modules/@capacitor-community/background-geolocation/ios/Plugin/Swift/Plugin.swift
+@@ -210,14 +210,15 @@ public class BackgroundGeolocation: CAPPlugin,
+         _ manager: CLLocationManager,
+         didUpdateLocations locations: [CLLocation]
+     ) {
+-        if let location = locations.last {
+-            if let watcher = self.watchers.first(
+-                where: { $0.locationManager == manager }
+-            ) {
+-                if watcher.isLocationValid(location) {
+-                    if let call = self.bridge?.savedCall(withID: watcher.callbackId) {
+-                        return call.resolve(formatLocation(location))
+-                    }
++        // iOS can hand over several fixes at once (oldest first), mostly in the
++        // background. Forward every one: keeping only the last left long holes
++        // in the run.
++        if let watcher = self.watchers.first(
++            where: { $0.locationManager == manager }
++        ) {
++            if let call = self.bridge?.savedCall(withID: watcher.callbackId) {
++                for location in locations where watcher.isLocationValid(location) {
++                    call.resolve(formatLocation(location))
+                 }
+             }
+         }
