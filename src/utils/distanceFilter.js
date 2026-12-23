@@ -109,6 +109,11 @@ export const DISTANCE_FILTER_CONFIG = Object.freeze({
   // restarts from the new fix.
   gapSeconds: GAP_SECONDS,
   gapCreditSpeedMs: 1.5,
+  // A gap of up to gapLastSpeedMaxS whose two ends show real movement (sparse
+  // background fixes) is credited as the straight line, up to this speed. The
+  // live vehicle detector gets no evidence from gaps: only the whole-run flag
+  // (utils/vehicleSuspicion.js) covers them.
+  sparseGapSpeedMs: 6,
   // A gap of gapSeconds..gapLastSpeedMaxS that starts while MOVING is credited
   // at the speed the runner was just credited at (over the last
   // lastSpeedWindowS of MOVING hops, capped at maxSpeedMs), not gapCreditSpeedMs.
@@ -292,12 +297,25 @@ export function createDistanceFilter(overrides = {}) {
     if (dt <= 0) return { meters: 0, dropped: true, state }
     stats.rawMeters += haversineDistance(lastFix, fix)
     if (dt > cfg.gapSeconds) {
-      // Signal / background gap: the straight line across it is not walked
-      // distance. Credit at most gapCreditSpeedMs x dt (and only if we were
-      // MOVING), then restart anchor, smoothing and vertex at this fix.
+      // Signal / background gap: credit at most the straight line, capped by
+      // speed x dt (and only if we were MOVING, or the gap itself shows real
+      // movement), then restart anchor,
+      // smoothing and vertex at this fix. Without the second case a backgrounded
+      // phone sending fixes > gapSeconds apart could never leave STATIONARY
+      // (where a reload or resume puts it) and nothing more was ever credited.
+      const chord = haversineDistance(lastFix, fix)
+      const gapSpeed = chord / dt
+      const movedAcrossGap =
+        chord > radiusFor(lastFix) + radiusFor(fix) &&
+        gapSpeed <= cfg.maxSpeedMs &&
+        (speed ?? gapSpeed) >= cfg.movingSpeedMs
+      const capMs =
+        movedAcrossGap && dt <= cfg.gapLastSpeedMaxS
+          ? cfg.sparseGapSpeedMs
+          : gapCreditSpeed(dt)
       const meters =
-        state === FilterState.MOVING
-          ? Math.min(haversineDistance(lastFix, fix), gapCreditSpeed(dt) * dt)
+        state === FilterState.MOVING || movedAcrossGap
+          ? Math.min(chord, capMs * dt)
           : 0
       moveLog = []
       lastFix = fix

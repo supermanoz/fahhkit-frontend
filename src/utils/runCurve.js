@@ -18,8 +18,8 @@ export const MOVING_SPEED_MS = 0.5
 // distance in lumps (decimated vertex hops), so single hops can be 0 m while
 // the runner is plainly running.
 export const MOVING_WINDOW_S = 10
-// A hop longer than this is a signal gap or a pause (the filter credits it at
-// most 1.5 m/s x dt): its time is never moving time.
+// A hop longer than this is a signal gap or a pause: its time is moving time
+// only if the distance credited across that hop itself averages a moving speed.
 export const MAX_MOVING_HOP_S = GAP_SECONDS
 
 // One boolean per hop (samples[i] -> samples[i+1]): was the runner moving?
@@ -57,10 +57,12 @@ export function movingFlags(
     const hi = Math.min(last, mid + half)
     const span = (hi - lo) / 1000
     const hopS = (samples[i].t - samples[i - 1].t) / 1000
+    // A gap is judged on its own credit: distance counted across it at
+    // moving speed needs its time too, or pace reads far too fast.
     flags[i - 1] =
-      hopS <= MAX_MOVING_HOP_S &&
-      span > 0 &&
-      (distAt(hi) - distAt(lo)) / span >= speedMs
+      hopS > MAX_MOVING_HOP_S
+        ? (samples[i].d - samples[i - 1].d) / hopS >= speedMs
+        : span > 0 && (distAt(hi) - distAt(lo)) / span >= speedMs
   }
   return flags
 }
