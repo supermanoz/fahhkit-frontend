@@ -770,12 +770,6 @@
   padding: 1px 1px 2px;
 }
 
-.club-war-matchup-col-trophies {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--gold-text);
-}
-
 .club-war-matchup-vs {
   align-self: center;
   flex-shrink: 0;
@@ -905,12 +899,6 @@
 /* Roster column-head trophies line + each row's right-hand score/status
    pill (.club-war-run-badge + .club-war-points in the real row) - new,
    the old skeleton had nothing standing in for either. */
-.club-war-skeleton-trophies {
-  width: 40px;
-  height: 10px;
-  margin-top: 4px;
-}
-
 .club-war-skeleton-row-pill {
   flex-shrink: 0;
   margin-left: auto;

@@ -463,7 +463,6 @@
 
 /* Matchup rosters sit on cream cards under the banner. */
 .game-root .club-page .club-war-matchup-col-name,
-.game-root .club-page .club-war-matchup-col-trophies,
 .game-root .club-page .club-war-points,
 .game-root .club-page .club-war-prep-progress {
   font-family: var(--font-body);

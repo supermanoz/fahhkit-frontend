@@ -349,7 +349,6 @@ export default function ClubWarPanel({
               <div className="club-war-matchup-col-head">
                 <span className="g-skeleton club-war-skeleton-badge" />
                 <span className="g-skeleton club-war-skeleton-name" />
-                <span className="g-skeleton club-war-skeleton-trophies" />
               </div>
               <ClubWarRosterSkeleton rows={SKELETON_ROSTER_ROWS.length} />
             </div>
@@ -358,7 +357,6 @@ export default function ClubWarPanel({
               <div className="club-war-matchup-col-head">
                 <span className="g-skeleton club-war-skeleton-badge" />
                 <span className="g-skeleton club-war-skeleton-name" />
-                <span className="g-skeleton club-war-skeleton-trophies" />
               </div>
               <ClubWarRosterSkeleton rows={SKELETON_ROSTER_ROWS.length} />
             </div>
@@ -787,9 +785,6 @@ export default function ClubWarPanel({
                 <span className="club-war-matchup-col-name club-name">
                   {ours.name}
                 </span>
-                <span className="club-war-matchup-col-trophies">
-                  <IconTrophy /> {ours.trophies ?? 0}
-                </span>
               </div>
               {squadList(ourSquad, false, won)}
             </div>
@@ -805,11 +800,6 @@ export default function ClubWarPanel({
                 <span className="club-war-matchup-col-name club-name">
                   {theirs.name || 'Unknown club'}
                 </span>
-                {theirs.name && (
-                  <span className="club-war-matchup-col-trophies">
-                    <IconTrophy /> {theirs.trophies ?? 0}
-                  </span>
-                )}
               </div>
               {!theirs.name ? (
                 <p className="game-card-empty club-war-matchup-empty">
