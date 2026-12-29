@@ -20,6 +20,7 @@ import MapAttribution from './MapAttribution'
 import { mapConfig } from '../config/mapProvider'
 import { nextSpriteFacing } from '../utils/spriteFacing'
 import { openExternal } from '../utils/externalLink'
+import { isVeryDark } from '../utils/territoryColor'
 import {
   FIT_MAX_ZOOM,
   fitPadding,
@@ -994,6 +995,8 @@ const SHIELD_COLOR = '#7CC6FF'
 // basemap: ambience.phase === 'night'; dawn/dusk count as day).
 const TERRITORY_BORDER_DAY = '#FFFFFF'
 const TERRITORY_BORDER_NIGHT = '#000000'
+// A near-black owner colour vanishes into the night map behind a black border.
+const TERRITORY_BORDER_NIGHT_DARK_FILL = '#E6E6E6'
 
 // One claimed parcel's polygon. Memoized, with `positions` and `pathOptions`
 // kept the SAME objects until something real changes: react-leaflet re-projects
@@ -1038,21 +1041,25 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
   const fillRef = useRef(null)
   const outlineRef = useRef(null)
   const prevLiteRef = useRef(lite)
+  const fillColor = isMine ? playerColor || PLAYER_COLOR : t.color
+  const darkAtNight = night && isVeryDark(fillColor)
   const pathOptions = useMemo(
     () => ({
       color: isHighlighted
         ? '#FFFFFF'
         : shielded
           ? SHIELD_COLOR
-          : night
-            ? TERRITORY_BORDER_NIGHT
-            : TERRITORY_BORDER_DAY,
+          : darkAtNight
+            ? TERRITORY_BORDER_NIGHT_DARK_FILL
+            : night
+              ? TERRITORY_BORDER_NIGHT
+              : TERRITORY_BORDER_DAY,
       // Shielded: a light-blue dashed outline (same layer, no extra path).
       dashArray: shielded && !isHighlighted && !lite ? '8 6' : undefined,
       weight: isHighlighted ? 2.5 : 1.5,
       opacity: isHighlighted ? 1 : 0.65,
-      fillColor: isMine ? playerColor || PLAYER_COLOR : t.color,
-      fillOpacity: isHighlighted ? 0.6 : isMine ? 0.45 : 0.3,
+      fillColor,
+      fillOpacity: isHighlighted ? 0.6 : isMine || darkAtNight ? 0.45 : 0.3,
       renderer: lite ? runTerritoryRenderer : undefined,
       className: lite
         ? undefined
@@ -1062,7 +1069,7 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
             ? 'territory-poly-player'
             : undefined,
     }),
-    [isHighlighted, shielded, night, lite, isMine, playerColor, t.color]
+    [isHighlighted, shielded, night, darkAtNight, lite, isMine, fillColor]
   )
   // A highlighted parcel with holes: fill (holes excluded) and outline (outer
   // ring only) are separate paths, so the highlight never traces a hole's edge.
