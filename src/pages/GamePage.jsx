@@ -472,6 +472,7 @@ import MotionAccessPrompt from '../components/MotionAccessPrompt'
 import RunModeIcon from '../components/RunModeIcon'
 import { beginMotionAccess } from '../utils/motionAccess'
 import { useIndoorRun } from '../hooks/useIndoorRun'
+import { useClubEmblemByName } from '../hooks/useClubEmblemByName'
 import { TRAINING_KIND } from '../utils/trainingKind'
 import { isIndoorSummary, rememberIndoorRun } from '../utils/indoorRuns'
 import {
@@ -2031,6 +2032,9 @@ function GamePageInner() {
     isAuthed && Boolean(profile?.clubName),
     profile?.clubId ?? profile?.clubName ?? null
   )
+
+  // My own profile names my club but not its emblem (Me tab, leaderboard row).
+  useClubEmblemByName(isAuthed ? profile?.clubName : null)
 
   const raidLiveEventId = useRaidLiveEventId()
   useGameSocket(isAuthed ? user?.id : null, {
