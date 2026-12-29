@@ -22,6 +22,7 @@ export function useRaidScreenData(raid, userId) {
   const [state, setState] = useState({
     top: null,
     topError: false,
+    topLocked: false,
     me: null,
     event: null,
     eventError: false,
@@ -54,6 +55,8 @@ export function useRaidScreenData(raid, userId) {
           top.status === 'fulfilled'
             ? normalizeTopFighters(top.value, userId)
             : null,
+        // The list is for paid entrants only: "retry" would never work.
+        topLocked: top.reason?.errorCode === 'RAID_ENTRY_REQUIRED',
         topError: top.status === 'rejected',
         me: me?.status === 'fulfilled' ? me.value : null,
         event: event?.status === 'fulfilled' ? event.value : null,

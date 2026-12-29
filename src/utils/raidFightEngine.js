@@ -253,12 +253,12 @@ export function createFightEngine({
         estimate = displayEstimate()
       }
       const events = []
-      // The +X hits follow the run's own average, as before.
+      // The +X hits follow the run's own average: one when pace damage starts.
       if (
         !poorFix &&
         !paceHitDone &&
         distance >= MIN_PACE_HIT_METERS &&
-        raw.paceScore >= 1
+        raw.paceScore > 0
       ) {
         paceHitDone = true
         events.push({ kind: 'pace', amount: raw.pace })
@@ -266,7 +266,7 @@ export function createFightEngine({
       const km = Math.floor(distance / 1000)
       while (kmDone < km) {
         kmDone += 1
-        // 2.0 per km, nothing past the 10 km the formula counts.
+        // 2.0 per km (x hero multiplier), for every km run.
         const gain =
           estimateAt(kmDone * 1000, 1).effort -
           estimateAt((kmDone - 1) * 1000, 1).effort

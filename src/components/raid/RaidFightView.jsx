@@ -9,7 +9,7 @@ import {
   HP_TICKS,
   createFightEngine,
 } from '../../utils/raidFightEngine'
-import { formatDamage } from '../../utils/raidState'
+import { formatDamage, isAttackedToday } from '../../utils/raidState'
 import { getRaidDamageSlot } from '../../utils/raidDamageSlot'
 import { visibleInterval } from '../../utils/visibleInterval'
 import { createNumberRoller } from '../../utils/numberRoller'
@@ -62,7 +62,7 @@ function RaidFightView({ eventId, readSample }) {
     return createFightEngine({
       targetScore: mine?.targetScore,
       serverScore: mine?.currentScore,
-      myRunCounted: Number(mine?.myDamage) > 0,
+      myRunCounted: isAttackedToday(mine),
     })
   })
   const [boss] = useState(() => {
@@ -83,13 +83,19 @@ function RaidFightView({ eventId, readSample }) {
 
   // The server's HP (a push about every 5 min) and "my run is counted".
   useEffect(() => {
+    let baseDamage = null
     const apply = () => {
       const raid = getRaidSnapshot().raid
       if (!raid || raid.eventId !== eventId) return
+      // Damage from earlier days is not this run: only today's attack, or
+      // damage that grew since the fight opened, means my hit is in.
+      baseDamage ??= Number(raid.myDamage) || 0
       // Counted first: the other way round, the bar would flash the server
       // number plus my own estimate (a double count) and, never going back up,
       // keep it.
-      engine.setMyRunCounted(Number(raid.myDamage) > 0)
+      engine.setMyRunCounted(
+        isAttackedToday(raid) || Number(raid.myDamage) > baseDamage
+      )
       engine.setServer(raid)
     }
     apply()

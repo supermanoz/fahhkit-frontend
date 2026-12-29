@@ -20,7 +20,9 @@ import './raid.css'
 // HUD priority rules); this only draws it.
 function RaidChip({ raid, now, onOpen, attackedToday = false }) {
   const live = isRaidLive(raid, now)
-  const left = hpRemainingFraction(raid.currentScore, raid.targetScore)
+  const left = raid.defeated
+    ? 0
+    : hpRemainingFraction(raid.currentScore, raid.targetScore)
   // One attack per local day: "Attacked today" (the caller knows about runs on
   // the phone; the server's attackedToday is read here).
   const attacked = live && (attackedToday || isAttackedToday(raid, now))

@@ -20,6 +20,8 @@ const EMPTY = Object.freeze({
   fetchedAt: 0,
 })
 
+export const DEFEAT_REFETCH_MS = 3000
+
 let snapshot = EMPTY
 let seq = 0
 const listeners = new Set()
@@ -82,6 +84,14 @@ export function applyLiveRaid(live) {
   if (next === raid) return
   snapshot = { ...snapshot, raid: next }
   emit()
+  // The push only says the boss fell. My damage and any reward choice need a
+  // fresh read - a moment later, once the server has saved the payout.
+  if (next.defeated && !raid.defeated) {
+    const { userId } = snapshot
+    setTimeout(() => {
+      if (snapshot.userId === userId) refreshRaid(userId, { fresh: true })
+    }, DEFEAT_REFETCH_MS)
+  }
 }
 
 // The player was sent to pay for the raid's entry fee outside the game. The

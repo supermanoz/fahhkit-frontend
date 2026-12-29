@@ -19,7 +19,9 @@ export default function RaidDefeatPopup({ raid, onClose }) {
     expectedDamage: Number(raid.myDamage) || null,
   })
   const all = useRaidAutoRewards(raid.eventId)
-  const auto = automaticRewards(all, raid.myDamage)
+  // Only damage dealt is paid: a run that scored nothing earns no reward.
+  const auto =
+    Number(raid.myDamage) > 0 ? automaticRewards(all, raid.myDamage) : []
   const share = formatShareOfBoss(me?.shareOfTarget)
   const choose = raid.hasPendingRewardChoice === true
 

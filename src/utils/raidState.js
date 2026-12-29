@@ -7,15 +7,25 @@ import { getDisplayName } from './playerName'
 // the server's number on the result.
 
 // A raid is live until it is defeated or its end time passes.
+// The backend's times are Nepal time written WITHOUT an offset (its
+// ServerTime.ZONE); read as-is they would shift by the phone's time zone.
+const HAS_ZONE = /(Z|[+-]\d\d:?\d\d)$/
+export function serverMs(value) {
+  const local = typeof value === 'string' && /T\d\d:\d\d/.test(value)
+  return new Date(
+    local && !HAS_ZONE.test(value) ? `${value}+05:45` : value
+  ).getTime()
+}
+
 export function isRaidLive(raid, now = Date.now()) {
   if (!raid || raid.defeated) return false
-  const ends = new Date(raid.endsAt).getTime()
+  const ends = serverMs(raid.endsAt)
   return Number.isFinite(ends) && ends > now
 }
 
 // Milliseconds left (0 when over or unknown).
 export function raidMsLeft(raid, now = Date.now()) {
-  const ends = new Date(raid?.endsAt).getTime()
+  const ends = serverMs(raid?.endsAt)
   return Number.isFinite(ends) ? Math.max(0, ends - now) : 0
 }
 
@@ -47,7 +57,7 @@ export function nextAttackAt(now = Date.now()) {
 }
 export function hasAttackTomorrow(raid, now = Date.now()) {
   if (!raid || raid.defeated) return false
-  const ends = new Date(raid.endsAt).getTime()
+  const ends = serverMs(raid.endsAt)
   return Number.isFinite(ends) && ends > nextAttackAt(now)
 }
 // The server's `attackedToday` (when it sends one) says the player attacked
@@ -113,6 +123,11 @@ export function hpRemainingFraction(currentScore, targetScore) {
 }
 
 // Below this share of HP left the boss cracks and turns red.
+// Whole percent for the screen. A boss with any HP left never reads "0%".
+export function hpPercentLeft(fraction) {
+  return fraction > 0 ? Math.max(1, Math.round(fraction * 100)) : 0
+}
+
 export const CRITICAL_HP_FRACTION = 0.25
 // The view only changes when this flips, never per tick.
 export function hpPhase(remainingFraction) {
@@ -196,37 +211,37 @@ export function normalizeTopFighters(resp, myUserId = null) {
       key: userId ?? `row-${i}`,
       rank: Number(row?.rank) > 0 ? Number(row.rank) : i + 1,
       name: getDisplayName(row, 'Runner'),
-      photo: row?.profilePhotoUrl || row?.photoUrl || row?.avatarUrl || null,
+      photo:
+        row?.profilePictureUrl ||
+        row?.profilePhotoUrl ||
+        row?.photoUrl ||
+        row?.avatarUrl ||
+        null,
       damage: Number.isFinite(damage) ? damage : 0,
       isMe: myUserId != null && userId != null && userId === myUserId,
     }
   })
 }
 
-// ---- damage estimate -------------------------------------------------------
-// The backend's formula (about 40 per run at most):
-//   damage = 20 * paceScore(avgPace) * heroPaceMult
-//          + 2 * min(km, 10) * heroBaseEffortMult
-//   paceScore = 1 when avgPace (min/km) is within [4, 12], otherwise
-//               max(0, 1 - distanceOutsideBand / 8)
-//   avgPace   = moving time / distance
+// ---- damage ------------------------------------------------------------------
+// The backend's boss-fight rules, for the live estimate while running:
+//   pace   20 * max(0, (12 - min/km) / 8): 0 at 12:00 or slower, 20 at 4:00,
+//          and it keeps growing for anything faster
+//   effort 2 per km, no cap
+// The server also adds elevation points (up to 24.5) once the run is uploaded;
+// there is no altitude to estimate them from here, so the final number can
+// only be higher than this.
 export const PACE_BAND_FAST = 4
 export const PACE_BAND_SLOW = 12
-const PACE_FALLOFF = 8
 const PACE_POINTS = 20
 const EFFORT_POINTS_PER_KM = 2
-const EFFORT_KM_CAP = 10
 
 export function paceScore(avgPaceMinPerKm) {
   const p = Number(avgPaceMinPerKm)
   if (!Number.isFinite(p) || p <= 0) return 0
-  if (p >= PACE_BAND_FAST && p <= PACE_BAND_SLOW) return 1
-  const outside = p < PACE_BAND_FAST ? PACE_BAND_FAST - p : p - PACE_BAND_SLOW
-  return Math.max(0, 1 - outside / PACE_FALLOFF)
+  return Math.max(0, (PACE_BAND_SLOW - p) / (PACE_BAND_SLOW - PACE_BAND_FAST))
 }
 
-// -> { total, pace, effort, paceScore } (0s until there is a distance).
-// Hero multipliers default to 1.0 (the app does not know them client-side).
 export function estimateDamage({
   distanceMeters,
   movingSeconds,
@@ -238,8 +253,7 @@ export function estimateDamage({
   if (km <= 0) return { total: 0, pace: 0, effort: 0, paceScore: 0 }
   const score = paceScore(secs / 60 / km)
   const pace = PACE_POINTS * score * heroPaceMult
-  const effort =
-    EFFORT_POINTS_PER_KM * Math.min(km, EFFORT_KM_CAP) * heroBaseEffortMult
+  const effort = EFFORT_POINTS_PER_KM * km * heroBaseEffortMult
   return { total: pace + effort, pace, effort, paceScore: score }
 }
 
@@ -264,7 +278,9 @@ export function raidDamageOf(breakdown) {
   const hasEffort =
     breakdown.baseEffortComponent != null && Number.isFinite(effort)
   if (hasPace || hasEffort) {
-    return (hasPace ? pace : 0) + (hasEffort ? effort : 0)
+    // Elevation points count against the boss too.
+    const climb = Number(breakdown.elevationComponent) || 0
+    return (hasPace ? pace : 0) + (hasEffort ? effort : 0) + climb
   }
   const total = Number(breakdown.totalScore)
   return breakdown.totalScore != null && Number.isFinite(total) ? total : null

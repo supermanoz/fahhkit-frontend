@@ -29,6 +29,7 @@ import {
   formatDamage,
   formatTimeLeft,
   hasAttackTomorrow,
+  hpPercentLeft,
   hpRemainingFraction,
   isAttackedToday,
   localDayKey,
@@ -125,7 +126,9 @@ export default function RaidScreen({
   // The first registration asks for the event terms (same as the event
   // page); finishing an unpaid one does not.
   const needsTerms = needsEntry && !data.pending
-  const left = hpRemainingFraction(raid.currentScore, raid.targetScore)
+  const left = raid.defeated
+    ? 0
+    : hpRemainingFraction(raid.currentScore, raid.targetScore)
   const myDamage = data.me?.damage ?? raid.myDamage ?? 0
 
   async function handleEntry() {
@@ -382,7 +385,7 @@ export default function RaidScreen({
                 aria-label="Boss HP"
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={Math.round(left * 100)}
+                aria-valuenow={hpPercentLeft(left)}
               >
                 <div
                   className="raid-hp-fill"
@@ -390,7 +393,7 @@ export default function RaidScreen({
                 />
               </div>
               <span className="raid-hp-pct">
-                {Math.round(left * 100)}%{left < 1 ? ' left' : ''}
+                {hpPercentLeft(left)}%{left < 1 ? ' left' : ''}
               </span>
             </div>
             <p className="raid-hp-sub">
@@ -480,7 +483,11 @@ export default function RaidScreen({
 
           <section className="raid-card raid-top" aria-label="Top fighters">
             <h2 className="raid-top-title">TOP FIGHTERS</h2>
-            {data.top == null ? (
+            {data.topLocked ? (
+              <p className="raid-top-empty">
+                Only registered fighters can see this list.
+              </p>
+            ) : data.top == null ? (
               <p className="raid-top-empty">
                 {data.topError ? (
                   <button

@@ -1,5 +1,5 @@
 import { ApiError, isNetworkError } from '../api/client'
-import { formatDamage } from './raidState'
+import { formatDamage, serverMs } from './raidState'
 
 // Reward groups of a raid and the rules for choosing from them. Pure.
 //   group  { groupId, label, maxPicks, claimDeadline, options:[option] }
@@ -55,7 +55,7 @@ function lockInfo(option, myDamage) {
 // earned, so they can be shown locked with the damage they need.
 //   locked = not in my-choices' option list, or minContributionScore > myDamage
 export function buildPickerGroups(choices, resp, myDamage = 0) {
-  const full = new Map(choiceGroupsOf(resp).map((g) => [g.groupId, g]))
+  const full = new Map(choiceGroupsOf(resp).map((g) => [g.id ?? g.groupId, g]))
   return list(choices).map((g) => {
     const mineIds = new Set(list(g.options).map((o) => o.id))
     const source = full.get(g.groupId)
@@ -82,7 +82,7 @@ export function buildPickerGroups(choices, resp, myDamage = 0) {
 
 // 'open' | 'closed' and the time left; no deadline = open.
 export function claimWindow(group, now = Date.now()) {
-  const t = group?.claimDeadline ? Date.parse(group.claimDeadline) : NaN
+  const t = group?.claimDeadline ? serverMs(group.claimDeadline) : NaN
   if (!Number.isFinite(t)) return { state: 'open', msLeft: null }
   const msLeft = t - now
   return msLeft > 0 ? { state: 'open', msLeft } : { state: 'closed', msLeft: 0 }
