@@ -1,39 +1,55 @@
 // Uploads the outbox. Rules:
-//  - one run at a time, oldest first (a later run never overtakes an earlier);
+//  - one run at a time, oldest first;
 //  - the run's clientRunId is its idempotency key, so a retry after a lost
 //    response returns the run the server already has - never a duplicate;
 //  - really offline           -> back to 'waiting', stop (resumes when online);
 //  - 401/403 (token expired / logged out) -> 'waiting', stop, NO penalty: the
 //    queue is kept and sent after the next login;
-//  - 5xx / 408 / 425 / 429, a timeout, or a failed request while the internet
-//    is up (e.g. a proxy's hidden 413) -> 'waiting' with exponential backoff,
-//    stop; after MAX_UPLOAD_ATTEMPTS of those -> 'failed' with `stuck: true`
-//    (kept on the phone; the player can Retry, copy or share the run data);
+//  - 5xx / 408 / 413 / 425 / 429, a timeout, a failed request while the
+//    internet is up, or a 2xx that is not a real run -> 'waiting' with backoff,
+//    retried for as long as it takes. A later run never overtakes during the
+//    first AUTO_TRIES_BEFORE_SYNC tries; after that it may, so one run that
+//    cannot get through does not hold the others back;
 //  - any other 4xx (validation, anti-cheat, too old...) -> 'failed' with the
 //    server's reason, never retried automatically, and the next run continues.
+// Nothing here removes a run the server has not confirmed.
+// `attempts` counts automatic tries only: a manual Sync never adds to it.
 // Every attempt is appended to the record's `attemptLog` (last 5) for support.
 import { noteRaidAttack } from './raidAttackMarker'
-import {
-  RUN_STATUS,
-  listOutbox,
-  pruneDone,
-  removeOutboxRun,
-  updateOutboxRun,
-} from './runOutbox'
+import { RUN_STATUS, listOutbox, pruneDone, updateOutboxRun } from './runOutbox'
 import { PERMANENT_RUN_CODES, runErrorMessage } from './runErrors'
 import {
   alreadyAttackedToday,
   alreadyUploaded,
   isRaidRecord,
+  ATTACKED_TODAY_MESSAGE,
 } from './raidFight'
 
-export const BACKOFF_BASE_MS = 5000
-export const BACKOFF_MAX_MS = 5 * 60 * 1000
-export const MAX_UPLOAD_ATTEMPTS = 3
+export const BACKOFF_STEPS_MS = [5000, 10_000, 30_000, 120_000, 600_000]
+export const BACKOFF_BASE_MS = BACKOFF_STEPS_MS[0]
+export const BACKOFF_MAX_MS = BACKOFF_STEPS_MS.at(-1)
+export const AUTO_TRIES_BEFORE_SYNC = 3
 const ATTEMPT_LOG_MAX = 5
 
 export function backoffMs(attempts) {
-  return Math.min(BACKOFF_BASE_MS * 2 ** Math.max(0, attempts), BACKOFF_MAX_MS)
+  const i = Math.min(Math.max(0, attempts), BACKOFF_STEPS_MS.length - 1)
+  return BACKOFF_STEPS_MS[i]
+}
+
+const isTemporaryStatus = (status) =>
+  status === 408 ||
+  status === 413 ||
+  status === 425 ||
+  status === 429 ||
+  status >= 500
+
+// A 'failed' record that was never really refused (older app versions gave up
+// after three tries; a 413 is a server limit that can be raised).
+export function isAutoRetryable(record) {
+  const e = record?.error
+  if (record?.status !== RUN_STATUS.FAILED || !e) return false
+  if (e.errorCode && PERMANENT_RUN_CODES.has(e.errorCode)) return false
+  return Boolean(e.stuck) || isTemporaryStatus(Number(e.status) || 0)
 }
 
 // -> { kind: 'network' | 'auth' | 'retry' | 'permanent', message }
@@ -44,7 +60,7 @@ export function classifyError(err) {
   if (status === 0) {
     // Only an unknown / offline failure waits for the internet for free. A
     // timeout or a failure while online is a real error for this run.
-    if (err?.kind === 'timeout' || err?.kind === 'network')
+    if (['timeout', 'network', 'bad-response'].includes(err?.kind))
       return { kind: 'retry', message }
     return { kind: 'network', message }
   }
@@ -52,37 +68,48 @@ export function classifyError(err) {
   if (err?.errorCode && PERMANENT_RUN_CODES.has(err.errorCode))
     return { kind: 'permanent', message }
   if (status === 401 || status === 403) return { kind: 'auth', message }
-  if (status === 408 || status === 425 || status === 429 || status >= 500) {
+  if (isTemporaryStatus(status)) {
     return { kind: 'retry', message }
   }
   return { kind: 'permanent', message }
 }
 
 let flushing = null
+let again = false
 
 // send(payload, clientRunId) -> the created run ({id, avgPace...}); throws
 // ApiError. onSynced(record, result) fires after each accepted run.
 // -> { sent: number, failed: number, nextDueAt: number | null }
-// `force` (the player's Sync now): don't wait for a backoff delay.
-export function flushOutbox({
-  userId,
-  send,
-  onSynced,
-  onRaidDayRejected,
-  now = Date.now,
-  force = false,
-}) {
+// `force` (the player's Sync): don't wait for a backoff delay, don't count.
+// `immediate` (app start, login, foreground, back online): don't wait either.
+// `stillCurrent()` false = the signed-in account changed: stop.
+export function flushOutbox(options) {
+  const { userId } = options
   if (!userId) return Promise.resolve({ sent: 0, failed: 0, nextDueAt: null })
-  if (flushing) return flushing
-  flushing = run({
-    userId,
-    send,
-    onSynced,
-    onRaidDayRejected,
-    now,
-    force,
-  }).finally(() => {
+  // Asked while a pass is running: run one more, for anything queued meanwhile.
+  if (flushing) {
+    again = true
+    return flushing
+  }
+  flushing = (async () => {
+    const tried = new Set()
+    const total = await run({ ...options, tried })
+    while (again) {
+      again = false
+      const more = await run({
+        ...options,
+        tried,
+        force: false,
+        immediate: false,
+      })
+      total.sent += more.sent
+      total.failed += more.failed
+      total.nextDueAt = more.nextDueAt
+    }
+    return total
+  })().finally(() => {
     flushing = null
+    again = false
   })
   return flushing
 }
@@ -110,24 +137,47 @@ function noteAttack(userId, record) {
   )
 }
 
-async function run({ userId, send, onSynced, onRaidDayRejected, now, force }) {
+async function run({
+  userId,
+  send,
+  onSynced,
+  onRaidDayRejected,
+  stillCurrent,
+  tried,
+  now = Date.now,
+  force = false,
+  immediate = false,
+}) {
   const result = { sent: 0, failed: 0, nextDueAt: null }
+  const dueAt = (t) => {
+    result.nextDueAt = Math.min(result.nextDueAt ?? t, t)
+  }
   await pruneDone(now())
   // An app kill mid-upload leaves 'uploading': the server either has the run
   // (the idempotent resend returns it) or doesn't (the resend creates it).
   for (const r of await listOutbox(userId)) {
     if (r.status === RUN_STATUS.UPLOADING) {
       await updateOutboxRun(r.clientRunId, { status: RUN_STATUS.WAITING })
+    } else if (isAutoRetryable(r)) {
+      await updateOutboxRun(r.clientRunId, {
+        status: RUN_STATUS.WAITING,
+        nextAttemptAt: 0,
+      })
     }
   }
   const queue = (await listOutbox(userId)).filter(
     (r) => r.status === RUN_STATUS.WAITING
   )
   for (const record of queue) {
-    if (!force && record.nextAttemptAt > now()) {
-      result.nextDueAt = record.nextAttemptAt
+    const mayOvertake = record.attempts >= AUTO_TRIES_BEFORE_SYNC
+    const notDue = !force && !immediate && record.nextAttemptAt > now()
+    if (notDue) dueAt(record.nextAttemptAt)
+    if (notDue || tried.has(record.clientRunId)) {
+      if (mayOvertake) continue
       break
     }
+    if (stillCurrent && !stillCurrent()) break
+    tried.add(record.clientRunId)
     await updateOutboxRun(record.clientRunId, { status: RUN_STATUS.UPLOADING })
     try {
       const created = await send(record.payload, record.clientRunId)
@@ -156,59 +206,42 @@ async function run({ userId, send, onSynced, onRaidDayRejected, now, force }) {
         onSynced?.(done, { id: null, alreadyExisted: true })
         continue
       }
-      // The player already attacked today: this run can never be accepted and
-      // gets no damage. It is DONE with: removed, no retry, and the caller
-      // refreshes the raid and says so calmly.
-      if (isRaidRecord(record) && alreadyAttackedToday(err)) {
-        // The record goes, the marker stays: today is spent.
-        noteAttack(userId, record)
-        await removeOutboxRun(record.clientRunId)
-        onRaidDayRejected?.(record)
-        continue
-      }
-      const { kind, message } = classifyError(err)
+      // The player already attacked today: this run can never be accepted as
+      // an attack. It stays listed (the player may delete it), never retried,
+      // and the caller refreshes the raid and says so calmly.
+      const dayRejected = isRaidRecord(record) && alreadyAttackedToday(err)
+      const { kind, message } = dayRejected
+        ? { kind: 'permanent', message: ATTACKED_TODAY_MESSAGE }
+        : classifyError(err)
       const attemptLog = [
         ...(record.attemptLog ?? []),
         attemptEntry(err, now()),
       ].slice(-ATTEMPT_LOG_MAX)
-      const details = {
+      const error = {
+        message,
+        status: err?.status ?? 0,
+        errorCode: err?.errorCode ?? null,
         kind: err?.kind ?? null,
         bytes: err?.bytes ?? null,
         timeoutMs: err?.timeoutMs ?? null,
+        // A bare network failure with no better clue = offline.
+        ...(kind === 'network' ? { kind: 'offline' } : {}),
       }
       if (kind === 'permanent') {
         await updateOutboxRun(record.clientRunId, {
           status: RUN_STATUS.FAILED,
           attemptLog,
-          error: {
-            message,
-            status: err?.status ?? null,
-            errorCode: err?.errorCode ?? null,
-            ...details,
-          },
+          error,
         })
         result.failed += 1
+        if (dayRejected) {
+          noteAttack(userId, record)
+          onRaidDayRejected?.(record)
+        }
         continue
       }
-      const attempts = kind === 'retry' ? record.attempts + 1 : record.attempts
-      if (kind === 'retry' && attempts >= MAX_UPLOAD_ATTEMPTS) {
-        // Stop hammering: kept on the phone, the player decides what next.
-        await updateOutboxRun(record.clientRunId, {
-          status: RUN_STATUS.FAILED,
-          attempts,
-          nextAttemptAt: 0,
-          attemptLog,
-          error: {
-            message,
-            status: err?.status ?? 0,
-            errorCode: err?.errorCode ?? null,
-            stuck: true,
-            ...details,
-          },
-        })
-        result.failed += 1
-        continue
-      }
+      const counts = kind === 'retry' && !force
+      const attempts = record.attempts + (counts ? 1 : 0)
       const nextAttemptAt =
         kind === 'retry' ? now() + backoffMs(record.attempts) : 0
       await updateOutboxRun(record.clientRunId, {
@@ -216,17 +249,11 @@ async function run({ userId, send, onSynced, onRaidDayRejected, now, force }) {
         attempts,
         nextAttemptAt,
         attemptLog,
-        error: {
-          message,
-          status: err?.status ?? 0,
-          errorCode: err?.errorCode ?? null,
-          ...details,
-          // A bare network failure with no better clue = offline.
-          ...(kind === 'network' ? { kind: 'offline' } : {}),
-        },
+        error,
       })
-      if (kind === 'retry') result.nextDueAt = nextAttemptAt
-      break
+      if (kind !== 'retry') break
+      dueAt(nextAttemptAt)
+      if (attempts < AUTO_TRIES_BEFORE_SYNC) break
     }
   }
   return result

@@ -14,12 +14,14 @@ import {
   isLateForTerritory,
   isUploadSoon,
 } from '../utils/runLate'
-import { uploadReasonLine, uploadStatusLabel } from '../utils/runUploadStatus'
+import {
+  needsSync,
+  uploadReasonLine,
+  uploadStatusLabel,
+} from '../utils/runUploadStatus'
+import { useIsOnline } from '../utils/connectivity'
 import { copyRunData, sendRunDataToSupport } from '../utils/runDataExport'
 import './OfflineRuns.css'
-
-const STUCK_COPY =
-  "We tried several times and couldn't upload this run. It's still saved on this phone. Try again later, or send the run data to support so it isn't lost."
 
 // A queued Conquer run still waiting past the territory deadline (or close to it): it
 // will earn XP and score but not territory.
@@ -50,8 +52,10 @@ function expiryNote(r, now) {
 
 // Runs recorded on this phone and their upload status (Me tab). One compact
 // row per run: distance, time and a status chip. Nothing to press on a waiting
-// run - it uploads by itself. A failed run is tappable: a popup says why it
-// was not submitted and offers Retry (not for a too-old run) and Delete.
+// run - it uploads by itself, and "Sync now" appears once the automatic tries
+// have failed. A failed run is tappable: a popup says why it was not submitted
+// and offers Retry  and Delete, which
+// always asks first.
 // Done runs stay a day, then disappear on their own.
 export default function PendingRunsList({
   runs,
@@ -63,8 +67,9 @@ export default function PendingRunsList({
   const [openId, setOpenId] = useState(null)
   const [exportNote, setExportNote] = useState(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const online = useIsOnline()
   if (!runs || runs.length === 0) return null
-  const waiting = runs.some((r) => r.status === RUN_STATUS.WAITING)
+  const canSync = runs.some(needsSync)
   const detail = runs.find(
     (r) => r.clientRunId === openId && r.status === RUN_STATUS.FAILED
   )
@@ -73,7 +78,7 @@ export default function PendingRunsList({
   return (
     <section className="game-me-section" data-testid="pending-runs">
       <p className="game-menu-section-title">Pending runs</p>
-      {waiting && onSync && (
+      {canSync && onSync && (
         <GameButton
           size="sm"
           variant="neutral"
@@ -95,7 +100,7 @@ export default function PendingRunsList({
                 {formatDuration(r.summary.duration)}
               </span>
               <span className={`pending-run-chip is-${r.status}`}>
-                {uploadStatusLabel(r)}
+                {uploadStatusLabel(r, { online })}
                 {failed ? ' ›' : ''}
               </span>
               {reason && (
@@ -141,11 +146,7 @@ export default function PendingRunsList({
         open={Boolean(detail)}
         onClose={() => setOpenId(null)}
         tone="danger"
-        title={
-          detail?.error?.stuck
-            ? 'Upload keeps failing'
-            : "Couldn't upload this run"
-        }
+        title="Couldn't upload this run"
       >
         {detail && (
           <>
@@ -158,10 +159,7 @@ export default function PendingRunsList({
               {formatRunDate(detail.summary.startedAt)}
             </p>
             <p className="game-end-run-summary" data-testid="pending-fail-why">
-              {detail.error?.stuck
-                ? STUCK_COPY
-                : detail.error?.message ||
-                  "The server couldn't accept this run."}
+              {detail.error?.message || "The server couldn't accept this run."}
             </p>
             {uploadReasonLine(detail) && (
               <p
@@ -180,7 +178,7 @@ export default function PendingRunsList({
               </p>
             )}
             <GameActions stacked>
-              {!tooOld && (
+              {detail && (
                 <GameButton
                   data-testid="pending-retry"
                   onClick={() => {
@@ -220,17 +218,8 @@ export default function PendingRunsList({
                 Send to support
               </GameButton>
               {/* A boss-raid run is that day's attack: Retry only. Only one
-                  the server refused for good (it did not use the fight) can be
-                  discarded, and only after a confirm. */}
-              {isRejectedRaidRecord(detail) ? (
-                <GameButton
-                  variant="danger"
-                  data-testid="pending-raid-discard"
-                  onClick={() => setConfirmDiscard(true)}
-                >
-                  Discard
-                </GameButton>
-              ) : isRaidRecord(detail) ? (
+                  that did not (and cannot) use the fight can be deleted. */}
+              {isRaidRecord(detail) && !isRejectedRaidRecord(detail) ? (
                 <p
                   className="game-end-run-summary"
                   data-testid="pending-raid-note"
@@ -241,18 +230,49 @@ export default function PendingRunsList({
               ) : (
                 <GameButton
                   variant="danger"
-                  data-testid="pending-delete"
-                  onClick={() => {
-                    setOpenId(null)
-                    onDelete(detail.clientRunId)
-                  }}
+                  data-testid={
+                    isRaidRecord(detail)
+                      ? 'pending-raid-discard'
+                      : 'pending-delete'
+                  }
+                  onClick={() => setConfirmDiscard(true)}
                 >
-                  {tooOld ? 'Discard' : 'Delete'}
+                  {tooOld || isRaidRecord(detail) ? 'Discard' : 'Delete'}
                 </GameButton>
               )}
             </GameActions>
           </>
         )}
+      </GameModal>
+      <GameModal
+        open={confirmDiscard && Boolean(detail) && !isRaidRecord(detail)}
+        onClose={() => setConfirmDiscard(false)}
+        tone="danger"
+        title="Delete this run?"
+      >
+        <p className="game-end-run-summary">
+          It was never uploaded. Deleting it from this phone cannot be undone.
+        </p>
+        <GameActions stacked>
+          <GameButton
+            variant="neutral"
+            onClick={() => setConfirmDiscard(false)}
+          >
+            Keep it
+          </GameButton>
+          <GameButton
+            variant="danger"
+            data-testid="pending-delete-confirm"
+            onClick={() => {
+              const id = detail.clientRunId
+              setConfirmDiscard(false)
+              setOpenId(null)
+              onDelete(id)
+            }}
+          >
+            Delete run
+          </GameButton>
+        </GameActions>
       </GameModal>
       <RaidRejectedDiscardConfirm
         open={confirmDiscard && isRejectedRaidRecord(detail)}

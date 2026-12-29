@@ -114,11 +114,10 @@ base('health smoke: mocked run + every menu screen', async ({ page }) => {
       timeout: 90_000,
     })
   })
-  await step('end + submit run', async () => {
+  await step('end + auto upload', async () => {
     await page.getByRole('button', { name: /run controls/ }).click()
     await page.locator('.game-run-btn-end').click()
     await page.getByRole('button', { name: 'Yes, End' }).click()
-    await page.getByRole('button', { name: /Submit Run/ }).click()
     await expect(page.locator('.run-result-card')).toBeVisible({
       timeout: 30_000,
     })

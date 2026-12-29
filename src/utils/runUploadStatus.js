@@ -1,9 +1,9 @@
-// What the Pending runs list says about a queued run's upload. Only a run
-// that is really offline (or has never been tried) says "Waiting for
-// internet"; every other failure names itself, so a stuck upload can be told
-// apart from a missing connection.
+// What the Pending runs list says about a queued run's upload. While the
+// automatic tries are still going it just says "Uploading…"; only a run that
+// is really offline says "Waiting for internet", and every failure names
+// itself in the reason line.
 import { RUN_STATUS } from './runOutbox'
-import { MAX_UPLOAD_ATTEMPTS } from './runSync'
+import { AUTO_TRIES_BEFORE_SYNC } from './runSync'
 
 export function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return null
@@ -23,6 +23,7 @@ export function uploadErrorCause(error) {
       return `Timeout${s}`
     }
     if (error.kind === 'network') return 'Connection failed'
+    if (error.kind === 'bad-response') return 'Bad server response'
     return 'No internet'
   }
   if (status === 401 || status === 403) return `Signed out (${status})`
@@ -34,8 +35,19 @@ export function uploadErrorCause(error) {
   return `Rejected (${status}${code}): ${error.message || 'no reason given'}`
 }
 
+const isOfflineError = (e) =>
+  (Number(e.status) || 0) === 0 &&
+  !['timeout', 'network', 'bad-response'].includes(e.kind)
+
+// Automatic tries have failed: offer the player's Sync.
+export function needsSync(r) {
+  return (
+    r?.status === RUN_STATUS.WAITING && r.attempts >= AUTO_TRIES_BEFORE_SYNC
+  )
+}
+
 // The chip text.
-export function uploadStatusLabel(r) {
+export function uploadStatusLabel(r, { online = true } = {}) {
   const e = r?.error
   switch (r?.status) {
     case RUN_STATUS.UPLOADING:
@@ -43,17 +55,12 @@ export function uploadStatusLabel(r) {
     case RUN_STATUS.DONE:
       return 'Done'
     case RUN_STATUS.FAILED:
-      return e?.stuck ? 'Upload stopped' : "Couldn't upload"
+      return "Couldn't upload"
     case RUN_STATUS.WAITING: {
-      if (
-        !e ||
-        ((Number(e.status) || 0) === 0 &&
-          e.kind !== 'timeout' &&
-          e.kind !== 'network')
-      )
-        return 'Waiting for internet'
-      if (e.status === 401 || e.status === 403) return 'Waiting for sign-in'
-      return 'Retrying'
+      if (e && (e.status === 401 || e.status === 403))
+        return 'Waiting for sign-in'
+      if (!online || (e && isOfflineError(e))) return 'Waiting for internet'
+      return needsSync(r) ? 'Not uploaded yet' : 'Uploading…'
     }
     default:
       return ''
@@ -73,9 +80,7 @@ export function uploadReasonLine(r) {
   const parts = [uploadErrorCause(e)]
   const size = formatBytes(e.bytes)
   if (size) parts.push(size)
-  if (e.stuck)
-    parts.push(`gave up after ${r.attempts ?? MAX_UPLOAD_ATTEMPTS} tries`)
-  else if (r.status === RUN_STATUS.WAITING && r.attempts > 0)
-    parts.push(`try ${r.attempts}/${MAX_UPLOAD_ATTEMPTS}`)
+  if (r.status === RUN_STATUS.WAITING && r.attempts > 0)
+    parts.push(`${r.attempts} ${r.attempts === 1 ? 'try' : 'tries'}`)
   return parts.filter(Boolean).join(' · ')
 }

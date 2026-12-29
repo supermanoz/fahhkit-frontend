@@ -22,7 +22,7 @@ vi.mock('./gameSound', () => ({
 
 import {
   VEHICLE_CHANNEL_ID,
-  alertVehicleDiscarded,
+  alertVehicleFlagged,
   alertVehicleWarning,
   resetVehicleAlertCooldown,
 } from './vehicleAlerts'
@@ -74,9 +74,9 @@ describe('vehicle alerts', () => {
   })
 
   it('discard posts its own notification', async () => {
-    await alertVehicleDiscarded()
+    await alertVehicleFlagged()
     const { notifications } = ln.schedule.mock.calls[0][0]
-    expect(notifications[0].title).toBe('Vehicle detected')
+    expect(notifications[0].title).toBe('Too fast for running')
   })
 
   it('does nothing on the web build and never throws without permission', async () => {

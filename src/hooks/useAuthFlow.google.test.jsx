@@ -53,12 +53,15 @@ describe('Google sign-in against the backend', () => {
 
   it("a new sign-in never inherits the previous account's local state", async () => {
     localStorage.setItem('fahhkit_territory_avatar_id', 'old-hero')
+    localStorage.setItem('fahhkit_user', '{"id":"u1"}')
     localStorage.setItem('fahhkit_indoor_run_v1', '{"status":"running"}')
     get.mockResolvedValue({ id: 'u2' })
     const { result } = renderHook(() => useAuthFlow())
     await result.current.finishSignIn({ tokenId: 'jwt-2' })
     expect(localStorage.getItem('fahhkit_territory_avatar_id')).toBeNull()
+    // Not inherited, not destroyed: filed under the account that made it.
     expect(localStorage.getItem('fahhkit_indoor_run_v1')).toBeNull()
+    expect(localStorage.getItem('fahhkit_indoor_run_v1_u1')).not.toBeNull()
   })
 
   it('logout: signs the Google account out, clears the session, the indoor draft and the coin balance', async () => {

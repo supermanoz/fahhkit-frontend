@@ -71,6 +71,8 @@ export function fightBlockReason({
     (r) =>
       isRaidRecord(r) &&
       r.summary.eventId === eventId &&
+      // A second attack the server refused spent nothing of its own.
+      r.error?.errorCode !== 'RAID_ALREADY_FOUGHT_TODAY' &&
       startedToday(r.summary.startedAt ?? r.createdAt, now)
   )
   if (todays.some((r) => r.status !== 'done')) return 'queued'
@@ -198,11 +200,13 @@ export const RAID_REJECTED_DISCARD_CODES = Object.freeze([
 ])
 export const isRejectedRaidCode = (code) =>
   RAID_REJECTED_DISCARD_CODES.includes(code)
-// A FAILED outbox record whose stored rejection is one of those.
+// A FAILED outbox record that can never be (or never was) today's attack: one
+// of those, or refused because today's attack was already made.
 export const isRejectedRaidRecord = (record) =>
   isRaidRecord(record) &&
   record.status === 'failed' &&
-  isRejectedRaidCode(record.error?.errorCode)
+  (isRejectedRaidCode(record.error?.errorCode) ||
+    record.error?.errorCode === 'RAID_ALREADY_FOUGHT_TODAY')
 
 export const REJECTED_DISCARD_COPY = Object.freeze({
   title: 'Discard this run?',

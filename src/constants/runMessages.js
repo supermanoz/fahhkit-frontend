@@ -15,14 +15,14 @@ export const OVER_SPEED_WARNING_COPY =
   "Your speed is above running pace. Slow down or this run won't count."
 // Short label on the in-run status pill while the warning is up.
 export const OVER_SPEED_STATUS_LABEL = 'Too fast'
-// The warning ran out: the run is thrown away.
-export const OVER_SPEED_DISCARDED_TITLE = 'Vehicle detected'
-export const OVER_SPEED_DISCARDED_COPY = `Your speed was above running pace, so this run was discarded. ${OVER_SPEED_HINT}`
+// Confirmed over-speed: the run is kept and flagged; the server decides.
+export const OVER_SPEED_FLAGGED_TITLE = 'Too fast for running'
+export const OVER_SPEED_FLAGGED_COPY = `Part of your speed was above running pace. Your run is still being recorded and will be saved; it gets checked when it uploads. ${OVER_SPEED_HINT}`
 // Notification bodies (app in the background).
 export const OVER_SPEED_NOTIFICATION_BODY =
   "Your speed is above running pace. Slow down or this run won't count."
-export const OVER_SPEED_DISCARD_NOTIFICATION_BODY =
-  'Your speed was above running pace, so that run was discarded. Try again on foot.'
+export const OVER_SPEED_FLAGGED_NOTIFICATION_BODY =
+  'Part of your run was above running pace. It is kept and will be checked.'
 
 // Server decided (RunProcessingOutcome CHEAT_DETECTED / PvP CHEAT_DETECTED).
 export const SERVER_REJECTED_TITLE = 'Run not counted'

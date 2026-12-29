@@ -72,7 +72,7 @@ describe('raid run + RUN_ALREADY_EXISTS', () => {
     expect((await getOutboxRun('run-plain')).status).toBe(RUN_STATUS.FAILED)
   })
 
-  it('RAID_ALREADY_FOUGHT_TODAY: removed, reported once, never retried, next run still goes', async () => {
+  it('RAID_ALREADY_FOUGHT_TODAY: kept as failed, reported once, never retried, next run still goes', async () => {
     await enqueueRun(raidRec('a', 1))
     await enqueueRun(plainRec('b', 2))
     const send = vi
@@ -87,13 +87,16 @@ describe('raid run + RUN_ALREADY_EXISTS', () => {
       onSynced,
       onRaidDayRejected,
     })
-    expect(await getOutboxRun('a')).toBeUndefined()
+    expect(await getOutboxRun('a')).toMatchObject({
+      status: RUN_STATUS.FAILED,
+      error: { errorCode: 'RAID_ALREADY_FOUGHT_TODAY' },
+    })
     expect(onRaidDayRejected).toHaveBeenCalledTimes(1)
     expect(onRaidDayRejected.mock.calls[0][0].clientRunId).toBe('a')
     // not counted as an accepted run, not a failure
     expect(onSynced).toHaveBeenCalledTimes(1)
     expect(onSynced.mock.calls[0][0].clientRunId).toBe('b')
-    expect(out.failed).toBe(0)
+    expect(out.failed).toBe(1)
     await flushOutbox({ userId: 'u1', send })
     expect(send).toHaveBeenCalledTimes(2) // 'a' was not tried again
   })

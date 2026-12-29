@@ -8,7 +8,12 @@
 //             updatedAt, error: {message,status}|null, result: {id,avgPace}|null,
 //             summary: {mode,distance,duration,startedAt,endedAt,pointCount},
 //             payload: <POST /v1/run body>, meta: {device,...} }
+//
+// Durability: every write goes to IndexedDB and is read back. If that fails,
+// the record is written to localStorage instead and the player is warned; the
+// copy is only removed once a later IndexedDB write has been read back.
 import { getDb, STORE_OUTBOX } from './offlineDb'
+import { clearStorageProblem, reportStorageProblem } from './storageHealth'
 
 export const RUN_STATUS = Object.freeze({
   WAITING: 'waiting',
@@ -17,6 +22,102 @@ export const RUN_STATUS = Object.freeze({
   FAILED: 'failed',
 })
 export const DONE_KEEP_MS = 24 * 60 * 60 * 1000
+
+export const BACKUP_PREFIX = 'fahhkit_outbox_'
+
+function readBackups() {
+  const out = new Map()
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (!key?.startsWith(BACKUP_PREFIX)) continue
+      try {
+        const r = JSON.parse(localStorage.getItem(key))
+        if (r?.clientRunId) out.set(r.clientRunId, r)
+      } catch {
+        // unreadable - left in place, never deleted
+      }
+    }
+  } catch {
+    // storage blocked
+  }
+  return out
+}
+
+function removeBackup(clientRunId) {
+  try {
+    localStorage.removeItem(BACKUP_PREFIX + clientRunId)
+  } catch {
+    // storage blocked
+  }
+}
+
+// A backup only exists when the latest IndexedDB write failed, so it wins a tie.
+const newer = (stored, backup) =>
+  !backup || (stored && stored.updatedAt > backup.updatedAt) ? stored : backup
+
+// Throws only when the record could not be saved anywhere durable.
+async function persist(record) {
+  const id = record.clientRunId
+  let verified = false
+  try {
+    const db = getDb()
+    await db.put(STORE_OUTBOX, id, record)
+    const back = await db.get(STORE_OUTBOX, id)
+    verified =
+      !db.volatile &&
+      back?.updatedAt === record.updatedAt &&
+      back?.status === record.status
+  } catch (e) {
+    console.warn('[outbox] database write failed', e)
+  }
+  if (verified) {
+    removeBackup(id)
+    clearStorageProblem('outbox')
+    return
+  }
+  try {
+    localStorage.setItem(BACKUP_PREFIX + id, JSON.stringify(record))
+  } catch (e) {
+    reportStorageProblem('full', 'outbox')
+    throw e
+  }
+  reportStorageProblem('db', 'outbox')
+}
+
+async function allRecords() {
+  const backups = readBackups()
+  let stored = []
+  try {
+    stored = await getDb().all(STORE_OUTBOX)
+  } catch (e) {
+    console.warn('[outbox] database read failed', e)
+    reportStorageProblem('db', 'outbox')
+  }
+  for (const r of stored) {
+    backups.set(r.clientRunId, newer(r, backups.get(r.clientRunId)))
+  }
+  return [...backups.values()]
+}
+
+async function removeRecord(clientRunId) {
+  try {
+    await getDb().del(STORE_OUTBOX, clientRunId)
+  } catch (e) {
+    console.warn('[outbox] database delete failed', e)
+  }
+  removeBackup(clientRunId)
+}
+
+// "A run was just queued, send it now" (hooks/useRunSync.js).
+const uploadRequests = new Set()
+export function subscribeUploadRequests(fn) {
+  uploadRequests.add(fn)
+  return () => uploadRequests.delete(fn)
+}
+export function requestUpload() {
+  uploadRequests.forEach((fn) => fn())
+}
 
 const listeners = new Set()
 function notify() {
@@ -39,13 +140,20 @@ export async function enqueueRun(record, now = Date.now()) {
     createdAt: record.createdAt ?? now,
     updatedAt: now,
   }
-  await getDb().put(STORE_OUTBOX, full.clientRunId, full)
+  await persist(full)
   notify()
   return full
 }
 
 export async function getOutboxRun(clientRunId) {
-  return getDb().get(STORE_OUTBOX, clientRunId)
+  const backup = readBackups().get(clientRunId)
+  let stored
+  try {
+    stored = await getDb().get(STORE_OUTBOX, clientRunId)
+  } catch (e) {
+    console.warn('[outbox] database read failed', e)
+  }
+  return newer(stored, backup)
 }
 
 // When the run itself ended (the server scores queued runs oldest first, and
@@ -57,7 +165,7 @@ export function runEndedAtMs(r) {
 
 // Oldest run first - the order they were RUN is the order they are sent.
 export async function listOutbox(userId) {
-  const all = await getDb().all(STORE_OUTBOX)
+  const all = await allRecords()
   return all
     .filter((r) => !userId || r.userId === userId)
     .sort(
@@ -71,13 +179,25 @@ export async function updateOutboxRun(clientRunId, patch, now = Date.now()) {
   const current = await getOutboxRun(clientRunId)
   if (!current) return null
   const next = { ...current, ...patch, updatedAt: now }
-  await getDb().put(STORE_OUTBOX, clientRunId, next)
+  await persist(next)
   notify()
   return next
 }
 
+// Late detail (the pedometer's final count) for a run not yet tried.
+export async function patchQueuedRun(clientRunId, { payload, summary }) {
+  const current = await getOutboxRun(clientRunId)
+  if (!current || current.attempts > 0) return null
+  if (![RUN_STATUS.WAITING, RUN_STATUS.FAILED].includes(current.status))
+    return null
+  return updateOutboxRun(clientRunId, {
+    payload: { ...current.payload, ...payload },
+    summary: { ...current.summary, ...summary },
+  })
+}
+
 export async function removeOutboxRun(clientRunId) {
-  await getDb().del(STORE_OUTBOX, clientRunId)
+  await removeRecord(clientRunId)
   notify()
 }
 
@@ -92,13 +212,13 @@ export function retryOutboxRun(clientRunId) {
 }
 
 export async function pruneDone(now = Date.now()) {
-  const all = await getDb().all(STORE_OUTBOX)
+  const all = await allRecords()
   const old = all.filter(
     (r) =>
       r.status === RUN_STATUS.DONE &&
       now - (r.syncedAt ?? r.updatedAt) > DONE_KEEP_MS
   )
-  await Promise.all(old.map((r) => getDb().del(STORE_OUTBOX, r.clientRunId)))
+  await Promise.all(old.map((r) => removeRecord(r.clientRunId)))
   if (old.length) notify()
 }
 
@@ -113,9 +233,7 @@ export function oldestPendingEndedAt(runs) {
   return ts.length ? Math.min(...ts) : null
 }
 
-// What still needs the player's attention / will still be sent.
+// Everything the server has not confirmed: still to be sent, or refused.
 export function pendingCount(runs) {
-  return runs.filter(
-    (r) => r.status === RUN_STATUS.WAITING || r.status === RUN_STATUS.UPLOADING
-  ).length
+  return runs.filter((r) => r.status !== RUN_STATUS.DONE).length
 }

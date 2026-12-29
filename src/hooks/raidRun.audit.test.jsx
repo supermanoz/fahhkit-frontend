@@ -32,7 +32,7 @@ vi.mock('../utils/runNotification', () => ({
 vi.mock('../utils/vehicleAlerts', () => ({
   VEHICLE_NOTIFICATION_HEADER: 'Vehicle detected',
   alertVehicleWarning: vi.fn(),
-  alertVehicleDiscarded: vi.fn(),
+  alertVehicleFlagged: vi.fn(),
   resetVehicleAlertCooldown: vi.fn(),
 }))
 vi.mock('../state/raidStore', () => ({

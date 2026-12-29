@@ -84,6 +84,14 @@ export async function createRun(data) {
       timeoutMs,
       noFallbackOnTimeout: true,
     })
+    // A 2xx without a run id (captive portal, proxy page) saved nothing.
+    if (created?.id == null)
+      throw new ApiError(
+        'The server did not confirm the run.',
+        0,
+        null,
+        'bad-response'
+      )
     logEvent(
       'upload',
       `#${n} OK 200 ${kb(bytes)}${gz ? ' gz' : ''} ${pts} ${Date.now() - started}ms`

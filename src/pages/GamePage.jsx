@@ -55,7 +55,7 @@ import {
   OVER_SPEED_WARNING_COPY,
   OVER_SPEED_WARNING_TITLE,
 } from '../constants/runMessages'
-import { describeGpsShortfall } from '../utils/runIssues'
+
 import AthleteTerritoryProfilePanel from '../components/AthleteTerritoryProfilePanel'
 import TerritoryPopup from '../components/TerritoryPopup'
 import ErrorBoundary from '../components/ErrorBoundary'
@@ -94,19 +94,13 @@ import { useGameSocket } from '../hooks/useGameSocket'
 import { useMailbox } from '../hooks/useMailbox'
 import { mySide, partyOf, usePvp } from '../hooks/usePvp'
 import { useClubWarWatch } from '../hooks/useClubWarWatch'
-import {
-  ApiError,
-  isAdmin,
-  isNetworkError,
-  resolveFileUrl,
-} from '../api/client'
+import { ApiError, isAdmin, resolveFileUrl } from '../api/client'
 import { createRun, getRun, getRuns, getRunScore } from '../api/runs'
 import {
   RUN_ACTION,
   SLOW_PROCESSING_SECONDS,
   describeRunOutcome,
   describeUploadError,
-  uploadErrorText,
 } from '../utils/runResultMessages'
 import { LATE_TERRITORY_COPY, isLateForTerritory } from '../utils/runLate'
 import {
@@ -207,12 +201,8 @@ import {
   checkLoopBeforeSubmit,
   preSubmitCopy,
   diagnoseLoop,
-  openLoopHint,
   getTerritoryRules,
   initTerritoryRules,
-  isLoopOpen,
-  LoopRejection,
-  minAreaHint,
   subscribeTerritoryRules,
 } from '../game/territoryRules'
 import {
@@ -225,6 +215,7 @@ import {
   haversineDistance,
   markRunClosed,
 } from '../utils/run'
+import { localShortfall } from '../utils/finishedRun'
 import { playSfx } from '../utils/gameSound'
 import { resumeAudio, routeElement } from '../utils/audioGraph'
 import { useAudioVolumes } from '../hooks/useAudioVolumes'
@@ -435,9 +426,6 @@ import {
   fightBlockCopy,
   ATTACKED_TODAY_BLOCKS,
   ATTACKED_TODAY_MESSAGE,
-  alreadyAttackedToday,
-  alreadyUploaded,
-  canDiscardRaidRun,
   fightBlockReason,
   isRaidRecord,
   isRaidRun,
@@ -453,7 +441,6 @@ import {
 import RaidFightConfirm from '../components/raid/RaidFightConfirm'
 import RaidFightView from '../components/raid/RaidFightView'
 import { setRaidDamageSlot } from '../utils/raidDamageSlot'
-import RaidRejectedDiscardConfirm from '../components/raid/RaidRejectedDiscardConfirm'
 import RaidChip from '../components/raid/RaidChip'
 import { RaidSoonChip, RaidSoonDialog } from '../components/raid/RaidComingSoon'
 import RaidDefeatPopup from '../components/raid/RaidDefeatPopup'
@@ -470,18 +457,12 @@ import {
   useReportRunActive,
 } from '../hooks/useServerStatus'
 import {
-  enqueueRun,
   pendingCount,
   oldestPendingEndedAt,
   removeOutboxRun,
   retryOutboxRun,
 } from '../utils/runOutbox'
-import {
-  buildRunMeta,
-  buildRunPayload,
-  buildRunSummary,
-  stepsForPayload,
-} from '../utils/runPayload'
+import { stepsForPayload } from '../utils/runPayload'
 import OfflineRunSavedModal from '../components/OfflineRunSavedModal'
 import IndoorRunScreen from '../components/IndoorRunScreen'
 import TrainingStartSheet from '../components/TrainingStartSheet'
@@ -788,7 +769,6 @@ function GamePageInner() {
   const [trainingSheetOpen, setTrainingSheetOpen] = useState(false)
   const [stepsPromptOpen, setStepsPromptOpen] = useState(false)
   const stepsPromptNextRef = useRef(null)
-  const [indoorBusy, setIndoorBusy] = useState(false)
   perf.render('GamePage')
   // A full reload (not just clearing the token + re-rendering) is
   // deliberate here - this page holds dozens of pieces of React state tied
@@ -1294,7 +1274,6 @@ function GamePageInner() {
   const [mapStyleId, setMapStyleId] = useState(
     () => loadMapStyleId() || MAP_STYLES[0].id
   )
-  const [saving, setSaving] = useState(false)
   // "Run saved" popup for a run queued while offline.
   const [offlineSavedRun, setOfflineSavedRun] = useState(null)
   // The PvP post-run popup (components/PvpResultPopup): one session per
@@ -1304,8 +1283,9 @@ function GamePageInner() {
   pvpSessionRef.current = pvpSession
   // HUD coin value while the popup counts the balance up (null = real value).
   const [pvpHudCoins, setPvpHudCoins] = useState(null)
-  const pvpSubmitInFlightRef = useRef(false)
-  const pvpAutoSubmitRef = useRef(null)
+  // Runs finished on this screen, by clientRunId: their upload gets the full
+  // post-run flow (result card), not the "offline run submitted" toast.
+  const finishedRunsRef = useRef(new Map())
   // Uploads queued runs whenever it can (online again, app foreground, app
   // start, right after login) and exposes them for the Pending runs list.
   const syncedBatchRef = useRef({ items: [], timer: null })
@@ -1315,25 +1295,6 @@ function GamePageInner() {
     onSynced: handleSyncedRun,
     onRaidDayRejected: handleRaidDayRejected,
   })
-  // A run that ENDS (or is found stopped after an app kill) while offline goes
-  // straight to the outbox. Runs below the minimum keep the normal card, which
-  // explains why they won't count.
-  const autoQueuedRef = useRef(new Set())
-  useEffect(() => {
-    const run = tracker.pendingRun
-    if (!run || !offline || !user?.id) return
-    if (
-      run.distance < MIN_VALID_RUN_DISTANCE_METERS ||
-      run.duration < MIN_VALID_RUN_DURATION_SECONDS
-    ) {
-      return
-    }
-    const id = buildRunPayload(run).clientRunId
-    if (autoQueuedRef.current.has(id)) return
-    autoQueuedRef.current.add(id)
-    queueRunForUpload(run)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- queue once per run
-  }, [tracker.pendingRun, offline, user?.id])
   const [saveError, setSaveError] = useState(null)
   const [runResult, setRunResult] = useState(null)
   const [gpsErrorDismissed, setGpsErrorDismissed] = useState(false)
@@ -1503,12 +1464,19 @@ function GamePageInner() {
   )
   const liveLoopOpen = liveLoopCheck != null
   const endClickedRef = useRef(false)
+  const liveTooShort = Boolean(
+    localShortfall({
+      distance: tracker.distance,
+      duration: tracker.elapsedSeconds,
+    })
+  )
   // End: a Conquer run whose loop isn't closed gets the "Loop not closed yet"
   // popup INSTEAD of "End this run?" (one popup, never two).
   function handleRequestEnd() {
     endClickedRef.current = false
     setConfirmAction(
       tracker.status === 'tracking' &&
+        !liveTooShort &&
         liveRunIsConquer &&
         checkLoopBeforeSubmit(tracker.path, { rules: getTerritoryRules() })
         ? 'loop'
@@ -1528,7 +1496,6 @@ function GamePageInner() {
   // submit anyway or go back out and close it. Reset to false every time
   // End is confirmed (see the end-confirm button below), so a fresh draft
   // always gets its own first look at the warning.
-  const [loopWarningDismissed, setLoopWarningDismissed] = useState(false)
   // Guards the auto-finish-on-target-distance effect below so it fires at
   // most once per race, keyed by challenge id (effects can re-run before
   // tracker.status actually flips to 'idle').
@@ -1649,19 +1616,12 @@ function GamePageInner() {
     else handleStartTraining()
   }
 
-  // The confirm screen's "Save run": the run joins the normal pending-run
-  // path (same submit, same offline outbox, same retry card), then the
-  // indoor screen is done.
-  async function handleIndoorSubmit(result) {
+  // The confirm screen's "Save run": the run joins the upload queue like any
+  // other finished run, then the indoor screen is done.
+  function handleIndoorSubmit(result) {
     if (!result?.run) return
-    setIndoorBusy(true)
-    try {
-      tracker.adoptRun(result.run)
-      await attemptSubmit(result.run)
-    } finally {
-      setIndoorBusy(false)
-      indoor.clear()
-    }
+    tracker.adoptRun(result.run)
+    indoor.clear()
   }
 
   // Tap the countdown to back out - nothing starts (the queued start
@@ -1998,17 +1958,6 @@ function GamePageInner() {
       setPvpSession((s) => (s ? { ...s, dismissed: false } : s))
     }
   }, [pvpSession?.dismissed, pvpFollow.view.resolved])
-  // A race ended by hand (End -> Yes, End) submits itself, like the
-  // auto-finish at the target distance already did.
-  useEffect(() => {
-    const run = tracker.pendingRun
-    if (!run?.challengeId || saving || offline) return
-    const key = run.clientRunId || run.startedAt
-    if (pvpAutoSubmitRef.current === key) return
-    pvpAutoSubmitRef.current = key
-    attemptSubmit(run)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per run
-  }, [tracker.pendingRun])
   function closePvpPopup() {
     const s = pvpSession
     if (!s) return
@@ -2026,7 +1975,7 @@ function GamePageInner() {
 
   // Run-processing outcomes pushed over the socket, keyed by run id - the
   // push can land before OR after createRun() resolves, so it's parked here
-  // and checked from both sides (onRunProcessed and attemptSubmit).
+  // and checked from both sides (onRunProcessed and presentSubmittedRun).
   const runOutcomesRef = useRef({})
   // The run whose result toast is currently showing; once its outcome is
   // known, the territory-event poll for it stops early.
@@ -2816,8 +2765,6 @@ function GamePageInner() {
   const [raidFightConfirm, setRaidFightConfirm] = useState(null)
   const [raidFightBusy, setRaidFightBusy] = useState(false)
   const raidFightStartingRef = useRef(false)
-  // Discard of a raid run the server refused for good: needs a confirm.
-  const [raidRejectConfirm, setRaidRejectConfirm] = useState(false)
   // The screen closes by itself when it can no longer be shown (a run starts,
   // the raid goes away, sign-out) so the flag never lingers and blocks popups.
   const raidScreenGone =
@@ -4181,6 +4128,19 @@ function GamePageInner() {
   // Plain territory draw - same "3 2 1 GO" pre-run countdown as PvP races
   // and guided route runs (see beginCountdownThenStart).
   function handleStartRun() {
+    // A run that could not be queued yet is saved first, never written over.
+    if (tracker.pendingRun) {
+      if (localShortfall(tracker.pendingRun)) {
+        setTooShortLater(null)
+        return
+      }
+      tracker.retryPendingRun()
+      toast.push('Saving your last run first.', {
+        type: 'info',
+        duration: 4000,
+      })
+      return
+    }
     if (territoryStartBlocked(handleStartRun)) return
     // Up front, before the run: a Conquer run only claims land if it reaches
     // the server within 7 days of ending.
@@ -4340,25 +4300,6 @@ function GamePageInner() {
     raidFeed.refresh({ fresh: true })
   }
 
-  // Upload answered RUN_ALREADY_EXISTS for a raid run: the server already has
-  // the player's run, so it is uploaded - close it out like a saved run.
-  async function finishRaidAlreadyUploaded(
-    run,
-    message = 'Your boss fight was already counted'
-  ) {
-    if (user?.id) noteRaidAttack(user.id, run.eventId, run.startedAt)
-    markRunClosed(run.clientRunId)
-    await discardDraft()
-    setSaving(false)
-    setSaveError(null)
-    toast.push(message, {
-      type: message === ATTACKED_TODAY_MESSAGE ? 'info' : 'success',
-      duration: 4500,
-    })
-    await raidFeed.refresh({ fresh: true })
-    setRaidOpen(true)
-  }
-
   // A raid reward was claimed: coins / XP / heroes / shop items may all have
   // changed, so re-read them (the existing refreshers), then the raid itself
   // (the "choice waiting" flag goes away).
@@ -4367,19 +4308,6 @@ function GamePageInner() {
     refreshProfile()
     refreshOwnedItems()
     raidFeed.refresh({ fresh: true })
-  }
-
-  // A recorded raid run is the player's one run: never thrown away - except
-  // one the phone itself can never upload (too short), which the server never
-  // sees and which would otherwise block every other run from starting.
-  function raidDiscardOk(run, errorCode = null) {
-    if (!isRaidRun(run)) return true
-    return canDiscardRaidRun({
-      errorCode,
-      localIssue:
-        run.distance < MIN_VALID_RUN_DISTANCE_METERS ||
-        run.duration < MIN_VALID_RUN_DURATION_SECONDS,
-    })
   }
 
   // "Run This Route" on the viewingRoute toast - same plain loop run as
@@ -4938,16 +4866,9 @@ function GamePageInner() {
     )
   }
 
-  function discardDraft() {
-    return tracker.clearPendingRun()
-  }
-
   // Everything the player sees after a run was accepted by the server: the
   // result card (territory check / "Run saved!" / war points), then XP rewards.
-  // Shared by a normal Submit and by an offline run that just finished
-  // uploading (fromQueue: that one must not touch the draft/saving state of
-  // whatever else is on screen).
-  function presentSubmittedRun(run, created, submittedAt, { fromQueue }) {
+  function presentSubmittedRun(run, created, submittedAt) {
     if (isRaidRun(run) && user?.id) {
       noteRaidAttack(user.id, run.eventId, run.startedAt)
     }
@@ -4984,10 +4905,6 @@ function GamePageInner() {
       }
       setPvpSession(next)
       savePvpSession(next)
-      if (!fromQueue) {
-        discardDraft()
-        setSaving(false)
-      }
       return
     }
     const isWar = Boolean(run.clubWarId)
@@ -5046,10 +4963,6 @@ function GamePageInner() {
         )
       })
       .catch(() => {})
-    if (!fromQueue) {
-      discardDraft()
-      setSaving(false)
-    }
     // Territory is only ever evaluated for a plain Conquer run. A PvP
     // race, Club War entry or Training run skips the territory poll
     // entirely instead of showing "Checking your territory…" for a check
@@ -5089,41 +5002,69 @@ function GamePageInner() {
     }
   }
 
-  // Offline (or the upload could not reach the server): the run goes to the
-  // outbox - the durable, per-account queue - and the player gets the "Run
-  // saved" popup. Nothing is lost and nothing is submitted twice.
-  async function queueRunForUpload(run) {
-    if (!user?.id) return
-    // offline: true - queued because the upload could not go out now.
-    const payload = buildRunPayload(run, { offline: true })
-    if (isRaidRun(run)) noteRaidAttack(user.id, run.eventId, run.startedAt)
-    const record = await enqueueRun({
-      clientRunId: payload.clientRunId,
-      userId: user.id,
-      payload,
-      summary: buildRunSummary(run),
-      meta: buildRunMeta({ heroId: activeHeroId ?? null }),
-    })
-    await tracker.clearPendingRun()
-    setSaving(false)
+  // stop() has queued the run (useRunSync uploads it). Say what is happening.
+  useEffect(() => {
+    if (!tracker.finished) return
+    const { run, record } = tracker.finished
+    tracker.clearFinished()
+    // A run ended offline uploads later with just a toast; a race still needs
+    // its result followed.
+    if (!offline || run.challengeId)
+      finishedRunsRef.current.set(record.clientRunId, run)
     setSaveError(null)
+    setRunScoreBreakdown(null)
+    setStreakUp(null)
     if (run.challengeId) {
-      // PvP needs a connection for its result: say so in the PvP popup (the
-      // run itself is safe in the outbox and uploads by itself).
-      setPvpSession((s) => ({
-        ...(s || {
-          userId: user.id,
-          challengeId: run.challengeId,
-          runId: null,
-          opponentName: null,
-          balanceBefore: fahhcoin ?? null,
-          run: { distance: run.distance, duration: run.duration },
-        }),
-        status: 'offline',
-      }))
+      const known = pvp.challenges.find((c) => c.id === run.challengeId)
+      setPvpSession({
+        userId: user?.id ?? null,
+        challengeId: run.challengeId,
+        runId: null,
+        opponentName: known ? mySide(known, user?.id).opponentName : null,
+        balanceBefore: fahhcoin ?? null,
+        run: { distance: run.distance, duration: run.duration },
+        status: offline ? 'offline' : 'submitting',
+        dismissed: false,
+      })
       return
     }
-    setOfflineSavedRun(record)
+    if (offline) setOfflineSavedRun(record)
+    else toast.push('Uploading your run…', { type: 'info', duration: 2500 })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per run
+  }, [tracker.finished])
+
+  // A just-finished run whose upload failed: say why, once. It stays queued.
+  const reportedFailureRef = useRef(new Set())
+  useEffect(() => {
+    for (const record of runSync.runs) {
+      const id = record.clientRunId
+      const run = finishedRunsRef.current.get(id)
+      const e = record.error
+      if (!run || !e || reportedFailureRef.current.has(id)) continue
+      if (record.status !== 'failed' && record.status !== 'waiting') continue
+      if (e.errorCode === 'RAID_ALREADY_FOUGHT_TODAY') continue
+      reportedFailureRef.current.add(id)
+      const model = describeUploadError({
+        status: e.status ?? 0,
+        errorCode: e.errorCode,
+      })
+      if (run.challengeId) {
+        setPvpSession((s) =>
+          s ? { ...s, status: 'error', error: e.message } : s
+        )
+        continue
+      }
+      setSaveError({
+        ...model,
+        actions: model.actions.filter((a) => a !== RUN_ACTION.DISCARD),
+        uploadId: id,
+      })
+    }
+  }, [runSync.runs])
+
+  async function retryUpload(clientRunId) {
+    await retryOutboxRun(clientRunId)
+    runSync.flush({ force: true })
   }
 
   // An outbox run was accepted by the server (it uploaded in the background).
@@ -5132,6 +5073,12 @@ function GamePageInner() {
   // for a moment, then ONE summary toast is shown and only the newest run gets
   // the full result flow.
   function handleSyncedRun(record, created) {
+    const fresh = finishedRunsRef.current.get(record.clientRunId)
+    if (fresh && !created?.alreadyExisted) {
+      finishedRunsRef.current.delete(record.clientRunId)
+      presentSynced(fresh, created)
+      return
+    }
     const batch = syncedBatchRef.current
     batch.items.push({ record, created })
     clearTimeout(batch.timer)
@@ -5170,20 +5117,7 @@ function GamePageInner() {
         duration: 4500,
       })
     }
-    resetMyRunsPagination()
-    if (tracker.status === 'tracking') {
-      // Mid-run: just refresh the numbers, no popups over the run.
-      refreshProfile()
-      return
-    }
-    runXpBeforeRef.current = profile
-      ? {
-          level: profile.level,
-          xp: profile.xp,
-          streak: streakOf(profile.streakCount),
-        }
-      : null
-    presentSubmittedRun(
+    presentSynced(
       {
         points: record.payload.points,
         distance: record.payload.distance,
@@ -5198,10 +5132,26 @@ function GamePageInner() {
         isIndoor: record.summary.isIndoor,
         stepCount: record.payload.steps,
       },
-      created,
-      new Date(),
-      { fromQueue: true }
+      created
     )
+  }
+
+  function presentSynced(run, created) {
+    resetMyRunsPagination()
+    if (tracker.status === 'tracking') {
+      // Mid-run: just refresh the numbers, no popups over the run.
+      refreshProfile()
+      return
+    }
+    setSaveError(null)
+    runXpBeforeRef.current = profile
+      ? {
+          level: profile.level,
+          xp: profile.xp,
+          streak: streakOf(profile.streakCount),
+        }
+      : null
+    presentSubmittedRun(run, created, new Date())
   }
 
   // A problem found on the phone before anything was sent (GPS too weak, run
@@ -5214,121 +5164,8 @@ function GamePageInner() {
       why,
       todo,
       details: null,
-      actions: [RUN_ACTION.DISCARD, RUN_ACTION.OK],
+      actions: [RUN_ACTION.OK],
       retryable: false,
-    }
-  }
-
-  async function attemptSubmit(pendingRun) {
-    // Lost to the phone's GPS (not the player): say so, neutrally, with a
-    // way to try again - never the "warm-up" or any fraud wording.
-    const gpsIssue =
-      pendingRun.distance < MIN_VALID_RUN_DISTANCE_METERS
-        ? describeGpsShortfall(pendingRun)
-        : null
-    if (gpsIssue) {
-      setSaveError(localRunIssue(gpsIssue.title, gpsIssue.message, ''))
-      return
-    }
-    if (pendingRun.distance < MIN_VALID_RUN_DISTANCE_METERS) {
-      setSaveError(
-        localRunIssue(
-          "That's a warm-up, not a run",
-          `Only ${formatMeters(pendingRun.distance)} covered; ${MIN_VALID_RUN_DISTANCE_METERS} m needed.`,
-          'Go again when ready.'
-        )
-      )
-      return
-    }
-    if (pendingRun.duration < MIN_VALID_RUN_DURATION_SECONDS) {
-      setSaveError(
-        localRunIssue(
-          "That's a warm-up, not a run",
-          `Only ${formatDuration(pendingRun.duration)} recorded; ${MIN_VALID_RUN_DURATION_SECONDS} s needed.`,
-          'Go again when you are ready.'
-        )
-      )
-      return
-    }
-    const isPvpRun = Boolean(pendingRun.challengeId)
-    if (isPvpRun) {
-      // One submit at a time (auto-finish and the draft effect can both
-      // fire); the popup shows "Calculating..." straight away.
-      if (pvpSubmitInFlightRef.current) return
-      pvpSubmitInFlightRef.current = true
-      const known = pvp.challenges.find((c) => c.id === pendingRun.challengeId)
-      setPvpSession({
-        userId: user?.id ?? null,
-        challengeId: pendingRun.challengeId,
-        runId: null,
-        opponentName: known ? mySide(known, user?.id).opponentName : null,
-        balanceBefore: fahhcoin ?? null,
-        run: { distance: pendingRun.distance, duration: pendingRun.duration },
-        status: 'submitting',
-        dismissed: false,
-      })
-    }
-    setSaving(true)
-    setSaveError(null)
-    setRunScoreBreakdown(null)
-    setStreakUp(null)
-    const submittedAt = new Date()
-    runXpBeforeRef.current = profile
-      ? {
-          level: profile.level,
-          xp: profile.xp,
-          streak: streakOf(profile.streakCount),
-        }
-      : null
-    try {
-      // clientRunId is stable per recorded run (created at run start and
-      // persisted with it), so a retry after a lost response - or after the
-      // app was closed - returns the run the server already created instead of
-      // counting it twice. The backend scopes this id per user.
-      const created = await createRun(buildRunPayload(pendingRun))
-      presentSubmittedRun(pendingRun, created, submittedAt, {
-        fromQueue: false,
-      })
-    } catch (err) {
-      runXpBeforeRef.current = null
-      // A boss-raid run the server already has counts as uploaded (never an
-      // error, never a second try).
-      if (isRaidRun(pendingRun) && alreadyUploaded(err)) {
-        await finishRaidAlreadyUploaded(pendingRun)
-        return
-      }
-      // Already attacked today: done the same way (closed, never retried),
-      // with a calm message instead of "counted".
-      if (isRaidRun(pendingRun) && alreadyAttackedToday(err)) {
-        await finishRaidAlreadyUploaded(pendingRun, ATTACKED_TODAY_MESSAGE)
-        return
-      }
-      // No connection: not a failure - the run goes to the outbox and uploads
-      // by itself when the connection is back.
-      if (isNetworkError(err) && user?.id) {
-        await queueRunForUpload(pendingRun)
-        return
-      }
-      if (isPvpRun) {
-        // The popup shows the error + "Try again"; the run stays saved.
-        setPvpSession((s) =>
-          s
-            ? {
-                ...s,
-                status: 'error',
-                error: uploadErrorText(err),
-              }
-            : s
-        )
-        setSaving(false)
-        return
-      }
-      // Deliberately not clearing the pending run - it stays saved (see
-      // useRunTracker) so "Retry Save" works even after closing the app.
-      setSaveError(describeUploadError(err))
-      setSaving(false)
-    } finally {
-      pvpSubmitInFlightRef.current = false
     }
   }
 
@@ -5741,6 +5578,12 @@ function GamePageInner() {
   const showGpsError = Boolean(gpsStatusMessage) && !gpsErrorDismissed
 
   const pendingRun = tracker.pendingRun
+  // The loop drawn on the map: the run whose result is on screen.
+  const pendingTooShort = Boolean(pendingRun && localShortfall(pendingRun))
+  const [tooShortLater, setTooShortLater] = useState(null)
+  const reviewedRun =
+    pendingRun ??
+    (runResult && completedRun?.points?.length ? completedRun : null)
   // What the server will decide for this exact track (same filters, loop
   // builder and area math - game/territoryRules.js). Re-evaluated when the
   // server's rule constants change.
@@ -5752,63 +5595,15 @@ function GamePageInner() {
   useEffect(() => {
     initTerritoryRules(fetchTerritoryRules)
   }, [])
-  const draftEval = useMemo(
+  const reviewRing = useMemo(
     () =>
-      pendingRun
-        ? {
-            result: diagnoseLoop(pendingRun.points, {
-              // the server derives avg pace from the submitted distance/duration
-              avgPaceMinutesPerKm:
-                pendingRun.distance > 0 && pendingRun.duration
-                  ? pendingRun.duration / 60 / (pendingRun.distance / 1000)
-                  : null,
-              rules: territoryRules,
-            }),
-            open:
-              pendingRun.points.length >= 2 &&
-              isLoopOpen(pendingRun.points, territoryRules),
-          }
+      reviewedRun
+        ? (diagnoseLoop(reviewedRun.points, {
+            rules: territoryRules,
+          }).ring ?? null)
         : null,
-    [pendingRun, territoryRules]
+    [reviewedRun, territoryRules]
   )
-  // Server would refuse this loop for size/shape even though it closes.
-  // A lasso: the track never ends near its start but a loop on its own path
-  // closes (server: `subLoop`). Too small -> same "too small" wording as any
-  // other thin loop, with that loop's own area.
-  const draftSubLoop = draftEval?.open
-    ? (draftEval.result.subLoop ?? null)
-    : null
-  const draftSubLoopArea = draftSubLoop?.areaSqMeters ?? null
-  // Area / perimeter the server will store when the loop is valid; otherwise
-  // a plain estimate of the drawn shape.
-  const draftArea =
-    draftSubLoopArea ??
-    draftEval?.result.areaSqMeters ??
-    (pendingRun ? polygonAreaSqMeters(pendingRun.points) : 0)
-  const draftPerimeter =
-    draftEval?.result.perimeterMeters ??
-    (pendingRun ? loopPerimeterMeters(pendingRun.points) : 0)
-  const draftThinReason =
-    draftSubLoopArea != null
-      ? LoopRejection.AREA_TOO_SMALL
-      : draftEval && !draftEval.open
-        ? [
-            LoopRejection.NOT_ENOUGH_POINTS,
-            LoopRejection.AREA_TOO_SMALL,
-            LoopRejection.INVALID_GEOMETRY_AFTER_REPAIR,
-          ].includes(draftEval.result.outcome)
-          ? draftEval.result.outcome
-          : null
-        : null
-  const draftLooksThin = Boolean(draftThinReason)
-  // Same rule the server applies (closure distance, or a closing sub-loop) -
-  // flagged right when the run ends rather than discovered after the server
-  // quietly doesn't count it as territory.
-  const draftLoopOpen = Boolean(draftEval?.open) && draftSubLoopArea == null
-  // Territory UI for the finished-but-unsubmitted run: Conquer only.
-  const pendingIsTerritory = pendingRun
-    ? isTerritoryMode(postRunModeOf(pendingRun))
-    : false
 
   const allMenuTabs = [
     { id: 'leaderboard', label: 'Leaderboard', Icon: IconTrophy, tone: 'gold' },
@@ -5945,9 +5740,8 @@ function GamePageInner() {
     if (raceProgress < 1) return
     if (autoFinishedRaceIdRef.current === raceChallenge.id) return
     autoFinishedRaceIdRef.current = raceChallenge.id
-    const result = tracker.stop()
-    attemptSubmit(result)
-    // tracker.stop/attemptSubmit are stable enough across a run's lifetime
+    tracker.stop()
+    // tracker.stop is stable enough across a run's lifetime
     // that re-running this on their identity isn't needed - only the race
     // progress actually crossing the finish line should retrigger it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -6300,7 +6094,6 @@ function GamePageInner() {
       completedRun,
       saveError,
       raidFightConfirm,
-      raidRejectConfirm,
     }),
   }
   const weatherAllowed =
@@ -6558,8 +6351,8 @@ function GamePageInner() {
           // drawing one.
           routeAnchorPoint={viewingRoute?.points?.[0] || null}
           reviewRun={
-            pendingRun && pendingIsTerritory
-              ? { claimRing: draftEval?.result.ring ?? null }
+            reviewedRun && !reviewedRun.isTraining && !reviewedRun.isRace
+              ? { claimRing: reviewRing }
               : null
           }
           onParcelClick={handleParcelClick}
@@ -6755,7 +6548,6 @@ function GamePageInner() {
       {indoor.active && (
         <IndoorRunScreen
           run={indoor}
-          busy={indoorBusy}
           onSubmit={handleIndoorSubmit}
           onOpenSettings={() => openAppSettings().catch(() => {})}
         />
@@ -6845,19 +6637,6 @@ function GamePageInner() {
           onClaimed={handleRaidRewardClaimed}
         />
       )}
-      <RaidRejectedDiscardConfirm
-        open={raidRejectConfirm}
-        onCancel={() => setRaidRejectConfirm(false)}
-        onConfirm={() => {
-          setRaidRejectConfirm(false)
-          setSaveError(null)
-          // The server refused it before saving: the attack was not spent.
-          if (isRaidRun(pendingRun) && user?.id) {
-            clearRaidAttack(user.id, pendingRun.eventId)
-          }
-          discardDraft()
-        }}
-      />
       {RAID_ENABLED && (
         <RaidFightConfirm
           raid={raidFightConfirm}
@@ -7082,6 +6861,7 @@ function GamePageInner() {
       <ConnectionBanner
         enabled={gameReady && !introPlaying}
         waiting={pendingCount(runSync.runs)}
+        failed={runSync.runs.filter((r) => r.status === 'failed').length}
         oldestQueuedEndedAt={oldestPendingEndedAt(runSync.runs)}
         territoryUpdatedAt={territoryStaleAt}
         onOpen={() => {
@@ -7390,8 +7170,8 @@ function GamePageInner() {
       <VehicleAlert
         vehicleState={tracker.vehicleState}
         warningDeadline={tracker.vehicleWarningDeadline}
-        discarded={tracker.vehicleDiscarded}
-        onDismissDiscard={tracker.dismissVehicleDiscarded}
+        flagged={tracker.vehicleFlagged}
+        onDismissFlagged={tracker.dismissVehicleFlagged}
       />
 
       {/* Google Maps' own run-mode location control, shown as soon as the
@@ -7617,111 +7397,31 @@ function GamePageInner() {
           </>
         )}
 
-        {pendingRun && (
+        {pendingRun && !pendingTooShort && (
           <>
             <div className="game-controls-stats">
-              {pendingIsTerritory ? (
-                <>
-                  <span className="game-stat">
-                    <span className="game-stat-value">
-                      <AreaText value={draftArea} />
-                    </span>
-                    <span className="game-stat-label">Loop Area</span>
-                  </span>
-                  <span className="game-stat">
-                    <span className="game-stat-value">
-                      {formatMeters(draftPerimeter)}
-                    </span>
-                    <span className="game-stat-label">Perimeter</span>
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="game-stat">
-                    <span className="game-stat-value">
-                      {formatMeters(pendingRun.distance)}
-                    </span>
-                    <span className="game-stat-label">Distance</span>
-                  </span>
-                  <span className="game-stat">
-                    <span className="game-stat-value">
-                      {formatDuration(pendingRun.duration)}
-                    </span>
-                    <span className="game-stat-label">Time</span>
-                  </span>
-                </>
-              )}
+              <span className="game-stat">
+                <span className="game-stat-value">
+                  {formatMeters(pendingRun.distance)}
+                </span>
+                <span className="game-stat-label">Distance</span>
+              </span>
+              <span className="game-stat">
+                <span className="game-stat-value">
+                  {formatDuration(pendingRun.duration)}
+                </span>
+                <span className="game-stat-label">Time</span>
+              </span>
             </div>
-            {confirmAction === 'discard' ? (
-              <div className="game-controls-confirm">
-                <p className="game-controls-confirm-text">
-                  Discard this run? It won&apos;t be saved.
-                </p>
-                <div className="game-controls-actions">
-                  <GameButton
-                    variant="neutral"
-                    onClick={() => setConfirmAction(null)}
-                  >
-                    Keep It
-                  </GameButton>
-                  <GameButton
-                    variant="danger"
-                    onClick={() => {
-                      setConfirmAction(null)
-                      discardDraft()
-                    }}
-                  >
-                    Yes, Discard
-                  </GameButton>
-                </div>
-              </div>
-            ) : (
-              <div className="game-controls-actions">
-                <GameButton
-                  size="lg"
-                  fullWidth
-                  onClick={() => attemptSubmit(pendingRun)}
-                  disabled={saving}
-                >
-                  {saving ? 'Submitting…' : 'Submit Run'}
-                </GameButton>
-                {raidDiscardOk(pendingRun) && (
-                  <GameButton
-                    variant="danger"
-                    size="lg"
-                    fullWidth
-                    onClick={() => setConfirmAction('discard')}
-                    disabled={saving}
-                  >
-                    Discard
-                  </GameButton>
-                )}
-              </div>
-            )}
-            {!raidDiscardOk(pendingRun) && (
-              <p className="game-controls-hint">
-                This is your one boss fight. Submit it to land your hit.
-              </p>
-            )}
-            {!pendingIsTerritory ? null : draftLoopOpen ? (
-              <p className="game-controls-hint game-controls-hint-warn">
-                This loop isn&apos;t closed —{' '}
-                {openLoopHint(draftSubLoop, territoryRules)} Your capture might
-                not count otherwise.
-              </p>
-            ) : (
-              draftLooksThin && (
-                <p className="game-controls-hint game-controls-hint-warn">
-                  {draftThinReason === LoopRejection.AREA_TOO_SMALL &&
-                    `This loop only encloses about ${formatArea(draftArea)} — ${minAreaHint(territoryRules)}`}
-                  {draftThinReason === LoopRejection.NOT_ENOUGH_POINTS &&
-                    `Only ${pendingRun.points.length} GPS fixes were recorded — the server needs at least ${territoryRules.minPoints} to draw a loop.`}
-                  {draftThinReason ===
-                    LoopRejection.INVALID_GEOMETRY_AFTER_REPAIR &&
-                    'This route crosses itself too much to make a valid territory. A cleaner loop will do it.'}
-                </p>
-              )
-            )}
+            <div className="game-controls-actions">
+              <GameButton size="lg" fullWidth onClick={tracker.retryPendingRun}>
+                Save Run
+              </GameButton>
+            </div>
+            <p className="game-controls-hint game-controls-hint-warn">
+              This run couldn&apos;t be queued for upload yet. It&apos;s still
+              on this phone.
+            </p>
           </>
         )}
 
@@ -7834,7 +7534,6 @@ function GamePageInner() {
               if (endClickedRef.current) return // double tap
               endClickedRef.current = true
               setConfirmAction(null)
-              setLoopWarningDismissed(false)
               tracker.stop()
             }}
           >
@@ -7846,38 +7545,73 @@ function GamePageInner() {
       <GameModal
         open={confirmAction === 'end' || confirmAction === 'cancel'}
         onClose={() => setConfirmAction(null)}
-        tone={confirmAction === 'cancel' ? 'danger' : 'success'}
+        tone={confirmAction === 'end' && !liveTooShort ? 'success' : 'danger'}
         title={
-          confirmAction === 'cancel' ? 'Discard this run?' : 'End this run?'
+          confirmAction === 'cancel'
+            ? 'Discard this run?'
+            : liveTooShort
+              ? 'Too short, discard?'
+              : 'End this run?'
         }
         overlayClassName="game-end-run-overlay"
       >
         <p className="game-end-run-summary">
           {formatMeters(displayedDistance)} ·{' '}
           {formatDuration(tracker.elapsedSeconds)}
-          {confirmAction === 'end' ? ' will be saved' : ' will be lost'}
+          {confirmAction === 'cancel'
+            ? ' will be lost'
+            : liveTooShort
+              ? ` · a run needs ${MIN_VALID_RUN_DISTANCE_METERS} m and ${MIN_VALID_RUN_DURATION_SECONDS} s`
+              : ' will be saved'}
         </p>
-        {confirmAction === 'end' &&
-          tracker.distance < MIN_VALID_RUN_DISTANCE_METERS && (
-            <p className="game-controls-hint game-controls-hint-warn">
-              This run is very short and may not count.
-            </p>
-          )}
         <GameActions>
           <GameButton variant="neutral" onClick={() => setConfirmAction(null)}>
             Keep Running
           </GameButton>
           <GameButton
-            variant={confirmAction === 'end' ? 'primary' : 'danger'}
+            variant={
+              confirmAction === 'end' && !liveTooShort ? 'primary' : 'danger'
+            }
             onClick={() => {
               setConfirmAction(null)
-              if (confirmAction === 'end') {
-                setLoopWarningDismissed(false)
+              if (confirmAction === 'end' && !liveTooShort) {
                 tracker.stop()
               } else handleCancelTracking()
             }}
           >
-            {confirmAction === 'end' ? 'Yes, End' : 'Yes, Discard'}
+            {confirmAction === 'end' && !liveTooShort
+              ? 'Yes, End'
+              : 'Yes, Discard'}
+          </GameButton>
+        </GameActions>
+      </GameModal>
+
+      {/* A too-short run that stopped without that confirm (restored after an
+          app kill, ended by itself). Kept until Discard is tapped. */}
+      <GameModal
+        open={pendingTooShort && tooShortLater !== pendingRun}
+        onClose={() => setTooShortLater(pendingRun)}
+        tone="danger"
+        title="Too short, discard?"
+        overlayClassName="game-end-run-overlay"
+      >
+        <p className="game-end-run-summary">
+          {formatMeters(pendingRun?.distance ?? 0)} ·{' '}
+          {formatDuration(
+            pendingRun?.elapsedSeconds ?? pendingRun?.duration ?? 0
+          )}{' '}
+          · a run needs {MIN_VALID_RUN_DISTANCE_METERS} m and{' '}
+          {MIN_VALID_RUN_DURATION_SECONDS} s
+        </p>
+        <GameActions>
+          <GameButton
+            variant="neutral"
+            onClick={() => setTooShortLater(pendingRun)}
+          >
+            Not now
+          </GameButton>
+          <GameButton variant="danger" onClick={handleCancelTracking}>
+            Yes, Discard
           </GameButton>
         </GameActions>
       </GameModal>
@@ -7897,50 +7631,15 @@ function GamePageInner() {
               exit={{ opacity: 0, scale: 0.9 }}
             >
               {/* Upload / save problem: same card as a server result, with
-                  Try again (only when it can work), Discard, OK. */}
+                  Try again (only when it can work) and OK. The run stays in
+                  Pending runs; only that list can delete it. */}
               <RunResultCard
-                runResult={{
-                  phase: 'outcome',
-                  model: {
-                    ...saveError,
-                    actions: (() => {
-                      const base = saveError.actions || [RUN_ACTION.OK]
-                      // A raid run the server refused for good: its message
-                      // has no Discard of its own, so add it (confirmed).
-                      const withRejected =
-                        isRaidRun(pendingRun) &&
-                        canDiscardRaidRun({ errorCode: saveError.kind }) &&
-                        !base.includes(RUN_ACTION.DISCARD)
-                          ? [RUN_ACTION.DISCARD, ...base]
-                          : base
-                      return withRejected.filter((a) =>
-                        pendingRun
-                          ? a !== RUN_ACTION.DISCARD ||
-                            raidDiscardOk(pendingRun, saveError.kind)
-                          : a !== RUN_ACTION.RETRY && a !== RUN_ACTION.DISCARD
-                      )
-                    })(),
-                  },
-                }}
+                runResult={{ phase: 'outcome', model: saveError }}
                 run={null}
                 onClose={() => setSaveError(null)}
                 onRetry={() => {
                   setSaveError(null)
-                  attemptSubmit(pendingRun)
-                }}
-                onDiscard={() => {
-                  if (pendingRun && !raidDiscardOk(pendingRun, saveError.kind))
-                    return
-                  // A refused raid run (not a short one): ask first.
-                  if (
-                    isRaidRun(pendingRun) &&
-                    canDiscardRaidRun({ errorCode: saveError.kind })
-                  ) {
-                    setRaidRejectConfirm(true)
-                    return
-                  }
-                  setSaveError(null)
-                  discardDraft()
+                  if (saveError.uploadId) retryUpload(saveError.uploadId)
                 }}
               />
             </motion.div>
@@ -7996,7 +7695,7 @@ function GamePageInner() {
                   saved!" and never mentions territory; only a Conquer run
                   ever shows "Checking your territory...". Copy lives in
                   utils/postRun.js. By the time any phase renders,
-                  attemptSubmit() has already created the run server-side. */}
+                  the upload has already created the run server-side. */}
               <RunResultCard
                 runResult={runResult}
                 run={completedRun}
@@ -8105,8 +7804,13 @@ function GamePageInner() {
               openMenu('race', PVP_SOURCES.ALERT_PILL)
             }}
             onRetry={() => {
-              const run = tracker.pendingRun
-              if (run) attemptSubmit(run)
+              const record = runSync.runs.find(
+                (r) => r.payload?.challengeId === pvpSession.challengeId
+              )
+              if (!record) return
+              reportedFailureRef.current.delete(record.clientRunId)
+              setPvpSession((s) => ({ ...s, status: 'submitting' }))
+              retryUpload(record.clientRunId)
             }}
           />
         )}
@@ -9112,7 +8816,8 @@ function GamePageInner() {
                               runSync.flush()
                             }}
                             onDelete={(id) => {
-                              // A boss-raid run is never deleted.
+                              // A boss-raid run is never deleted, unless it
+                              // did not (and cannot) use the attack.
                               const rec = runSync.runs.find(
                                 (r) => r.clientRunId === id
                               )
@@ -9121,7 +8826,12 @@ function GamePageInner() {
                                 isRejectedRaidRecord(rec)
                               ) {
                                 // A refused raid run did not spend the attack.
-                                if (isRaidRecord(rec) && user?.id) {
+                                if (
+                                  isRaidRecord(rec) &&
+                                  user?.id &&
+                                  rec.error?.errorCode !==
+                                    'RAID_ALREADY_FOUGHT_TODAY'
+                                ) {
                                   clearRaidAttack(user.id, rec.summary.eventId)
                                 }
                                 removeOutboxRun(id)
@@ -9768,53 +9478,6 @@ function GamePageInner() {
             onOpenClubs={handleOpenClubsFromRoutes}
           />
         )}
-      </AnimatePresence>
-
-      {/* One-time nudge right after End, when the GPS path never made it
-          back near its start - draftLoopOpen below is the same client-side
-          hint shown inline under Submit/Discard, just surfaced as a popup
-          so it can't be scrolled past unnoticed. Doesn't block Submit -
-          the run still saves to history either way (see
-          game-claim-toast-saved below). */}
-      <AnimatePresence>
-        {pendingRun &&
-          pendingIsTerritory &&
-          draftLoopOpen &&
-          !loopWarningDismissed && (
-            <motion.div
-              className="game-confirm-overlay"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setLoopWarningDismissed(true)}
-            >
-              <motion.div
-                className="game-confirm-card"
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <p>
-                  <strong>Heads up — your loop&apos;s still open</strong>
-                </p>
-                <p>
-                  {draftSubLoop
-                    ? "Your route didn't close into a usable loop — "
-                    : 'You finished away from where you started — '}
-                  {openLoopHint(draftSubLoop, territoryRules)} Otherwise this
-                  run might not close out as territory. It&apos;ll still be
-                  saved to your run history either way - submit now, or head
-                  back out and close the loop first.
-                </p>
-                <div className="game-confirm-actions">
-                  <GameButton onClick={() => setLoopWarningDismissed(true)}>
-                    Got it
-                  </GameButton>
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
       </AnimatePresence>
 
       <AnimatePresence>

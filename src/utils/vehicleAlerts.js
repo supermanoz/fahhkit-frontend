@@ -4,8 +4,8 @@ import { isNative } from './geo'
 import { isSfxMuted, playSfx } from './gameSound'
 import { VEHICLE_NOTIFY_COOLDOWN_SECONDS } from '../constants/antiCheat'
 import {
-  OVER_SPEED_DISCARD_NOTIFICATION_BODY,
-  OVER_SPEED_DISCARDED_TITLE,
+  OVER_SPEED_FLAGGED_NOTIFICATION_BODY,
+  OVER_SPEED_FLAGGED_TITLE,
   OVER_SPEED_NOTIFICATION_BODY,
   OVER_SPEED_WARNING_TITLE,
 } from '../constants/runMessages'
@@ -17,12 +17,12 @@ import {
 // over the lock screen. Never throws - an alert must not break tracking.
 export const VEHICLE_CHANNEL_ID = 'run_alerts'
 const WARNING_NOTIFICATION_ID = 9101
-const DISCARD_NOTIFICATION_ID = 9102
+const FLAG_NOTIFICATION_ID = 9102
 
 export const VEHICLE_WARNING_TITLE = OVER_SPEED_WARNING_TITLE
 export const VEHICLE_WARNING_BODY = OVER_SPEED_NOTIFICATION_BODY
-export const VEHICLE_DISCARD_TITLE = OVER_SPEED_DISCARDED_TITLE
-export const VEHICLE_DISCARD_BODY = OVER_SPEED_DISCARD_NOTIFICATION_BODY
+export const VEHICLE_FLAG_TITLE = OVER_SPEED_FLAGGED_TITLE
+export const VEHICLE_FLAG_BODY = OVER_SPEED_FLAGGED_NOTIFICATION_BODY
 
 // Header the Android run notification shows while the warning is up.
 export const VEHICLE_NOTIFICATION_HEADER = OVER_SPEED_WARNING_TITLE
@@ -101,12 +101,12 @@ export async function alertVehicleWarning(nowMs = Date.now()) {
   return true
 }
 
-export async function alertVehicleDiscarded() {
+export async function alertVehicleFlagged() {
   if (isNative && isBackgrounded()) {
     await postNotification(
-      DISCARD_NOTIFICATION_ID,
-      VEHICLE_DISCARD_TITLE,
-      VEHICLE_DISCARD_BODY
+      FLAG_NOTIFICATION_ID,
+      VEHICLE_FLAG_TITLE,
+      VEHICLE_FLAG_BODY
     )
   } else {
     foregroundCue()

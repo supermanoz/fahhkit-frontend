@@ -3,9 +3,20 @@ import {
   MAX_ACCEPTABLE_ACCURACY_METERS,
   clearActiveRun,
   loadActiveRun,
+  releaseActiveRun,
   saveActiveRun,
   computeRunDurationSeconds,
 } from '../utils/run'
+import {
+  isAbandonedRun,
+  localShortfall,
+  queueFinishedRun,
+  runFromStored,
+  setLiveRun,
+} from '../utils/finishedRun'
+import { patchQueuedRun, requestUpload } from '../utils/runOutbox'
+import { stepsForPayload } from '../utils/runPayload'
+import { AUTH_CHANGED_EVENT, getUser } from '../api/client'
 import { createLivePace, livePaceLabel } from '../utils/livePace'
 import { createRunCurve } from '../utils/runCurve'
 import { suspectedVehicle } from '../utils/vehicleSuspicion'
@@ -68,7 +79,7 @@ import {
 } from '../utils/motionAccess'
 import {
   VEHICLE_NOTIFICATION_HEADER,
-  alertVehicleDiscarded,
+  alertVehicleFlagged,
   alertVehicleWarning,
   resetVehicleAlertCooldown,
 } from '../utils/vehicleAlerts'
@@ -109,6 +120,15 @@ const FIRST_FIX_MAX_WAIT_MS = 8000
 // (TerritoryAntiCheatValidator / TerritoryProcessingServiceImpl) and never
 // trusts anything reported here.
 
+// How long the upload waits for the phone's final step count.
+const PEDOMETER_WAIT_MS = 2000
+
+export const PREVIOUS_RUN_ISSUE = Object.freeze({
+  kind: 'previous-run-unsaved',
+  title: 'Still saving your last run',
+  message: 'It is safe on this phone. Start again in a moment.',
+})
+
 // status: idle | tracking | permission-denied | unsupported | error
 // A fresh counted-distance filter for a run. The speed ceiling is the one the
 // detector uses for the same mode (accessibility mode raises it).
@@ -137,10 +157,11 @@ export function useRunTracker() {
   // use this; it's additive and doesn't change tracking/save behavior.
   const [path, setPath] = useState([])
   const [backgroundGapSeconds, setBackgroundGapSeconds] = useState(null)
-  // A finished run that hasn't been saved to the server yet (e.g. the POST failed
-  // because there was no connection) — kept in localStorage until it succeeds, so
-  // it survives closing the app rather than being lost.
+  // A finished run that could NOT be queued for upload yet (no signed-in owner,
+  // or nowhere to write it). Normally null: stop() hands the run to the outbox.
   const [pendingRun, setPendingRun] = useState(null)
+  // {run, record} just queued by stop(), for the screen to react to.
+  const [finished, setFinished] = useState(null)
   // RUNNING | SUSPECT | VEHICLE - see utils/vehicleDetection.js. Drives the
   // banners in TrackRunPanel.jsx/GamePage.jsx.
   const [vehicleState, setVehicleState] = useState(VehicleState.RUNNING)
@@ -148,9 +169,10 @@ export function useRunTracker() {
   // Wall-clock time (ms) the vehicle warning runs out and the run is thrown
   // away, null outside the warning. The UI ticks a countdown off it.
   const [vehicleWarningDeadline, setVehicleWarningDeadline] = useState(null)
-  // True once a run was discarded for being in a vehicle - drives the
-  // "Run discarded" message until the player dismisses it.
-  const [vehicleDiscarded, setVehicleDiscarded] = useState(false)
+  // True when a run has just been flagged as too fast - drives the message
+  // until the player dismisses it. The run itself is kept.
+  const [vehicleFlagged, setVehicleFlagged] = useState(false)
+  const vehicleFlaggedRef = useRef(false)
   // Why a run ended with nothing measured when it was the phone's GPS (see
   // utils/runIssues.js): {kind, title, message} or null.
   const [runIssue, setRunIssue] = useState(null)
@@ -739,11 +761,26 @@ export function useRunTracker() {
             vehicleExcludedMetersRef.current += reclaim
             setDistance(distanceRef.current)
           }
-          applyVehicleState(
-            result.state,
-            result.reason,
-            result.warningSecondsLeft
-          )
+          if (result.state === VehicleState.DISCARDED) {
+            // Confirmed too fast: flag the run, keep every point, and carry
+            // on with a fresh detector so running counts again afterwards.
+            detectorRef.current = createVehicleDetector({
+              hasMotionSensing: motionAvailableRef.current,
+              accessibilityMode: isAccessibilityModeEnabled(),
+            })
+            if (!vehicleFlaggedRef.current) {
+              vehicleFlaggedRef.current = true
+              setVehicleFlagged(true)
+              alertVehicleFlagged()
+            }
+            applyVehicleState(VehicleState.RUNNING, null)
+          } else {
+            applyVehicleState(
+              result.state,
+              result.reason,
+              result.warningSecondsLeft
+            )
+          }
           if (result.enteredVehicle) {
             alertVehicleWarning()
             if (!pausedRef.current) {
@@ -769,6 +806,7 @@ export function useRunTracker() {
           isTraining: isTrainingRef.current,
           isRaid: isRaidRef.current,
           heroId: heroIdRef.current,
+          vehicleFlagged: vehicleFlaggedRef.current,
           points: pointsRef.current,
           distance: distanceRef.current,
           paused: false,
@@ -805,9 +843,11 @@ export function useRunTracker() {
   // Note: the vehicle-detection state machine itself is NOT persisted across
   // a refresh (only points/distance are) - a resumed run's anti-cheat
   // tracking restarts clean from RUNNING.
-  useEffect(() => {
+  const restore = () => {
     const saved = loadActiveRun()
     if (!saved || !('geolocation' in navigator)) return
+    // Another account's run (or signed out): leave it for its owner.
+    if (saved.userId != null && getUser()?.id !== saved.userId) return
 
     if (saved.stopped) {
       // An indoor run legitimately has no points (treadmill, no GPS).
@@ -817,9 +857,7 @@ export function useRunTracker() {
       }
       const savedStartedAt = new Date(saved.startedAt)
       const savedEndedAt = new Date(saved.endedAt)
-      setDistance(saved.distance || 0)
-      setElapsedSeconds(saved.duration ?? 0)
-      setPendingRun({
+      handOver({
         eventId: saved.eventId ?? null,
         clientRunId: saved.clientRunId ?? null,
         challengeId: saved.challengeId ?? null,
@@ -848,10 +886,21 @@ export function useRunTracker() {
         stepsSource: saved.stepsSource ?? null,
         distanceSource: saved.distanceSource ?? null,
         disputes: saved.disputes ?? [],
+        suspectedVehicle: saved.suspectedVehicle,
+        vehicleFlagged: saved.vehicleFlagged ?? false,
       })
       return
     }
 
+    // Too old to carry on with: closed off at its last point and queued.
+    if (isAbandonedRun(saved)) {
+      if (saved.points?.length) handOver(runFromStored(saved))
+      else clearActiveRun()
+      return
+    }
+
+    vehicleFlaggedRef.current = saved.vehicleFlagged ?? false
+    setLiveRun(saved.clientRunId)
     pointsRef.current = saved.points || []
     distanceRef.current = saved.distance || 0
     startedAtRef.current = new Date(saved.startedAt)
@@ -948,8 +997,17 @@ export function useRunTracker() {
       paceLabel: null,
     }
     beginWatch()
-    // Runs once on mount only — beginWatch is stable across the run's lifetime via its own deps.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }
+  const restoreRef = useRef(restore)
+  restoreRef.current = restore
+  // On mount, and again after a sign-in (a signed-out app leaves the run be).
+  useEffect(() => {
+    restoreRef.current()
+    const onAuth = () => {
+      if (statusRef.current === 'idle') restoreRef.current()
+    }
+    window.addEventListener(AUTH_CHANGED_EVENT, onAuth)
+    return () => window.removeEventListener(AUTH_CHANGED_EVENT, onAuth)
   }, [])
 
   const start = useCallback(
@@ -968,6 +1026,33 @@ export function useRunTracker() {
         return
       }
 
+      // A recorded run still in the slot is never written over: it is queued
+      // first, and this start is refused until that has happened.
+      const held = loadActiveRun()
+      const heldBy = held ? (held.userId ?? getUser()?.id) : null
+      const unsent =
+        heldBy != null && (held.stopped || held.points?.length)
+          ? runFromStored(held)
+          : null
+      if (unsent && localShortfall(unsent)) {
+        // Ask about it first. (Another account's too-short run is let go.)
+        if (heldBy === getUser()?.id) {
+          setPendingRun(unsent)
+          return false
+        }
+      } else if (unsent) {
+        queueFinishedRun(unsent, { userId: heldBy })
+          .then(() => releaseActiveRun(held.clientRunId))
+          .then(() => {
+            setPendingRun(null)
+            requestUpload()
+          })
+          .catch((e) => console.warn('[run] could not queue the last run', e))
+        setRunIssue(PREVIOUS_RUN_ISSUE)
+        return false
+      }
+
+      vehicleFlaggedRef.current = false
       pointsRef.current = []
       distanceRef.current = 0
       fixCountRef.current = 0
@@ -1005,10 +1090,11 @@ export function useRunTracker() {
       applyVehicleState(VehicleState.RUNNING, null)
       resetVehicleAlertCooldown()
       vehicleHeaderShownRef.current = false
-      setVehicleDiscarded(false)
+      setVehicleFlagged(false)
       startedAtRef.current = new Date()
       eventIdRef.current = eventId ?? null
       clientRunIdRef.current = newClientRunId()
+      setLiveRun(clientRunIdRef.current)
       challengeIdRef.current = challengeId
       clubWarIdRef.current = clubWarId
       isTrainingRef.current = isTraining
@@ -1073,8 +1159,94 @@ export function useRunTracker() {
       stepsSource: result.stepsSource ?? null,
       distanceSource: result.distanceSource ?? null,
       disputes: result.disputes,
+      suspectedVehicle: result.suspectedVehicle,
+      vehicleFlagged: result.vehicleFlagged ?? false,
     })
   }, [])
+
+  // The pedometer's final count for a run just stopped: the refined run, or
+  // the run as it was.
+  const refineSteps = useCallback(
+    async (run) => {
+      const res = await Promise.race([
+        readPedometer(run.startedAt.getTime()),
+        new Promise((r) => setTimeout(r, PEDOMETER_WAIT_MS)),
+      ]).catch(() => null)
+      stopPedometer()
+      if (res?.steps == null) return run
+      const refined = resolveSteps(res.steps)
+      const next = {
+        ...run,
+        stepCount: refined.steps,
+        stepsSource: refined.source,
+      }
+      next.suspectedVehicle = run.vehicleFlagged || suspectedVehicle(next)
+      return next
+    },
+    [resolveSteps]
+  )
+
+  // The slot copy is written (synchronously) by persistStopped; this moves the
+  // run into the outbox and frees the slot once that write is confirmed.
+  // `steps` = read the pedometer's final count before asking for the upload.
+  const handOver = useCallback(
+    (run, { steps = false } = {}) => {
+      const owner =
+        loadActiveRun()?.userId ?? getUser()?.id ?? run.userId ?? null
+      setDistance(run.distance || 0)
+      setElapsedSeconds(run.duration ?? 0)
+      // Stays in the slot: nobody to file it under, or it can't be written.
+      const keep = () => {
+        setPendingRun(run)
+        if (!steps) return
+        refineSteps(run).then((latest) => {
+          if (latest === run || loadActiveRun() == null) return
+          persistStopped(latest)
+          setPendingRun((p) => (p === run ? latest : p))
+        })
+      }
+      // Too short: never queued, only the player's Discard removes it.
+      if (owner == null || localShortfall(run)) {
+        keep()
+        return
+      }
+      setPendingRun(null)
+      queueFinishedRun(run, { userId: owner })
+        .then(async (record) => {
+          await releaseActiveRun(record.clientRunId)
+          let latest = run
+          if (steps) {
+            latest = await refineSteps(run)
+            if (latest !== run) {
+              await patchQueuedRun(record.clientRunId, {
+                payload: {
+                  steps: stepsForPayload(latest),
+                  stepsSource: latest.stepsSource ?? undefined,
+                  suspectedVehicle: latest.suspectedVehicle ?? undefined,
+                },
+                summary: { steps: stepsForPayload(latest) ?? null },
+              })
+            }
+          }
+          setDistance(0)
+          setElapsedSeconds(0)
+          setMovingSeconds(0)
+          setPath([])
+          setFinished({ run: latest, record })
+          requestUpload()
+        })
+        .catch((e) => {
+          console.warn('[run] could not queue the finished run', e)
+          keep()
+        })
+    },
+    [refineSteps, persistStopped]
+  )
+
+  const retryPendingRun = useCallback(() => {
+    if (pendingRun) handOver(pendingRun)
+  }, [pendingRun, handOver])
+  const clearFinished = useCallback(() => setFinished(null), [])
 
   // stop({ discard: true }): the run is being thrown away - same teardown (GPS
   // watcher, timers, wake lock, notification, pedometer first), but nothing is
@@ -1176,8 +1348,12 @@ export function useRunTracker() {
         stepsSource: stepSelection.source,
         disputes: disputesRef.current,
       }
-      // Whole-run audit flag (fast on average, no running gait); null = unknown.
-      result.suspectedVehicle = suspectedVehicle(result)
+      // Whole-run audit flag (fast on average, no running gait, or confirmed
+      // over-speed on the way); null = unknown.
+      result.vehicleFlagged = vehicleFlaggedRef.current
+      result.suspectedVehicle =
+        result.vehicleFlagged || suspectedVehicle(result)
+      setLiveRun(null)
       // Calibration log (debug flag only, off by default): raw vs credited
       // length, fixes held as drift, accuracy histogram - for tuning
       // DISTANCE_FILTER_CONFIG against real-phone runs.
@@ -1195,55 +1371,38 @@ export function useRunTracker() {
       }
       applyVehicleState(VehicleState.RUNNING, null)
 
+      pedLiveRef.current = false
+      const readSteps =
+        !discarding && pedStatusRef.current.permission === 'granted'
+      let handed = false
       if (discarding) {
-        // Never written to disk, never shown as a pending run.
+        // The player's own Discard: the recording goes, for good.
+        clearActiveRun()
         setPendingRun(null)
         setRunIssue(null)
       } else if (result.points.length === 0) {
-        // Nothing worth retrying — clear rather than leaving an empty pending record behind.
+        // Nothing was recorded - clear rather than leaving an empty record.
         clearActiveRun()
         setPendingRun(null)
         setRunIssue(describeGpsShortfall(result))
       } else {
         persistStopped(result)
-        setPendingRun(result)
+        handOver(result, { steps: readSteps })
+        handed = true
       }
-
-      // The phone's count can lag the last second or two: read it once more and
-      // update the run waiting to be saved (long before anyone taps Submit).
-      pedLiveRef.current = false
-      const stoppedAtMs = startedAt.getTime()
-      if (pedStatusRef.current.permission === 'granted') {
-        readPedometer(stoppedAtMs)
-          .then((res) => {
-            if (discarding || res?.steps == null || result.points.length === 0)
-              return
-            // The run may have been discarded or submitted while the pedometer
-            // was being read: re-saving it now would resurrect it as an
-            // unfinished run on the next app open.
-            const onDisk = loadActiveRun()
-            if (!onDisk?.stopped || onDisk.clientRunId !== result.clientRunId)
-              return
-            const refined = resolveSteps(res.steps)
-            const updated = {
-              ...result,
-              stepCount: refined.steps,
-              stepsSource: refined.source,
-            }
-            updated.suspectedVehicle = suspectedVehicle(updated)
-            persistStopped(updated)
-            setPendingRun((p) =>
-              p && p.clientRunId === result.clientRunId ? updated : p
-            )
-          })
-          .finally(() => stopPedometer())
-      } else {
-        stopPedometer()
-      }
+      // handOver() reads the final step count and stops the pedometer itself.
+      if (!handed || !readSteps) stopPedometer()
 
       return result
     },
-    [clearTimers, wakeLock, applyVehicleState, resolveSteps, persistStopped]
+    [
+      clearTimers,
+      wakeLock,
+      applyVehicleState,
+      resolveSteps,
+      persistStopped,
+      handOver,
+    ]
   )
 
   // Resolves once both stores (localStorage + IndexedDB mirror) are cleared and
@@ -1258,22 +1417,7 @@ export function useRunTracker() {
     return cleared
   }, [])
 
-  // The vehicle warning ran out: the run is thrown away - stopped, nothing
-  // saved or submitted (no XP, no territory) - and a clear message stays up
-  // until the player dismisses it. Applies to every mode, Training included.
-  useEffect(() => {
-    if (vehicleState !== VehicleState.DISCARDED) return
-    if (statusRef.current !== 'tracking') return
-    stop({ discard: true })
-    clearPendingRun()
-    setVehicleDiscarded(true)
-    alertVehicleDiscarded()
-  }, [vehicleState, stop, clearPendingRun])
-
-  const dismissVehicleDiscarded = useCallback(
-    () => setVehicleDiscarded(false),
-    []
-  )
+  const dismissVehicleFlagged = useCallback(() => setVehicleFlagged(false), [])
 
   // Training-only (other modes never call this - see GamePage's run panel,
   // which only ever shows a Pause button there). Stops watchPosition and the
@@ -1315,6 +1459,7 @@ export function useRunTracker() {
       isTraining: isTrainingRef.current,
       isRaid: isRaidRef.current,
       heroId: heroIdRef.current,
+      vehicleFlagged: vehicleFlaggedRef.current,
       points: pointsRef.current,
       distance: distanceRef.current,
       paused: true,
@@ -1374,9 +1519,9 @@ export function useRunTracker() {
   const adoptRun = useCallback(
     (result) => {
       persistStopped(result)
-      setPendingRun(result)
+      handOver(result)
     },
-    [persistStopped]
+    [persistStopped, handOver]
   )
 
   // A look at the run's numbers RIGHT NOW, straight from the refs: no state, no
@@ -1421,13 +1566,16 @@ export function useRunTracker() {
     backgroundGapSeconds,
     dismissBackgroundGap,
     pendingRun,
+    retryPendingRun,
+    finished,
+    clearFinished,
     clearPendingRun,
     adoptRun,
     vehicleState,
     vehicleReason,
     vehicleWarningDeadline,
-    vehicleDiscarded,
-    dismissVehicleDiscarded,
+    vehicleFlagged,
+    dismissVehicleFlagged,
     runIssue,
     clearRunIssue,
     suspectDismissed,

@@ -40,17 +40,17 @@ vi.mock('../utils/runNotification', () => ({
 vi.mock('../utils/vehicleAlerts', () => ({
   VEHICLE_NOTIFICATION_HEADER: 'Vehicle detected',
   alertVehicleWarning: vi.fn(),
-  alertVehicleDiscarded: vi.fn(),
+  alertVehicleFlagged: vi.fn(),
   resetVehicleAlertCooldown: vi.fn(),
 }))
 
+import { migrateStoredRuns } from '../utils/finishedRun'
 import { useRunTracker } from './useRunTracker'
 import { __setDbForTests, createMemoryDb } from '../utils/offlineDb'
 import {
   __resetClosedRunsForTests,
   flushActiveRun,
   loadActiveRun,
-  recoverActiveRun,
 } from '../utils/run'
 import { buildRunPayload, buildRunSummary } from '../utils/runPayload'
 import { postRunModeOf, POST_RUN_MODE } from '../utils/postRun'
@@ -119,7 +119,7 @@ describe('raid run identity', () => {
   it('survives an app kill mid-run', async () => {
     const first = await startRaid()
     first.unmount()
-    await recoverActiveRun()
+    await migrateStoredRuns()
     const second = renderHook(() => useRunTracker())
     await vi.waitFor(() =>
       expect(second.result.current.status).toBe('tracking')
@@ -151,7 +151,7 @@ describe('raid run identity', () => {
       first.result.current.stop()
     })
     first.unmount()
-    await recoverActiveRun()
+    await migrateStoredRuns()
     const second = renderHook(() => useRunTracker())
     await vi.waitFor(() =>
       expect(second.result.current.pendingRun).not.toBeNull()

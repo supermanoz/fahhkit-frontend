@@ -11,7 +11,7 @@ import {
 } from './runOutbox'
 import {
   BACKOFF_BASE_MS,
-  MAX_UPLOAD_ATTEMPTS,
+  AUTO_TRIES_BEFORE_SYNC,
   backoffMs,
   classifyError,
   flushOutbox,
@@ -43,7 +43,7 @@ describe('classifyError', () => {
     [400, 'permanent'],
     [409, 'permanent'],
     [422, 'permanent'],
-    [413, 'permanent'],
+    [413, 'retry'],
   ])('%s -> %s', (status, kind) => {
     expect(classifyError(err(status)).kind).toBe(kind)
   })
@@ -58,10 +58,10 @@ describe('classifyError', () => {
 })
 
 describe('backoff', () => {
-  it('doubles and is capped', () => {
-    expect(backoffMs(0)).toBe(BACKOFF_BASE_MS)
-    expect(backoffMs(1)).toBe(BACKOFF_BASE_MS * 2)
-    expect(backoffMs(30)).toBe(5 * 60 * 1000)
+  it('steps 5 s, 10 s, 30 s, 2 min, then 10 min for good', () => {
+    expect([0, 1, 2, 3, 4, 30].map(backoffMs)).toEqual([
+      5000, 10_000, 30_000, 120_000, 600_000, 600_000,
+    ])
   })
 })
 
@@ -350,7 +350,7 @@ describe('upload failures that are not "no internet"', () => {
     ])
   })
 
-  it(`stops after ${MAX_UPLOAD_ATTEMPTS} failed tries: failed + stuck, kept, next run continues`, async () => {
+  it('never gives up: after three tries a later run may overtake, and Sync adds no try', async () => {
     await enqueueRun(rec('run-a', 1))
     await enqueueRun(rec('run-b', 2))
     let t = 1_000
@@ -358,25 +358,31 @@ describe('upload failures that are not "no internet"', () => {
       if (p.clientRunId === 'run-a') throw err(503, 'down')
       return { id: 'ok' }
     })
-    for (let i = 0; i < MAX_UPLOAD_ATTEMPTS; i++) {
+    for (let i = 0; i < AUTO_TRIES_BEFORE_SYNC + 3; i++) {
       await flushOutbox({ userId: 'u1', send, now: () => t })
       t += BACKOFF_MAX_MS_SAFE
     }
     const a = await getOutboxRun('run-a')
-    expect(a.status).toBe(RUN_STATUS.FAILED)
-    expect(a.error).toMatchObject({ stuck: true, status: 503 })
-    expect(a.attemptLog).toHaveLength(MAX_UPLOAD_ATTEMPTS)
-    expect((await getOutboxRun('run-b')).status).toBe(RUN_STATUS.DONE)
-    // never retried automatically again
-    const calls = send.mock.calls.filter((c) => c[1] === 'run-a').length
-    await flushOutbox({ userId: 'u1', send, now: () => t })
-    expect(send.mock.calls.filter((c) => c[1] === 'run-a')).toHaveLength(calls)
-    // Retry brings it back with a fresh count
-    await retryOutboxRun('run-a')
-    expect(await getOutboxRun('run-a')).toMatchObject({
+    expect(a).toMatchObject({
       status: RUN_STATUS.WAITING,
-      attempts: 0,
+      attempts: AUTO_TRIES_BEFORE_SYNC + 3,
     })
+    expect((await getOutboxRun('run-b')).status).toBe(RUN_STATUS.DONE)
+    for (let i = 0; i < 5; i++)
+      await flushOutbox({ userId: 'u1', send, now: () => t, force: true })
+    expect((await getOutboxRun('run-a')).attempts).toBe(a.attempts)
+  })
+
+  it('brings back a run that an older version gave up on', async () => {
+    await enqueueRun({
+      ...rec('run-a', 1),
+      status: RUN_STATUS.FAILED,
+      attempts: 3,
+      error: { status: 502, stuck: true },
+    })
+    const send = vi.fn().mockResolvedValue({ id: 1 })
+    await flushOutbox({ userId: 'u1', send })
+    expect((await getOutboxRun('run-a')).status).toBe(RUN_STATUS.DONE)
   })
 
   it('force (Sync now) ignores the backoff wait', async () => {

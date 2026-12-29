@@ -56,7 +56,10 @@ test('indoor run: start, timer, confirm with edited distance, submit with empty 
 
   // Pretend 30 minutes passed (backdate the start in storage + reload).
   await page.evaluate(() => {
-    const k = 'fahhkit_indoor_run_v1'
+    // One draft per account.
+    const k = Object.keys(localStorage).find((key) =>
+      key.startsWith('fahhkit_indoor_run_v1')
+    )
     const r = JSON.parse(localStorage.getItem(k))
     r.startedAtMs -= 30 * 60_000
     localStorage.setItem(k, JSON.stringify(r))

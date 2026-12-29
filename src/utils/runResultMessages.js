@@ -483,7 +483,7 @@ export function describeUploadError(err) {
     'warning',
     "Couldn't upload this run",
     'Something went wrong. Your run is saved.',
-    'Try again, or discard it.',
+    'It stays in Pending runs.',
     code || (status ? `HTTP ${status}` : null),
     [RUN_ACTION.RETRY, RUN_ACTION.DISCARD, RUN_ACTION.OK]
   )

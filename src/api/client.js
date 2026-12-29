@@ -302,19 +302,18 @@ export function clearUser() {
 
 // Everything stored on this device that belongs to the signed-in player.
 // Device settings (sound/music, theme, map style, anti-cheat toggles) and
-// the per-user dismissed-broadcast list are deliberately kept.
+// the per-user dismissed-broadcast list are deliberately kept. So are RUNS the
+// server has not confirmed (the outbox and the run slot): each is tagged with
+// its owner and only ever shown to / sent by that account.
 const USER_SCOPED_KEYS = [
   TOKEN_KEY,
   USER_KEY,
-  'fahhkit_active_run',
   'fahhkit_territory_avatar_id',
   'fahhkit_seen_medal_ids',
   'fahhkit_pvp_discoverable',
   // Apple authorizationCode kept for account deletion (utils/appleAuthCode.js).
   'fahhkit_apple_auth',
-  // An unfinished indoor (treadmill) run and the ids of indoor runs belong to
-  // the account that made them (hooks/useIndoorRun.js, utils/indoorRuns.js).
-  'fahhkit_indoor_run_v1',
+  // Ids of this account's indoor runs (utils/indoorRuns.js).
   'fahhkit_indoor_run_ids_v1',
 ]
 const USER_SCOPED_PREFIXES = [
@@ -325,10 +324,39 @@ const USER_SCOPED_PREFIXES = [
   'fahhkit_tracked_events_',
 ]
 
+// Runs outlive the session, so anything stored without an owner (older app
+// versions) is stamped with the account that is leaving - never adopted by the
+// next one.
+function claimRunsForLeavingUser() {
+  const id = getUser()?.id
+  if (id == null) return
+  try {
+    const slot = JSON.parse(localStorage.getItem('fahhkit_active_run'))
+    if (slot && slot.userId == null) {
+      localStorage.setItem(
+        'fahhkit_active_run',
+        JSON.stringify({ ...slot, userId: id })
+      )
+    }
+  } catch {
+    // unreadable slot - left as it is
+  }
+  try {
+    const indoor = localStorage.getItem('fahhkit_indoor_run_v1')
+    if (indoor) {
+      localStorage.setItem(`fahhkit_indoor_run_v1_${id}`, indoor)
+      localStorage.removeItem('fahhkit_indoor_run_v1')
+    }
+  } catch {
+    // storage full - left as it is
+  }
+}
+
 // Synchronous, idempotent wipe of the signed-in player's local state. Used by
 // logout, the 401 auto-logout and the start of every sign-in.
 export function clearSession(reason = 'unspecified') {
   logEvent('logout', `session wiped: ${reason}`)
+  claimRunsForLeavingUser()
   try {
     USER_SCOPED_KEYS.forEach((key) => localStorage.removeItem(key))
     Object.keys(localStorage)

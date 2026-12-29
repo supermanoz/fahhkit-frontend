@@ -1,9 +1,10 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FaExclamation, FaTimes } from 'react-icons/fa'
-import { ApiError } from '../api/client'
+import { getUser } from '../api/client'
 import { createRun } from '../api/runs'
 import { useRunTracker } from '../hooks/useRunTracker'
+import { useRunSync } from '../hooks/useRunSync'
 import { VehicleState } from '../utils/vehicleDetection'
 import {
   isAccessibilityModeEnabled,
@@ -13,21 +14,15 @@ import {
 import VehicleDebugOverlay from './VehicleDebugOverlay'
 import { exportRawTraceFile } from '../utils/exportGpx'
 import VehicleAlert from './VehicleAlert'
-import {
-  PARTLY_FAST_TITLE,
-  WEAK_GPS_COPY,
-  WEAK_GPS_TITLE,
-} from '../constants/runMessages'
+import { WEAK_GPS_COPY, WEAK_GPS_TITLE } from '../constants/runMessages'
 import { describeGpsShortfall } from '../utils/runIssues'
 import {
-  MIN_VALID_RUN_DISTANCE_METERS,
-  MIN_VALID_RUN_DURATION_SECONDS,
   calculatePaceMinPerKm,
   formatDistance,
   formatDuration,
   formatPace,
-  toLocalDateTimeString,
 } from '../utils/run'
+import { localShortfall } from '../utils/finishedRun'
 import './TrackRunPanel.css'
 
 // The live-tracking widget itself (stats + start/stop), reused by both the
@@ -46,19 +41,21 @@ export default function TrackRunPanel({ eventId, onSaved }) {
     backgroundGapSeconds,
     dismissBackgroundGap,
     pendingRun,
+    retryPendingRun,
     clearPendingRun,
+    finished,
+    clearFinished,
     vehicleState,
     vehicleReason,
     vehicleWarningDeadline,
-    vehicleDiscarded,
-    dismissVehicleDiscarded,
+    vehicleFlagged,
+    dismissVehicleFlagged,
     suspectDismissed,
     dismissSuspect,
     getDebugInfo,
     getRawTraceExport,
     livePace,
   } = useRunTracker()
-  const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(null)
   const [confirmingStop, setConfirmingStop] = useState(false)
   const [accessibilityMode, setAccessibilityMode] = useState(
@@ -77,89 +74,47 @@ export default function TrackRunPanel({ eventId, onSaved }) {
   // every 5 s. Otherwise the whole-run average.
   const displayPace = tracking ? livePace : pace
 
-  async function attemptSave(run, { force = false } = {}) {
-    // Both minimums are enforced independently - a run has to clear each on
-    // its own, not just one or the other.
-    if (run.distance < MIN_VALID_RUN_DISTANCE_METERS) {
-      setSaveError({
-        title: "That's a warm-up, not a run 😅",
-        message: `Only ${formatDistance(run.distance)} covered — runs need at least ${MIN_VALID_RUN_DISTANCE_METERS}m to count. Shake it off and go again.`,
-      })
-      return
-    }
-    if (run.duration < MIN_VALID_RUN_DURATION_SECONDS) {
-      setSaveError({
-        title: "That's a warm-up, not a run 😅",
-        message: `Only ${formatDuration(run.duration)} on the clock — runs need at least ${MIN_VALID_RUN_DURATION_SECONDS}s to count. Shake it off and go again.`,
-      })
-      return
-    }
-    // More than 30% of this run looked vehicle-assisted - block the normal
-    // auto-save and let the athlete either discard or explicitly insist (the
-    // backend re-validates the raw points independently either way, so a
-    // false positive here doesn't guarantee credit, it just doesn't get
-    // silently thrown away).
-    if (run.isVehicleInvalid && !force) {
-      setSaveError({
-        title: PARTLY_FAST_TITLE,
-        message: `About ${Math.round((run.vehicleSuspiciousRatio || 0) * 100)}% of this run was above running pace, so it won't score as-is. Discard it, or save anyway if you were on foot (it'll still be reviewed).`,
-        offerForceSave: true,
-      })
-      return
-    }
-    setSaving(true)
-    setSaveError(null)
-    try {
-      const saved = await createRun({
-        eventId: run.eventId,
-        points: run.points,
-        distance: run.distance,
-        duration: run.duration,
-        startedAt: toLocalDateTimeString(run.startedAt),
-        endedAt: toLocalDateTimeString(run.endedAt),
-        segmentFlags: run.segments,
-        maxSpeedMps: run.maxSpeedMps,
-        avgSpeedMps: run.avgSpeedMps,
-        stepCount: run.stepCount,
-        vehicleSuspiciousRatio: run.vehicleSuspiciousRatio,
-        clientFlaggedInvalid: run.isVehicleInvalid,
-        vehicleDisputeCount: run.disputes?.length || 0,
-      })
-      await clearPendingRun()
-      onSaved(saved)
-    } catch (err) {
-      // Deliberately not clearing the pending run here — it stays in localStorage
-      // (see useRunTracker) so "Retry Save" works even after closing the app,
-      // e.g. if this failed because there was no connection at the time.
-      setSaveError({
-        title: "Couldn't save that",
-        message:
-          err instanceof ApiError
-            ? err.message
-            : 'Could not save this run. Please try again.',
-      })
-      setSaving(false)
-    }
-  }
+  // The finished run is already in the upload queue; this only reports back.
+  const waitingIdRef = useRef(null)
+  useRunSync({
+    userId: getUser()?.id ?? null,
+    send: (payload) => createRun(payload),
+    onSynced: (record, created) => {
+      if (record.clientRunId !== waitingIdRef.current) return
+      waitingIdRef.current = null
+      setSaveError(null)
+      onSaved(created)
+    },
+  })
 
-  async function handleConfirmStop() {
+  useEffect(() => {
+    if (!finished) return
+    const { record } = finished
+    clearFinished()
+    waitingIdRef.current = record.clientRunId
+    setSaveError({
+      title: 'Run saved on this phone',
+      message: "Uploading it now. If that fails it's retried automatically.",
+    })
+  }, [finished, clearFinished])
+
+  function handleConfirmStop() {
     setConfirmingStop(false)
     const result = stop()
+    setSaveError(null)
     if (result.points.length === 0) {
       const issue = describeGpsShortfall(result)
       setSaveError({
         title: issue?.title ?? WEAK_GPS_TITLE,
         message: issue?.message ?? WEAK_GPS_COPY,
       })
-      return
     }
-    await attemptSave(result)
   }
 
-  async function handleDiscardPending() {
-    await clearPendingRun()
-    setSaveError(null)
-  }
+  const liveTooShort = Boolean(
+    localShortfall({ distance, duration: elapsedSeconds })
+  )
+  const pendingTooShort = Boolean(pendingRun && localShortfall(pendingRun))
 
   return (
     <div className="track-run-panel">
@@ -187,26 +142,6 @@ export default function TrackRunPanel({ eventId, onSaved }) {
           <div>
             <p className="track-run-error-title">{saveError.title}</p>
             <p className="track-run-error-message">{saveError.message}</p>
-            {saveError.offerForceSave && pendingRun && (
-              <div className="track-run-confirm-actions">
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={handleDiscardPending}
-                  disabled={saving}
-                >
-                  Discard
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => attemptSave(pendingRun, { force: true })}
-                  disabled={saving}
-                >
-                  {saving ? 'Saving...' : 'Save Anyway'}
-                </button>
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -232,8 +167,8 @@ export default function TrackRunPanel({ eventId, onSaved }) {
       <VehicleAlert
         vehicleState={tracking ? vehicleState : VehicleState.RUNNING}
         warningDeadline={vehicleWarningDeadline}
-        discarded={vehicleDiscarded}
-        onDismissDiscard={dismissVehicleDiscarded}
+        flagged={vehicleFlagged}
+        onDismissFlagged={dismissVehicleFlagged}
       />
 
       {backgroundGapSeconds != null && (
@@ -253,10 +188,10 @@ export default function TrackRunPanel({ eventId, onSaved }) {
         </div>
       )}
 
-      {pendingRun ? (
+      {pendingRun && !pendingTooShort ? (
         <p className="track-run-hint">
-          This run finished but hasn&apos;t been saved yet — it&apos;s kept on
-          this device until it is.
+          This run finished but couldn&apos;t be queued for upload yet —
+          it&apos;s kept on this device.
         </p>
       ) : (
         <p className="track-run-hint">
@@ -285,24 +220,32 @@ export default function TrackRunPanel({ eventId, onSaved }) {
           confirmingStop ? (
             <>
               <p className="track-run-confirm-text">
-                Stop this run? Your time and route will be saved.
+                {liveTooShort
+                  ? 'Too short, discard?'
+                  : 'Stop this run? Your time and route will be saved.'}
               </p>
               <div className="track-run-confirm-actions">
                 <button
                   type="button"
                   className="btn btn-outline"
                   onClick={() => setConfirmingStop(false)}
-                  disabled={saving}
                 >
                   Keep Running
                 </button>
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={handleConfirmStop}
-                  disabled={saving}
+                  onClick={
+                    liveTooShort
+                      ? () => {
+                          setConfirmingStop(false)
+                          stop({ discard: true })
+                          clearPendingRun()
+                        }
+                      : handleConfirmStop
+                  }
                 >
-                  {saving ? 'Saving...' : 'Yes, Stop'}
+                  {liveTooShort ? 'Discard' : 'Yes, Stop'}
                 </button>
               </div>
             </>
@@ -315,30 +258,25 @@ export default function TrackRunPanel({ eventId, onSaved }) {
               Stop Run
             </button>
           )
-        ) : pendingRun ? (
+        ) : pendingTooShort ? (
           <>
-            <p className="track-run-confirm-text">
-              Your last run couldn&apos;t be saved. Retry now, or discard it?
-            </p>
-            <div className="track-run-confirm-actions">
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={handleDiscardPending}
-                disabled={saving}
-              >
-                Discard
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => attemptSave(pendingRun)}
-                disabled={saving}
-              >
-                {saving ? 'Saving...' : 'Retry Save'}
-              </button>
-            </div>
+            <p className="track-run-confirm-text">Too short, discard?</p>
+            <button
+              type="button"
+              className="btn btn-primary btn-block"
+              onClick={clearPendingRun}
+            >
+              Discard
+            </button>
           </>
+        ) : pendingRun ? (
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            onClick={retryPendingRun}
+          >
+            Save Run
+          </button>
         ) : (
           <>
             <label className="track-run-accessibility-toggle">
@@ -357,7 +295,7 @@ export default function TrackRunPanel({ eventId, onSaved }) {
               type="button"
               className="btn btn-primary btn-block"
               onClick={() => start(eventId)}
-              disabled={saving || !eventId}
+              disabled={!eventId}
             >
               Start Run
             </button>

@@ -11,7 +11,7 @@ import { hydrateAuthStorage } from './utils/authStorage.js'
 import { start as startConnectivity } from './utils/connectivity.js'
 import { start as startServerStatus } from './utils/serverStatus.js'
 import ServerStatusGate from './components/ServerStatusGate.jsx'
-import { recoverActiveRun } from './utils/run.js'
+import { migrateStoredRuns } from './utils/finishedRun.js'
 import { getToken } from './api/client.js'
 import { startSessionKeeper } from './utils/sessionKeeper.js'
 import './utils/appActivity.js'
@@ -65,6 +65,8 @@ installBorderStyles()
 initNativeShell()
 installPageZoomGuard()
 removeLegacyReminders()
+// Ask the OS not to evict the run database when storage runs low.
+navigator.storage?.persist?.().catch(() => {})
 
 // Load the stored session BEFORE the first render, so no route guard / auth
 // gate ever decides "signed out" just because the session hasn't loaded yet.
@@ -93,7 +95,13 @@ hydrateAuthStorage()
     }
   })
   .catch(() => {})
-  .then(() => recoverActiveRun())
+  // Never holds up the first render for long.
+  .then(() =>
+    Promise.race([
+      migrateStoredRuns().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ])
+  )
   .finally(() => {
     startSessionKeeper()
     startConnectivity()
