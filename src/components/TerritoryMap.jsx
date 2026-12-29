@@ -780,7 +780,7 @@ const FOCUS_PULSE_MS = 3000
 // crash log; same clock as GamePage's 'focus tap' line.
 const focusLog = (m) =>
   logEvent('focus', `${Math.round(performance.now())}ms ${m}`)
-function TerritoryFocusLayer({ focus, onDismiss }) {
+function TerritoryFocusLayer({ focus, night = false, onDismiss }) {
   const map = useMap()
   // A tap anywhere else on the map leaves the territory view.
   useMapEvents({
@@ -930,6 +930,12 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
 
   if (!focus) return null
   const color = focus.color || '#FFFFFF'
+  // Near-black at night: same graphite fill and silver edge as on the map.
+  const nightDark = nightDarkStyle(color, night)
+  const fillColor = nightDark?.fillColor ?? color
+  const fillOpacity = focus.ghost
+    ? 0.12
+    : (nightDark?.fillOpacity ?? (pulsing ? 0.45 : 0.25))
   return (
     <>
       {holeRings.length > 0 && (
@@ -942,8 +948,8 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
           interactive={false}
           pathOptions={{
             stroke: false,
-            fillColor: color,
-            fillOpacity: focus.ghost ? 0.12 : pulsing ? 0.45 : 0.25,
+            fillColor,
+            fillOpacity,
           }}
         />
       )}
@@ -953,12 +959,12 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
           positions={toLatLngs(ring)}
           interactive={false}
           pathOptions={{
-            color,
+            color: nightDark?.color ?? color,
             weight: pulsing ? 4 : 3,
             dashArray: focus.ghost ? '8 8' : undefined,
-            fillColor: color,
+            fillColor,
             fill: holeRings.length === 0,
-            fillOpacity: focus.ghost ? 0.12 : pulsing ? 0.45 : 0.25,
+            fillOpacity,
             className: pulsing
               ? 'territory-poly-focus'
               : 'territory-poly-focus-rest',
@@ -3649,6 +3655,7 @@ export default function TerritoryMap({
           />
           <TerritoryFocusLayer
             focus={focusTerritory}
+            night={ambience?.phase === 'night'}
             onDismiss={onFocusDismiss}
           />
           {focusTerritory && (
@@ -3657,7 +3664,14 @@ export default function TerritoryMap({
               points={focusTerritory.points}
               holes={focusTerritory.holes}
               polygons={focusTerritory.polygons}
-              color={focusTerritory.color || '#FFFFFF'}
+              // Graphite at night for a near-black owner: silver glow.
+              color={
+                nightDarkStyle(
+                  focusTerritory.color,
+                  ambience?.phase === 'night'
+                )?.fillColor ??
+                (focusTerritory.color || '#FFFFFF')
+              }
               origin={null}
               onDone={() => {}}
             />
