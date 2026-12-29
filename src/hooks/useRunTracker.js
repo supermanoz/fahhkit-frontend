@@ -44,6 +44,7 @@ import {
   compressSegments,
   buildPauseResumeJumpSegment,
 } from '../utils/vehicleDetection'
+import { logEvent } from '../utils/crashLog'
 import { newClientRunId } from '../utils/clientRunId'
 import {
   isAccessibilityModeEnabled,
@@ -773,6 +774,7 @@ export function useRunTracker() {
           setDistance(distanceRef.current)
         }
         if (result.state === VehicleState.DISCARDED) {
+          logEvent('vehicle', JSON.stringify(result.fired))
           // Confirmed too fast: flag the run, keep every point, and carry
           // on with a fresh detector so running counts again afterwards.
           detectorRef.current = createVehicleDetector({
@@ -997,6 +999,19 @@ export function useRunTracker() {
       distanceRef.current,
       saved.movingMs || 0
     )
+    // Seed the fresh filter with the last saved point, so the time the app was
+    // gone is credited like any signal gap instead of as nothing. Not for a
+    // paused run: resume() starts the filter over from the next fix.
+    const lastSaved = pointsRef.current[pointsRef.current.length - 1]
+    if (lastSaved && !saved.paused) {
+      distanceFilterRef.current.process({
+        lat: lastSaved.lat,
+        lng: lastSaved.lng,
+        timestamp: lastSaved.timestamp,
+        accuracy: lastSaved.accuracy,
+        speed: lastSaved.speed,
+      })
+    }
 
     // A paused run needs an explicit tap (resume(), below) to re-arm
     // geolocation rather than silently restarting it - most browsers want
