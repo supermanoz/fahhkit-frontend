@@ -8,8 +8,9 @@
   gap: 12px;
 }
 
-/* Shield-shaped emblem standing in for a clan badge. */
-.club-emblem {
+/* Shield-shaped emblem standing in for a clan badge. Spans only: uploaded
+   emblem images share the class name but size themselves (see below). */
+:where(span).club-emblem {
   flex-shrink: 0;
   align-self: center;
   width: 56px;
@@ -2022,6 +2023,10 @@
   display: block;
   object-fit: cover;
   border-radius: 12px;
+}
+
+.club-emblem.is-war {
+  object-fit: contain;
 }
 
 /* Emblem picker (captain / vice-captain only). */

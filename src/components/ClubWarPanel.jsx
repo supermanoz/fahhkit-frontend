@@ -460,6 +460,8 @@ export default function ClubWarPanel({
   if (war) {
     const weAreA = war.clubAId === club.id
     const ours = {
+      id: club.id,
+      emblemUrl: club.emblemUrl,
       name: weAreA ? war.clubAName : war.clubBName,
       trophies: weAreA ? war.clubATrophiesSnapshot : war.clubBTrophiesSnapshot,
       score: weAreA ? war.clubAScore : war.clubBScore,
@@ -545,6 +547,8 @@ export default function ClubWarPanel({
             <div className={`club-war-side ${won ? 'is-winner' : ''}`}>
               <ClubBadge
                 name={ours.name}
+                clubId={ours.id}
+                war
                 emblemUrl={ours.emblemUrl}
                 size={56}
               />
@@ -562,11 +566,7 @@ export default function ClubWarPanel({
               <IconSwords />
             </span>
             <div className={`club-war-side ${lost ? 'is-winner' : ''}`}>
-              <ClubBadge
-                name={theirs.name}
-                emblemUrl={theirs.emblemUrl}
-                size={56}
-              />
+              <ClubBadge name={theirs.name} clubId={theirs.id} war size={56} />
               <span className="game-row-name club-name">{theirs.name}</span>
               <span className="game-row-meta">
                 <IconTrophy /> {theirs.trophies ?? 0}
@@ -779,6 +779,8 @@ export default function ClubWarPanel({
               <div className="club-war-matchup-col-head">
                 <ClubBadge
                   name={ours.name}
+                  clubId={ours.id}
+                  war
                   emblemUrl={ours.emblemUrl}
                   size={32}
                 />
@@ -796,7 +798,8 @@ export default function ClubWarPanel({
               <div className="club-war-matchup-col-head">
                 <ClubBadge
                   name={theirs.name || '?'}
-                  emblemUrl={theirs.emblemUrl}
+                  clubId={theirs.id}
+                  war
                   size={32}
                 />
                 <span className="club-war-matchup-col-name club-name">
@@ -851,6 +854,7 @@ export default function ClubWarPanel({
             name={club.name}
             clubId={club.id}
             emblemUrl={club.emblemUrl}
+            war
             size={84}
             className="club-war-searching"
           />
@@ -897,6 +901,7 @@ export default function ClubWarPanel({
             name={club.name}
             clubId={club.id}
             emblemUrl={club.emblemUrl}
+            war
             size={84}
           />
           <h3 className="game-card-title">War Already Underway</h3>
@@ -935,6 +940,7 @@ export default function ClubWarPanel({
             name={club.name}
             clubId={club.id}
             emblemUrl={club.emblemUrl}
+            war
             size={84}
           />
           <h3 className="game-card-title">No War Right Now</h3>
@@ -950,6 +956,7 @@ export default function ClubWarPanel({
             name={club.name}
             clubId={club.id}
             emblemUrl={club.emblemUrl}
+            war
             size={84}
           />
           <h3 className="game-card-title">Recruit to Go to War</h3>

@@ -12,6 +12,8 @@ import { useClubEmblem } from '../state/clubEmblems'
 //   clubId      when the payload has it
 //   emblemUrl   the payload's own emblem (nullable); a newer one uploaded this
 //               session wins (state/clubEmblems.js)
+//   war         club war crest: looks the club up by clubId when the payload
+//               has no emblem, and shows it whole (object-fit: contain)
 
 const PALETTES = [
   ['#ff7a29', '#c94a08'],
@@ -62,15 +64,16 @@ export default function ClubBadge({
   className = '',
   clubId = null,
   emblemUrl = null,
+  war = false,
 }) {
-  const url = useClubEmblem({ clubId, name, emblemUrl })
+  const url = useClubEmblem({ clubId, name, emblemUrl, lookup: war })
   // The URL that failed to load: a new URL (new upload) gets a fresh try.
   const [failedUrl, setFailedUrl] = useState(null)
   if (url && url !== failedUrl) {
     return (
       <img
         key={url}
-        className={`club-badge club-emblem ${className}`}
+        className={`club-badge club-emblem ${war ? 'is-war' : ''} ${className}`}
         src={url}
         width={size}
         height={size * 1.12}
