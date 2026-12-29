@@ -1,0 +1,21 @@
+/* Sits under the connection pill (ConnectionBanner.css); click-through. */
+.gps-lost-banner {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(var(--hud-top, 16px) + 112px);
+  z-index: 720;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 2.5px solid var(--game-ink, #0a0e28);
+  background: #b3261e;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
+}

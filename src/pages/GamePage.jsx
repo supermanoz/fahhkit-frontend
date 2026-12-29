@@ -414,6 +414,7 @@ import ScoreText from '../components/ScoreText'
 import { formatArea } from '../utils/formatArea'
 import { blurActiveField } from '../utils/blurActiveField'
 import ConnectionBanner from '../components/ConnectionBanner'
+import GpsLostBanner from '../components/GpsLostBanner'
 import { useIsOnline } from '../utils/connectivity'
 import { useOldestStaleAt } from '../utils/offlineCache'
 import { useRunSync } from '../hooks/useRunSync'
@@ -7164,6 +7165,11 @@ function GamePageInner() {
           </button>
         </div>
       )}
+
+      <GpsLostBanner
+        active={tracker.status === 'tracking' && !tracker.paused}
+        lastPointAt={tracker.path[tracker.path.length - 1]?.timestamp}
+      />
 
       {/* Vehicle detection: warning banner with countdown while tracking,
           then the "Run discarded" card (see useRunTracker.js). */}
