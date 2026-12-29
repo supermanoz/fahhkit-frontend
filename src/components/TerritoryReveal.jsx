@@ -5,6 +5,7 @@ import L from 'leaflet'
 import { buildRevealCells } from '../utils/territoryHexReveal'
 import { sinceTap as sinceTapMs } from '../utils/focusTiming'
 import { logEvent } from '../utils/crashLog'
+import { neonColors } from '../utils/territoryColor'
 
 // Territory reveal: the tapped territory's outline traces around the polygon,
 // then a hex grid fades in cell by cell, spreading out from the tap point, and
@@ -30,61 +31,6 @@ const WAVES = 16
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v))
 const easeInOut = (t) => 0.5 - Math.cos(Math.PI * t) / 2
-
-// Neon: the owner's hue, pushed bright and saturated (glow + line), with a
-// near-white core so a thin line still reads as lit. Owner colours are earthy
-// and dark; the fill keeps the plain owner colour.
-function hexToRgb(hex) {
-  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex).trim())
-  if (!m) return [255, 255, 255]
-  const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1]
-  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16))
-}
-function toHex(rgb) {
-  return `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`
-}
-function rgbToHsl([r, g, b]) {
-  r /= 255
-  g /= 255
-  b /= 255
-  const max = Math.max(r, g, b)
-  const min = Math.min(r, g, b)
-  const l = (max + min) / 2
-  const d = max - min
-  if (!d) return [0, 0, l]
-  const s = d / (1 - Math.abs(2 * l - 1))
-  const h =
-    max === r
-      ? ((g - b) / d) % 6
-      : max === g
-        ? (b - r) / d + 2
-        : (r - g) / d + 4
-  return [(h * 60 + 360) % 360, s, l]
-}
-function hslToRgb([h, s, l]) {
-  const c = (1 - Math.abs(2 * l - 1)) * s
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
-  const m = l - c / 2
-  const [r, g, b] =
-    h < 60
-      ? [c, x, 0]
-      : h < 120
-        ? [x, c, 0]
-        : h < 180
-          ? [0, c, x]
-          : h < 240
-            ? [0, x, c]
-            : h < 300
-              ? [x, 0, c]
-              : [c, 0, x]
-  return [(r + m) * 255, (g + m) * 255, (b + m) * 255]
-}
-function neonColors(color) {
-  const [h, s] = rgbToHsl(hexToRgb(color))
-  const glow = toHex(hslToRgb([h, Math.max(0.85, s), 0.6]))
-  const core = toHex(hexToRgb(glow).map((v) => v + (255 - v) * 0.55))
-  return { glow, core }
-}
 
 function prefersReducedMotion() {
   return Boolean(
