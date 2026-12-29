@@ -30,6 +30,7 @@ import { BlockDialog, ReportDialog } from './ReportBlock'
 import { unblockPlayer } from '../utils/syncBlocks'
 import { REPORT_TARGETS } from '../api/ugc'
 import { useIsBlocked } from '../utils/blockedUsers'
+import { useClubEmblemByName } from '../hooks/useClubEmblemByName'
 
 // Club action tones (from ClubPanel's memberActions) -> shared button variants.
 const TONE_VARIANT = { green: 'primary', red: 'danger', wood: 'neutral' }
@@ -191,6 +192,9 @@ export default function AthleteTerritoryProfilePanel({
       cancelled = true
     }
   }, [userId])
+
+  // The profile has only the club's name: fetch its emblem for the header.
+  useClubEmblemByName(profile?.clubName)
 
   // Their equipped cosmetics, resolved the same way GamePage does for the
   // player's own: the placeholder "Default Hero" counts as none, and no
