@@ -387,6 +387,18 @@
   );
 }
 
+.club-war-trophy-change.is-gain {
+  color: var(--game-green-light);
+}
+
+.club-war-trophy-change.is-loss {
+  color: #ff8a80;
+}
+
+.club-war-trophy-change.is-even {
+  color: #c3c3d6;
+}
+
 .club-war-side {
   display: flex;
   flex-direction: column;

@@ -29,6 +29,7 @@ import {
   cancelClubWarQueue,
   getActiveClubWar,
   getClubWar,
+  getClubWarHistoryDetail,
   getClubWarQueueStatus,
   getClubWarRoster,
   lockInClubWarHero,
@@ -107,6 +108,24 @@ function formatScore(score) {
 // treasury) or cancels; squad members lock in a hero while PREPARING and run
 // once during BATTLE; everyone sees both squads' progress, and the result
 // once the war is resolved.
+// What this war did to a club's trophies, signed. null/undefined (not loaded,
+// or an old war without it) draws a dash - never the pre-war total.
+function TrophyChange({ value }) {
+  if (value == null) return <span className="club-war-trophy-change">–</span>
+  const [tone, sign] =
+    value > 0
+      ? ['is-gain', '+']
+      : value < 0
+        ? ['is-loss', '−']
+        : ['is-even', '']
+  return (
+    <span className={`club-war-trophy-change ${tone}`}>
+      {sign}
+      {formatNumber(Math.abs(value))}
+    </span>
+  )
+}
+
 export default function ClubWarPanel({
   club,
   roster,
@@ -226,6 +245,28 @@ export default function ClubWarPanel({
       'clubwar-clock'
     )
   }, [nearFlip])
+
+  // The war response only has the pre-war trophy snapshots; the change lives
+  // on the war's history entry.
+  const completedWarId = war?.status === 'COMPLETED' ? war.id : null
+  const [trophyChange, setTrophyChange] = useState(null)
+  useEffect(() => {
+    if (!completedWarId) return undefined
+    let cancelled = false
+    getClubWarHistoryDetail(completedWarId)
+      .then((res) => {
+        if (cancelled) return
+        setTrophyChange({
+          warId: completedWarId,
+          ours: res?.myTrophyChange,
+          theirs: res?.opponentTrophyChange,
+        })
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [completedWarId])
 
   const myRunId = warRoster.find((p) => p.userId === userId)?.runId ?? null
   const liveBattle = war?.status === 'BATTLE'
@@ -474,6 +515,7 @@ export default function ClubWarPanel({
     const theirSquad = warRoster.filter((p) => p.clubId === theirs.id)
     const me = ourSquad.find((p) => p.userId === userId)
     const completed = war.status === 'COMPLETED'
+    const change = trophyChange?.warId === war.id ? trophyChange : null
     const won = completed && war.winnerClubId === club.id
     const lost = completed && war.winnerClubId && !won
 
@@ -552,7 +594,12 @@ export default function ClubWarPanel({
               />
               <span className="game-row-name club-name">{ours.name}</span>
               <span className="game-row-meta">
-                <IconTrophy /> {ours.trophies ?? 0}
+                <IconTrophy />{' '}
+                {completed ? (
+                  <TrophyChange value={change?.ours} />
+                ) : (
+                  (ours.trophies ?? 0)
+                )}
               </span>
               {completed && (
                 <span className="club-war-score">
@@ -567,7 +614,12 @@ export default function ClubWarPanel({
               <ClubBadge name={theirs.name} clubId={theirs.id} war size={56} />
               <span className="game-row-name club-name">{theirs.name}</span>
               <span className="game-row-meta">
-                <IconTrophy /> {theirs.trophies ?? 0}
+                <IconTrophy />{' '}
+                {completed ? (
+                  <TrophyChange value={change?.theirs} />
+                ) : (
+                  (theirs.trophies ?? 0)
+                )}
               </span>
               {completed && (
                 <span className="club-war-score">
