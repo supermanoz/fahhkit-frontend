@@ -72,7 +72,25 @@ function luminance(color) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-// Dark enough to vanish into the night basemap (black, onyx, deep navy).
-export function isVeryDark(color) {
-  return luminance(color) < 0.03
+export function isVeryDark(color, below = 0.03) {
+  return luminance(color) < below
+}
+
+// Black, navy, deep brown and the like vanish into the night basemap at any
+// opacity, so the map paints them as lifted graphite with a silver edge. Map
+// paint only: popups, badges and the day map keep the owner's real colour.
+const NIGHT_DARK_BELOW = 0.08
+const NIGHT_DARK_STYLE = Object.freeze({
+  fillColor: '#3A3D46',
+  fillOpacity: 0.55,
+  color: '#D5D8DE',
+  weight: 2.5,
+  opacity: 1,
+})
+
+// The Leaflet path options to lay over a territory's own, or null for none.
+export function nightDarkStyle(ownerColor, night) {
+  return night && isVeryDark(ownerColor, NIGHT_DARK_BELOW)
+    ? NIGHT_DARK_STYLE
+    : null
 }
