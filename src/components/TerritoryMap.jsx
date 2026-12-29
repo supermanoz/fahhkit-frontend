@@ -20,7 +20,7 @@ import MapAttribution from './MapAttribution'
 import { mapConfig } from '../config/mapProvider'
 import { nextSpriteFacing } from '../utils/spriteFacing'
 import { openExternal } from '../utils/externalLink'
-import { isVeryDark } from '../utils/territoryColor'
+import { nightDarkStyle } from '../utils/territoryColor'
 import {
   FIT_MAX_ZOOM,
   fitPadding,
@@ -995,8 +995,6 @@ const SHIELD_COLOR = '#7CC6FF'
 // basemap: ambience.phase === 'night'; dawn/dusk count as day).
 const TERRITORY_BORDER_DAY = '#FFFFFF'
 const TERRITORY_BORDER_NIGHT = '#000000'
-// A near-black owner colour vanishes into the night map behind a black border.
-const TERRITORY_BORDER_NIGHT_DARK_FILL = '#E6E6E6'
 
 // One claimed parcel's polygon. Memoized, with `positions` and `pathOptions`
 // kept the SAME objects until something real changes: react-leaflet re-projects
@@ -1040,37 +1038,44 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
   // The Leaflet paths this parcel draws (one, or fill + outline).
   const fillRef = useRef(null)
   const outlineRef = useRef(null)
-  const prevLiteRef = useRef(lite)
   const fillColor = isMine ? playerColor || PLAYER_COLOR : t.color
-  const darkAtNight = night && isVeryDark(fillColor)
-  const pathOptions = useMemo(
-    () => ({
+  const nightDark = nightDarkStyle(fillColor, night)
+  const pathOptions = useMemo(() => {
+    const base = {
       color: isHighlighted
         ? '#FFFFFF'
         : shielded
           ? SHIELD_COLOR
-          : darkAtNight
-            ? TERRITORY_BORDER_NIGHT_DARK_FILL
-            : night
-              ? TERRITORY_BORDER_NIGHT
-              : TERRITORY_BORDER_DAY,
+          : night
+            ? TERRITORY_BORDER_NIGHT
+            : TERRITORY_BORDER_DAY,
       // Shielded: a light-blue dashed outline (same layer, no extra path).
       dashArray: shielded && !isHighlighted && !lite ? '8 6' : undefined,
       weight: isHighlighted ? 2.5 : 1.5,
       opacity: isHighlighted ? 1 : 0.65,
       fillColor,
-      fillOpacity: isHighlighted ? 0.6 : isMine || darkAtNight ? 0.45 : 0.3,
+      fillOpacity: isHighlighted ? 0.6 : isMine ? 0.45 : 0.3,
       renderer: lite ? runTerritoryRenderer : undefined,
       className: lite
         ? undefined
         : isHighlighted
           ? 'territory-poly-highlight'
-          : isMine
-            ? 'territory-poly-player'
-            : undefined,
-    }),
-    [isHighlighted, shielded, night, darkAtNight, lite, isMine, fillColor]
-  )
+          : nightDark
+            ? 'territory-poly-night-dark'
+            : isMine
+              ? 'territory-poly-player'
+              : undefined,
+    }
+    if (!nightDark) return base
+    return {
+      ...base,
+      ...nightDark,
+      // A shield's blue dashes still say "shielded"; a highlight keeps its
+      // stronger fill.
+      color: shielded && !isHighlighted ? SHIELD_COLOR : nightDark.color,
+      fillOpacity: isHighlighted ? base.fillOpacity : nightDark.fillOpacity,
+    }
+  }, [isHighlighted, shielded, night, nightDark, lite, isMine, fillColor])
   // A highlighted parcel with holes: fill (holes excluded) and outline (outer
   // ring only) are separate paths, so the highlight never traces a hole's edge.
   const fillOnlyOptions = useMemo(
@@ -1081,15 +1086,18 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
     () => ({ ...pathOptions, fill: false }),
     [pathOptions]
   )
-  // A run starting or ending flips `lite`. react-leaflet's setStyle (run by the
+  // A run starting or ending flips `lite` (and day/night can flip the glow
+  // class of a dark colour). react-leaflet's setStyle (run by the
   // Polygon's own effect, just before this one) already merged the new options,
   // but Leaflet picks a path's renderer and CSS class only when the path is
   // added to the map - so re-add the SAME path objects (no React remount, no
   // geometry or hole recomputation) and they pick up the canvas / SVG renderer
   // and class for the new mode.
+  const paintMode = `${lite}:${Boolean(nightDark)}`
+  const prevPaintModeRef = useRef(paintMode)
   useEffect(() => {
-    if (prevLiteRef.current === lite) return
-    prevLiteRef.current = lite
+    if (prevPaintModeRef.current === paintMode) return
+    prevPaintModeRef.current = paintMode
     for (const ref of [fillRef, outlineRef]) {
       const layer = ref.current
       const map = layer?._map
@@ -1097,7 +1105,7 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
       layer.remove()
       layer.addTo(map)
     }
-  }, [lite])
+  }, [paintMode])
   if (isHighlighted && hasHoles) {
     return (
       <>

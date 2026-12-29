@@ -574,6 +574,12 @@
   filter: drop-shadow(0 0 6px rgba(224, 165, 55, 0.55));
 }
 
+/* A near-black colour at night (see nightDarkStyle): a soft silver glow. SVG
+   renderer only - the run's canvas renderer has no class. */
+.territory-poly-night-dark {
+  filter: drop-shadow(0 0 6px rgba(213, 216, 222, 0.4));
+}
+
 /* Pulsing white glow for whichever parcel the player tapped in the
    leaderboard, so "viewing their territory" reads as more than just a
    camera pan. */
