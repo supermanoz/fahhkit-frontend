@@ -35,3 +35,28 @@ describe('getMedalArt', () => {
     ])
   })
 })
+
+describe('getMedalArt trophies', () => {
+  it.each([
+    ['Season 1 Trophy', 1],
+    ['Season 3 Trophy', 3],
+    ['Season Trophy', null],
+  ])('%s uses the beta tester art', (name, season) => {
+    const art = getMedalArt({ name, seasonNumber: season })
+    expect(art.key).toBe('beta_tester')
+    expect(art.season).toBe(season)
+  })
+  it('captions a trophy with no season as just "Trophy"', () => {
+    const art = getMedalArt({ name: 'Season Trophy', seasonNumber: null })
+    expect(art.caption).toBe('Trophy')
+    expect(art.howEarned).toBe('Awarded for running at least once in a season.')
+  })
+  it('leaves place medals unchanged', () => {
+    const art = getMedalArt({ name: 'Season 2 1st Place Medal' })
+    expect(art.key).toBe('first')
+    expect(art.caption).toBe('Season 2 · 1st')
+  })
+  it('gives an unknown item no art', () => {
+    expect(getMedalArt({ name: 'Neon Border' }).key).toBeNull()
+  })
+})
