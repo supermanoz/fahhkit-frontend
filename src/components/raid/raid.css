@@ -264,11 +264,6 @@
 img.raid-hero-art {
   border-radius: 18px;
 }
-/* The built-in placeholder has no size of its own. */
-svg.raid-hero-art {
-  width: clamp(84px, calc(34dvh - 130px - var(--safe-top, 0px)), 170px);
-  height: clamp(84px, calc(34dvh - 130px - var(--safe-top, 0px)), 170px);
-}
 .raid-name {
   position: relative;
   z-index: 1;
@@ -722,11 +717,6 @@ svg.raid-hero-art {
   height: 100%;
   object-fit: cover;
   border-radius: 50%;
-}
-i.rf-portrait {
-  width: 46px;
-  height: 46px;
-  background-repeat: no-repeat;
 }
 .rf-chip .rf-body {
   flex: 1 1 auto;

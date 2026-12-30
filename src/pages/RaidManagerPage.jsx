@@ -22,7 +22,7 @@ import { useCurrentUser } from '../hooks/useCurrentUser'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
 import RaidChip from '../components/raid/RaidChip'
-import BossArt from '../components/raid/BossArt'
+import BossPortrait from '../components/raid/BossPortrait'
 import RaidLore from '../components/raid/RaidLore'
 import { cleanTagline } from '../utils/raidState'
 import {
@@ -285,15 +285,12 @@ function BossSection({ bosses, heroes, onChanged, onNote }) {
           </div>
           <div className="field">
             <label>Preview</label>
-            {shownUrl ? (
-              <img
-                className="rm-boss-preview"
-                alt="Boss portrait preview"
-                src={shownUrl}
-              />
-            ) : (
-              <p className="rm-hint">No portrait yet.</p>
-            )}
+            <BossPortrait
+              boss={{ portraitUrl: shownUrl }}
+              className="rm-boss-preview"
+              alt="Boss portrait preview"
+            />
+            {!shownUrl && <p className="rm-hint">No portrait yet.</p>}
           </div>
           <div className="field">
             <label htmlFor="boss-hero">
@@ -830,7 +827,7 @@ function PreviewSection({ raid }) {
         <div className="rm-phone" data-testid="rm-screen-preview">
           <div className="raid-screen">
             <header className="raid-hero">
-              <BossArt
+              <BossPortrait
                 boss={raid.boss}
                 className="raid-hero-art"
                 alt={raid.boss.name}

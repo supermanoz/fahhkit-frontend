@@ -1,0 +1,35 @@
+/* The boss fallback: a round ring with the Phantom's head inside. The sizes of
+   the ring per place are the second class each caller passes. */
+.boss-phantom {
+  display: block;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background-repeat: no-repeat;
+}
+/* Places with no ring of their own (the chips already have one around it). */
+.boss-phantom.raid-hero-art,
+.boss-phantom.raid-defeat-art,
+.boss-phantom.rm-boss-preview {
+  border: 3px solid var(--ink, #2b2a24);
+  background-color: #4a3480;
+}
+.boss-phantom.raid-hero-art {
+  width: clamp(84px, calc(34dvh - 130px - var(--safe-top, 0px)), 170px);
+  height: auto;
+  max-height: none;
+}
+.boss-phantom.raid-defeat-art {
+  width: min(46vw, 180px);
+  opacity: 1;
+}
+.boss-phantom.rm-boss-preview {
+  width: 96px;
+  height: 96px;
+}
+.boss-phantom.raid-chip-art {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}

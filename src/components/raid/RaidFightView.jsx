@@ -207,7 +207,7 @@ function RaidFightView({ eventId, readSample }) {
     >
       <div className="raid-chip rf-chip">
         <span className="raid-chip-face rf-face" ref={faceRef}>
-          <BossPortrait boss={boss} className="rf-portrait" size={46} />
+          <BossPortrait boss={boss} className="rf-portrait" />
           {phase === 'critical' && (
             <i className="rf-cracks" data-testid="rf-cracks" />
           )}

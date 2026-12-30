@@ -9,7 +9,7 @@ import {
   raidMsLeft,
 } from '../../utils/raidState'
 import { IconCheck, IconCrown } from '../GameIcons'
-import BossArt from './BossArt'
+import BossPortrait from './BossPortrait'
 import './raid.css'
 
 // The main-screen entry to the boss raid: the boss's face, "BOSS RAID", the
@@ -47,7 +47,7 @@ function RaidChip({ raid, now, onOpen, attackedToday = false }) {
       data-testid="raid-chip"
     >
       <span className="raid-chip-face">
-        <BossArt boss={raid.boss} className="raid-chip-art" />
+        <BossPortrait boss={raid.boss} className="raid-chip-art" />
         {raid.defeated && fought && (
           <IconCrown className="raid-chip-crown" aria-hidden="true" />
         )}

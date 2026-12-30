@@ -7,17 +7,21 @@ import {
   FALLBACK_EMOTE,
   FALLBACK_HERO,
   PHANTOM_HEAD,
+  headBackgroundSize,
   headFramePosition,
   prefersReducedMotion as reduced,
 } from '../../utils/phantomHead'
+import './BossPortrait.css'
 
-// The round portrait of the in-run boss chip: the boss's picture, or - when it
-// has none or will not load - the Phantom's emote 5 (the head tilt), cropped
-// to the head. It reuses the hero sheet that already ships (no new asset, no
-// canvas): one <div> whose background-position steps through the sheet's own
-// frames with a Web Animation.
+// THE boss picture, used by every place that draws a boss: the server's
+// portraitUrl (a full URL or a stored file key), or - when there is none or it
+// will not load - the Phantom's emote 5 (the head tilt), cropped to the head,
+// animated, in a round ring. It reuses the hero sheet that already ships (no
+// new asset, no canvas): one element whose background-position steps through
+// the sheet's own frames with a Web Animation. Everything is in percentages, so
+// CSS alone decides how big it is.
 
-export function PhantomHead({ className = '', size = 46 }) {
+export function PhantomHead({ className = '', label = '' }) {
   const ref = useRef(null)
   useEffect(() => {
     const el = ref.current
@@ -29,7 +33,7 @@ export function PhantomHead({ className = '', size = 46 }) {
       w: emote.sheetFrameWidth || emote.frameWidth,
       h: emote.sheetFrameHeight || emote.frameHeight,
     }
-    const s = size / PHANTOM_HEAD.w
+    const at = (i) => headFramePosition(i, sheet, cell, PHANTOM_HEAD)
     const n = emote.frameCount
     let cancelled = false
     let anim = null
@@ -37,24 +41,12 @@ export function PhantomHead({ className = '', size = 46 }) {
       .then((url) => {
         if (cancelled) return
         el.style.backgroundImage = `url(${url})`
-        el.style.backgroundSize = `${sheet.cols * cell.w * s}px ${sheet.rows * cell.h * s}px`
-        el.style.backgroundPosition = headFramePosition(
-          0,
-          sheet.cols,
-          cell,
-          PHANTOM_HEAD,
-          s
-        )
+        el.style.backgroundSize = headBackgroundSize(sheet, cell, PHANTOM_HEAD)
+        el.style.backgroundPosition = at(0)
         if (reduced() || typeof el.animate !== 'function') return
         anim = el.animate(
           Array.from({ length: n }, (_, i) => ({
-            backgroundPosition: headFramePosition(
-              i,
-              sheet.cols,
-              cell,
-              PHANTOM_HEAD,
-              s
-            ),
+            backgroundPosition: at(i),
             offset: i / n,
             easing: 'steps(1, end)',
           })),
@@ -66,29 +58,39 @@ export function PhantomHead({ className = '', size = 46 }) {
       cancelled = true
       anim?.cancel()
     }
-  }, [size])
+  }, [])
   return (
     <i
       ref={ref}
-      className={className}
+      className={`boss-phantom ${className}`}
       data-testid="boss-phantom"
-      aria-hidden="true"
-      style={{ width: size, height: size }}
+      role={label ? 'img' : undefined}
+      aria-label={label || undefined}
+      aria-hidden={label ? undefined : 'true'}
     />
   )
 }
 
-export default function BossPortrait({ boss, className = '', size = 46 }) {
-  const src = boss?.portraitUrl ? resolveFileUrl(boss.portraitUrl) : null
+// A picked-but-not-uploaded file (blob:/data:) is already a full address;
+// everything else is a full URL or a stored file key.
+function portraitSrc(portraitUrl) {
+  const path = portraitUrl?.trim()
+  if (!path) return null
+  return /^(blob|data):/i.test(path) ? path : resolveFileUrl(path)
+}
+
+export default function BossPortrait({ boss, className = '', alt = '' }) {
+  const src = portraitSrc(boss?.portraitUrl)
+  // Remembers WHICH url failed, so a new boss gets tried again.
   const [failedSrc, setFailedSrc] = useState(null)
   if (!src || failedSrc === src) {
-    return <PhantomHead className={`${className} is-phantom`} size={size} />
+    return <PhantomHead className={className} label={alt} />
   }
   return (
     <img
       className={className}
       src={src}
-      alt=""
+      alt={alt}
       decoding="async"
       draggable={false}
       onError={() => setFailedSrc(src)}

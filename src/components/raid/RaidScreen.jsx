@@ -41,7 +41,7 @@ import {
 } from '../../utils/raidState'
 import { isSeasonActive } from '../../theme/season'
 import { SnowDrift } from '../../theme/seasonArt'
-import BossArt from './BossArt'
+import BossPortrait from './BossPortrait'
 import RaidLore from './RaidLore'
 import { useRaidScreenData } from './useRaidScreenData'
 import './raid.css'
@@ -350,7 +350,7 @@ export default function RaidScreen({
       </button>
       <div className="raid-scroll" data-testid="raid-scroll">
         <header className="raid-hero">
-          <BossArt
+          <BossPortrait
             boss={raid.boss}
             className="raid-hero-art"
             alt={raid.boss?.name || 'Boss'}
