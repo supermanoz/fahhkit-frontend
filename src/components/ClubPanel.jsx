@@ -28,6 +28,7 @@ import {
   IconUsers,
 } from './GameIcons'
 import ClubTrophyIcon from './ClubTrophyIcon'
+import { formatCoins } from '../utils/format'
 import { ApiError } from '../api/client'
 import {
   CLUB_CREATION_COST,
@@ -969,7 +970,7 @@ export default function ClubPanel({
                   setMyClub((prev) => ({ ...prev, ...(updated || {}) }))
                 }
               />
-              <div className="club-stats">
+              <div className="club-stats club-stats-3">
                 <div className="club-stat">
                   <span className="club-stat-value">
                     {myClub.memberCount}/{CLUB_MAX_MEMBERS}
@@ -982,6 +983,13 @@ export default function ClubPanel({
                     {treasury ? treasury.balance : '—'}
                   </span>
                   <span className="club-stat-label">Treasury</span>
+                </div>
+                <div className="club-stat">
+                  <span className="club-stat-value club-stat-coin">
+                    <ClubTrophyIcon size={20} />
+                    {formatCoins(myClub.trophies ?? 0)}
+                  </span>
+                  <span className="club-stat-label">Trophies</span>
                 </div>
               </div>
               {descDraft !== null ? (
@@ -1506,6 +1514,13 @@ export default function ClubPanel({
                 {viewingClub.memberCount}/{CLUB_MAX_MEMBERS}
               </span>
               <span className="club-stat-label">Members</span>
+            </div>
+            <div className="club-stat">
+              <span className="club-stat-value club-stat-coin">
+                <ClubTrophyIcon size={20} />
+                {formatCoins(viewingClub.trophies ?? 0)}
+              </span>
+              <span className="club-stat-label">Trophies</span>
             </div>
           </div>
           {viewingClub.description && (
