@@ -22,3 +22,10 @@ describe('computeShown', () => {
     expect(ids(computeShown(owned.slice(0, 2), []))).toEqual([2, 1])
   })
 })
+
+describe('computeShown default awards', () => {
+  it('leaves out items that are not season awards', () => {
+    const list = [own(9, 'Founder Badge'), own(1, 'Season 1 Trophy')]
+    expect(ids(computeShown(list, []))).toEqual([1])
+  })
+})
