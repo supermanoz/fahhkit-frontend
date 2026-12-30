@@ -39,6 +39,10 @@ import {
   reportApiResponse,
   setHealthUrlProvider,
 } from '../utils/serverStatus'
+import {
+  noteRequestError,
+  setMaintenanceUrlProvider,
+} from '../utils/maintenanceWindow'
 
 // All backend URLs come from config/backend.js (per-mode env files).
 const PRIMARY_API_BASE_URL = API_BASE_URL
@@ -57,6 +61,8 @@ setHealthUrlProvider(
   () =>
     `${getActiveApiBaseUrl()}${import.meta.env.VITE_HEALTH_PATH || '/v1/health'}`
 )
+
+setMaintenanceUrlProvider(() => `${getActiveApiBaseUrl()}/v1/maintenance`)
 
 const REQUEST_TIMEOUT_MS = 45_000
 
@@ -162,6 +168,7 @@ async function fetchWithFallback(path, { noFallbackOnTimeout, ...options }) {
   }
   reportNetworkFailure() // asks the connectivity store to confirm with a probe
   reportApiFailure() // no answer at all: counts toward "server down"
+  noteRequestError()
   throw lastError
 }
 

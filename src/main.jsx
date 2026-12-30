@@ -10,6 +10,7 @@ import { removeLegacyReminders } from './utils/legacyReminderCleanup.js'
 import { hydrateAuthStorage } from './utils/authStorage.js'
 import { start as startConnectivity } from './utils/connectivity.js'
 import { start as startServerStatus } from './utils/serverStatus.js'
+import { startMaintenanceWatch } from './utils/maintenanceWindow.js'
 import ServerStatusGate from './components/ServerStatusGate.jsx'
 import { migrateStoredRuns } from './utils/finishedRun.js'
 import { getToken } from './api/client.js'
@@ -106,6 +107,7 @@ hydrateAuthStorage()
     startSessionKeeper()
     startConnectivity()
     startServerStatus()
+    startMaintenanceWatch()
     createRoot(document.getElementById('root')).render(
       <StrictMode>
         <ErrorBoundary name="app">
