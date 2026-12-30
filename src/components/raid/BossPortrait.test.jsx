@@ -2,8 +2,10 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import BossPortrait from './BossPortrait'
 import { resolveFileUrl } from '../../api/client'
+import { isHiddenEmote } from '../../utils/emotes'
+import { getHero } from '../../utils/heroManifest'
 import {
-  PHANTOM_HEAD,
+  BOSS_FALLBACK,
   headBackgroundSize,
   headFramePosition,
 } from '../../utils/phantomHead'
@@ -44,15 +46,35 @@ describe('BossPortrait', () => {
     }
   )
 
-  it('crops the head at any size', () => {
-    const sheet = { cols: 17, rows: 2 }
-    const cell = { w: 240, h: 295 }
-    expect(headBackgroundSize(sheet, cell, PHANTOM_HEAD)).toMatch(/^2914\.28/)
-    // Frame 17 is the first of the second row.
-    const [x, y] = headFramePosition(17, sheet, cell, PHANTOM_HEAD)
+  it('uses the head tilt, the 5th emote on the hero screen', () => {
+    const { hero, emote } = BOSS_FALLBACK
+    const shown = Object.keys(getHero(hero).emotes)
+      .filter((k) => k !== 'idle' && !isHiddenEmote(hero, k))
+      .sort()
+    // emote1 is the idle slide, so it leads the list.
+    expect(shown.indexOf(emote)).toBe(4)
+    expect(shown[0]).toBe('emote1')
+  })
+
+  it('keeps the crop inside one sheet cell, at any size', () => {
+    const { hero, emote, sheet: index, head } = BOSS_FALLBACK
+    const art = getHero(hero).emotes[emote]
+    const sheet = art.sheets[index]
+    const cell = { w: art.sheetFrameWidth, h: art.sheetFrameHeight }
+    // Every frame is in this one sheet.
+    expect(sheet.frames).toBe(art.frameCount)
+    expect(head.x + head.w).toBeLessThanOrEqual(cell.w)
+    expect(head.y + head.w).toBeLessThanOrEqual(cell.h)
+    const width = sheet.cols * cell.w
+    const height = sheet.rows * cell.h
+    expect(headBackgroundSize(sheet, cell, head)).toBe(
+      `${(width / head.w) * 100}% ${(height / head.w) * 100}%`
+    )
+    // The first frame of the second row.
+    const [x, y] = headFramePosition(sheet.cols, sheet, cell, head)
       .split(' ')
       .map(parseFloat)
-    expect(x).toBeCloseTo((50 / (4080 - 140)) * 100)
-    expect(y).toBeCloseTo((301 / (590 - 140)) * 100)
+    expect(x).toBeCloseTo((head.x / (width - head.w)) * 100)
+    expect(y).toBeCloseTo(((cell.h + head.y) / (height - head.w)) * 100)
   })
 })

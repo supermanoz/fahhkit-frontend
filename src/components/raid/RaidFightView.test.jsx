@@ -209,7 +209,7 @@ describe('RaidFightView: the Phantom fallback portrait', () => {
   beforeEach(() => {
     vi.useRealTimers()
   })
-  it('no portraitUrl: the Phantom head (emote 5) in the same round ring', async () => {
+  it('no portraitUrl: the Phantom head tilt in the same round ring', async () => {
     const v = show()
     const head = v.q('[data-testid="boss-phantom"]')
     expect(head).not.toBeNull()
@@ -220,7 +220,7 @@ describe('RaidFightView: the Phantom fallback portrait', () => {
       c[0].some((k) => 'backgroundPosition' in k)
     )
     expect(call).toBeTruthy()
-    expect(call[0].length).toBe(27)
+    expect(call[0].length).toBe(139)
     expect(call[1].iterations).toBe(Infinity)
     expect(v.all('img')).toHaveLength(0)
   })

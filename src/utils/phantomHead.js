@@ -1,7 +1,14 @@
-// The head inside one 240x295 sheet cell, in sheet pixels.
-export const PHANTOM_HEAD = { x: 50, y: 6, w: 140 }
-export const FALLBACK_HERO = 'phantom'
-export const FALLBACK_EMOTE = 'emote5'
+// THE boss portrait fallback, the one place it is chosen: Phantom's 5th emote
+// as the hero screen shows them (Idle, 2, 3, 5, then this; emote4 is hidden -
+// utils/emotes.js), the head tilt. `sheet` indexes that emote's own sheet
+// files; `head` is the square around the head inside one 163x296 cell, in
+// sheet pixels, wide enough to keep it in the ring through the whole tilt.
+export const BOSS_FALLBACK = {
+  hero: 'phantom',
+  emote: 'emote6',
+  sheet: 0,
+  head: { x: 27, y: 6, w: 136 },
+}
 
 export const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&

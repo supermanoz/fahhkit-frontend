@@ -4,9 +4,7 @@ import { resolveFileUrl } from '../../api/client'
 import { getHero, hasHero } from '../../utils/heroManifest'
 import { SPRITE_FRAME_MS } from '../../utils/spriteTiming'
 import {
-  FALLBACK_EMOTE,
-  FALLBACK_HERO,
-  PHANTOM_HEAD,
+  BOSS_FALLBACK,
   headBackgroundSize,
   headFramePosition,
   prefersReducedMotion as reduced,
@@ -15,7 +13,7 @@ import './BossPortrait.css'
 
 // THE boss picture, used by every place that draws a boss: the server's
 // portraitUrl (a full URL or a stored file key), or - when there is none or it
-// will not load - the Phantom's emote 5 (the head tilt), cropped to the head,
+// will not load - the Phantom's head tilt (BOSS_FALLBACK), cropped to the head,
 // animated, in a round ring. It reuses the hero sheet that already ships (no
 // new asset, no canvas): one element whose background-position steps through
 // the sheet's own frames with a Web Animation. Everything is in percentages, so
@@ -25,15 +23,16 @@ export function PhantomHead({ className = '', label = '' }) {
   const ref = useRef(null)
   useEffect(() => {
     const el = ref.current
-    if (!el || !hasHero(FALLBACK_HERO)) return undefined
-    const emote = getHero(FALLBACK_HERO).emotes?.[FALLBACK_EMOTE]
-    const sheet = emote?.sheets?.[0]
+    const { hero, emote: key, sheet: sheetIndex, head } = BOSS_FALLBACK
+    if (!el || !hasHero(hero)) return undefined
+    const emote = getHero(hero).emotes?.[key]
+    const sheet = emote?.sheets?.[sheetIndex]
     if (!sheet?.loadUrl) return undefined
     const cell = {
       w: emote.sheetFrameWidth || emote.frameWidth,
       h: emote.sheetFrameHeight || emote.frameHeight,
     }
-    const at = (i) => headFramePosition(i, sheet, cell, PHANTOM_HEAD)
+    const at = (i) => headFramePosition(i, sheet, cell, head)
     const n = emote.frameCount
     let cancelled = false
     let anim = null
@@ -41,7 +40,7 @@ export function PhantomHead({ className = '', label = '' }) {
       .then((url) => {
         if (cancelled) return
         el.style.backgroundImage = `url(${url})`
-        el.style.backgroundSize = headBackgroundSize(sheet, cell, PHANTOM_HEAD)
+        el.style.backgroundSize = headBackgroundSize(sheet, cell, head)
         el.style.backgroundPosition = at(0)
         if (reduced() || typeof el.animate !== 'function') return
         anim = el.animate(
