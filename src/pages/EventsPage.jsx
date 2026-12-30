@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isRaidOver } from '../utils/raidWindow'
 import { navigateToPayment } from '../utils/safeUrl'
 import { Link, useNavigate } from 'react-router-dom'
 import {
@@ -40,10 +41,12 @@ export default function EventsPage() {
   const navigate = useNavigate()
 
   const showAllEvents = canManageEvents(user)
+  // Players never see a raid that is over; moderators keep the full list.
+  const listed = showAllEvents ? events : events.filter((e) => !isRaidOver(e))
   const visibleEvents =
     statusFilter === 'ALL'
-      ? events
-      : events.filter((event) => event.status === statusFilter)
+      ? listed
+      : listed.filter((event) => event.status === statusFilter)
 
   useEffect(() => {
     if (userLoading) return

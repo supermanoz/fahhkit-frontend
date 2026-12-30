@@ -11,6 +11,7 @@ import { useCurrentUser } from '../hooks/useCurrentUser'
 import { useEventRegistrationStatuses } from '../hooks/useRegisteredEvents'
 import { useEventRegistration } from '../hooks/useEventRegistration'
 import Navbar from '../components/Navbar'
+import RaidCountdown from '../components/raid/RaidCountdown'
 import Footer from '../components/Footer'
 import Carousel from '../components/Carousel'
 import TermsAgreement from '../components/TermsAgreement'
@@ -252,6 +253,12 @@ export default function EventDetailPage() {
                         }}
                       />
                     </div>
+                    {!event.raidDefeatedAt && (
+                      <RaidCountdown
+                        startsAt={event.date}
+                        endsAt={event.raidEndsAt}
+                      />
+                    )}
                     {!event.raidDefeatedAt && (
                       <p className="event-raid-note">
                         Every registered runner&apos;s run chips away at it.

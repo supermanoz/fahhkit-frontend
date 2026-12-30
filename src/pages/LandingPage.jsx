@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isRaidOver } from '../utils/raidWindow'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import Navbar from '../components/Navbar'
 import Carousel from '../components/Carousel'
@@ -134,7 +135,9 @@ export default function LandingPage() {
 
   useEffect(() => {
     postJson('/v1/event/upcoming', { pageNumber: 1, noOfRecords: 3 })
-      .then((data) => setEvents(data?.content || []))
+      .then((data) =>
+        setEvents((data?.content || []).filter((e) => !isRaidOver(e)))
+      )
       .catch(() => {})
   }, [])
 
