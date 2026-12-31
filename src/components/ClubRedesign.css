@@ -663,3 +663,31 @@
 .game-root .club-page .club-name.club-name-hero {
   font-size: 28px;
 }
+
+/* --- Club list rows (All Clubs / browse) -------------------------------- */
+/* Never wraps: the info column gives up width so long text ellipsizes. */
+.game-row.club-list-row {
+  flex-wrap: nowrap;
+}
+.club-list-row .game-row-info {
+  flex-basis: 0;
+}
+.club-list-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.club-list-trophies {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  /* Fixed column, so the cups line up from row to row. */
+  min-width: 56px;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  /* Not --text-title: that is white, invisible on the cream card. */
+  color: var(--text-title-dark);
+}

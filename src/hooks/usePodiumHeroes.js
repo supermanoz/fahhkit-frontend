@@ -68,6 +68,14 @@ export function podiumHeroFromCosmetics(cosmetics, storeCatalog) {
   }
 }
 
+// Same request and cache as the hook, for preloading before the podium renders.
+// Resolves to { heroName, emoteName } or null (failed).
+export async function loadPodiumHero(userId, storeCatalog) {
+  if (!fresh(cache.get(userId))) await load(userId)
+  const cosmetics = cache.get(userId)?.cosmetics
+  return cosmetics ? podiumHeroFromCosmetics(cosmetics, storeCatalog) : null
+}
+
 export function usePodiumHeroes(userIds, { storeCatalog, enabled = true }) {
   const key = useMemo(
     () =>

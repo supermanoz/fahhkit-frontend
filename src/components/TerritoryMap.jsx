@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
+import HeroBubble from './HeroBubble'
 import { IconCrosshairs } from './GameIcons'
 import { MapCompass, MapRotationController, RotationHint } from './MapRotation'
 import { useRotateWhileRunning } from '../utils/mapRotationSetting'
@@ -401,6 +402,11 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zones }) {
 // for --hero-flip - so CSS can never drift out of sync with this value.
 const PLAYER_MARKER_SCALE = 1.5
 
+// Where the idle speech bubble (HeroBubble) is drawn: a point at the icon's
+// anchor, outside the mirrored sprite body so the text never flips.
+const bubbleSlot = (x, y, head) =>
+  `<span class="hero-bubble-slot territory-map-upright" aria-hidden="true" style="left:${x}px;top:${y}px;--hero-head:${head}px"></span>`
+
 // A pulsing GPS "radar" dot instead of a plain pin — the single most
 // recognizable piece of Pokémon GO's map, and the thing that sells "you are
 // standing in this game world" better than any tile styling can. Always
@@ -428,7 +434,12 @@ function buildPlayerMarkerIcon(avatarSrc, fallbackSrc) {
       '<span class="territory-map-player-pulse"></span>' +
       '<span class="territory-map-player-pulse territory-map-player-pulse-b"></span>' +
       `<img class="territory-map-player-avatar" src="${avatarSrc}" alt="" onerror="this.onerror=null;this.src='${fallbackSrc}';" />` +
-      '</span>',
+      '</span>' +
+      bubbleSlot(
+        AVATAR_ICON_SIZE / 2,
+        AVATAR_ICON_SIZE / 2,
+        AVATAR_ICON_SIZE / 2
+      ),
     iconSize: [AVATAR_ICON_SIZE, AVATAR_ICON_SIZE],
     iconAnchor: [AVATAR_ICON_SIZE / 2, AVATAR_ICON_SIZE / 2],
   })
@@ -497,7 +508,8 @@ function buildAnimatedMarkerIcon(heroKey, moving) {
       '</span>' +
       '<span class="territory-map-blaze-emote-slot"></span>' +
       `<span class="territory-map-blaze is-${moving ? 'running' : 'idle'}" data-frames="${sheet.frames}" style="background-image:url('${sheet.src}');--cell-w:${cellWidth};--cell-h:${cellHeight}"></span>` +
-      '</span>',
+      '</span>' +
+      bubbleSlot(BLAZE_ICON_ANCHOR_X, BLAZE_ICON_ANCHOR_Y, BLAZE_ICON_ANCHOR_Y),
     iconSize: [BLAZE_ICON_WIDTH, BLAZE_ICON_HEIGHT],
     iconAnchor: [BLAZE_ICON_ANCHOR_X, BLAZE_ICON_ANCHOR_Y],
   })
@@ -2485,19 +2497,29 @@ function useHeadingCone(markerRef, deg, icon) {
   }, [markerRef, deg, icon])
 }
 
-function PlayerMarker({ playerLocation, icon, heading, emote, snap, coneDeg }) {
+function PlayerMarker({
+  playerLocation,
+  icon,
+  heading,
+  emote,
+  snap,
+  coneDeg,
+  bubble,
+}) {
   const markerRef = useRef(null)
   // The marker's icon element is rebuilt by Leaflet whenever `icon` changes
   // (idle <-> run), so the emote slot inside it is looked up again then.
   const [emoteSlot, setEmoteSlot] = useState(null)
+  const [speechSlot, setSpeechSlot] = useState(null)
+  const bubbleTapRef = useRef(null)
   useEffect(() => {
     const marker = markerRef.current
     if (!marker) return undefined
-    const find = () =>
-      setEmoteSlot(
-        marker.getElement()?.querySelector('.territory-map-blaze-emote-slot') ||
-          null
-      )
+    const find = () => {
+      const el = marker.getElement()
+      setEmoteSlot(el?.querySelector('.territory-map-blaze-emote-slot') || null)
+      setSpeechSlot(el?.querySelector('.hero-bubble-slot') || null)
+    }
     find()
     marker.on('add', find)
     return () => marker.off('add', find)
@@ -2531,6 +2553,9 @@ function PlayerMarker({ playerLocation, icon, heading, emote, snap, coneDeg }) {
           paused={emote.paused}
         />
       )}
+      {bubble && (
+        <HeroBubble slot={speechSlot} tapRef={bubbleTapRef} {...bubble} />
+      )}
       <Marker
         ref={markerRef}
         position={initialPositionRef.current}
@@ -2538,11 +2563,15 @@ function PlayerMarker({ playerLocation, icon, heading, emote, snap, coneDeg }) {
         zIndexOffset={1000}
         // Leaflet makes markers focusable buttons - give this one a name.
         title="You"
-        // Tapping your own avatar shows nothing - interactive so the tap
-        // doesn't fall through to a territory badge/polygon it happens to be
-        // sitting on and pop that up instead.
+        // Tapping your own hero makes it say something (HeroBubble). The click
+        // stops here so it doesn't fall through to a territory badge/polygon
+        // underneath. Only `click`: Leaflet sends none after a drag or pinch,
+        // so panning and zooming from the hero work as before.
         eventHandlers={{
-          click: (e) => L.DomEvent.stopPropagation(e),
+          click: (e) => {
+            L.DomEvent.stopPropagation(e)
+            bubbleTapRef.current?.()
+          },
         }}
       />
     </>
@@ -3176,6 +3205,7 @@ export default function TerritoryMap({
   animatedMarkerHero: animatedMarkerHeroProp,
   heroEmoteAsset = null,
   heroEmotePaused = false,
+  heroBubble = null,
   playerMoving,
   movingSlowly = false, // moving at all - drives the ground direction cone
   isFollowing,
@@ -3553,6 +3583,7 @@ export default function TerritoryMap({
               icon={playerMarkerIcon}
               heading={markerHeading}
               coneDeg={coneDeg}
+              bubble={heroBubble}
               emote={hudEmote}
               snap={snapToPlayer}
             />

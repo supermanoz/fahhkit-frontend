@@ -67,6 +67,7 @@ import PvpResultPopup from '../components/PvpResultPopup'
 import { usePvpPostRun } from '../hooks/usePvpPostRun'
 import { useRivalHeroes } from '../hooks/useRivalHeroes'
 import { usePodiumHeroes } from '../hooks/usePodiumHeroes'
+import { prefetchPodium } from '../utils/podiumPreload'
 import { useRunView } from '../hooks/useRunView'
 import { isMapDebugEnabled } from '../utils/mapDebug'
 import {
@@ -3391,6 +3392,24 @@ function GamePageInner() {
       loadStore()
     }
   }, [leaderboardOpen, leaderboardMode, indiv.rows.length, storeCatalog])
+  // Fetch the board, the top-3 heroes and their art as soon as the Leaderboard
+  // button is on screen or touched, so the podium is ready when it opens.
+  function warmLeaderboard() {
+    if (offline || leaderboardOpen) return
+    prefetchPodium({
+      scope: individualScope,
+      userId: user?.id,
+      storeCatalog,
+      visibleRows: (rows) => withoutBlockedPlayers(rows, blockedMap),
+    })
+  }
+  const leaderboardButtonShown =
+    (radialOpen && radialMode !== 'play') || tabPickerOpen
+  useEffect(() => {
+    if (leaderboardButtonShown) warmLeaderboard()
+    // Only the moment the button appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaderboardButtonShown])
   const leaderboardPager = {
     page: lb.page,
     hasPrev: lb.hasPrev,
@@ -6120,6 +6139,35 @@ function GamePageInner() {
   }
   const weatherAllowed =
     announcementNotices.settled && ambientAllowed(hudHolding)
+  // The idle hero's speech bubble (components/HeroBubble.jsx): only on a quiet
+  // map - no run of any kind, and no popup, panel or sheet over it.
+  const heroIdle =
+    gameReady &&
+    !introPlaying &&
+    tracker.status !== 'tracking' &&
+    !pendingRun &&
+    !indoor.active &&
+    startCountdown == null &&
+    ambientAllowed(hudHolding) &&
+    !raidOpen &&
+    !idleNudgeOpen &&
+    !tabPickerOpen &&
+    !seasonRankingOpen &&
+    !motionPrompt &&
+    !zoneStartPending &&
+    !logoutWarn &&
+    !showGpsError &&
+    !backButton.exitConfirmOpen &&
+    !routeDraftMode
+  const heroBubbleName = playerNameOf(user)
+  const heroBubble = useMemo(
+    () => ({
+      idle: heroIdle,
+      name: heroBubbleName,
+      level: isAuthed ? hudProgress.level : null,
+    }),
+    [heroIdle, heroBubbleName, isAuthed, hudProgress.level]
+  )
   // The raid chip is ambient too: it shows only while nothing more important
   // holds the HUD, and never over a run, a menu, a sheet or the raid screen
   // itself. Only for a visible raid (utils/raidVisibility.js).
@@ -6353,6 +6401,7 @@ function GamePageInner() {
           // (HudEmoteLayer), so nothing visible changes - it just starts later.
           heroEmoteAsset={gameReady && !introPlaying ? hudEmoteAsset : null}
           heroEmotePaused={menuOpen || !gameReady || introPlaying}
+          heroBubble={heroBubble}
           playerMoving={heroRunning}
           movingSlowly={runView.slow}
           isFollowing={isFollowing}
@@ -7088,6 +7137,16 @@ function GamePageInner() {
                         type="button"
                         className={`game-radial-btn radial-${item.tone}${locked ? ' is-territory-locked' : ''}${offlineLocked ? ' is-offline-locked' : ''}`}
                         aria-disabled={offlineLocked || locked || undefined}
+                        onPointerEnter={
+                          item.tab === 'leaderboard'
+                            ? warmLeaderboard
+                            : undefined
+                        }
+                        onPointerDown={
+                          item.tab === 'leaderboard'
+                            ? warmLeaderboard
+                            : undefined
+                        }
                         onClick={() => {
                           if (offlineLocked) {
                             needsInternet()
@@ -8101,6 +8160,12 @@ function GamePageInner() {
                     <button
                       key={tab.id}
                       type="button"
+                      onPointerEnter={
+                        tab.id === 'leaderboard' ? warmLeaderboard : undefined
+                      }
+                      onPointerDown={
+                        tab.id === 'leaderboard' ? warmLeaderboard : undefined
+                      }
                       className={`game-menu-tab ${menuTab === tab.id ? 'active' : ''}${offline && OFFLINE_BLOCKED_TABS.has(tab.id) ? ' is-offline-locked' : ''}`}
                       aria-disabled={
                         (offline && OFFLINE_BLOCKED_TABS.has(tab.id)) ||

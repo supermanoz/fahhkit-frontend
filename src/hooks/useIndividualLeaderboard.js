@@ -15,6 +15,43 @@ let lookupCache = null // { at, rows } | { at, promise }
 
 export function clearRankLookupCache() {
   lookupCache = null
+  prefetched = null
+}
+
+function fetchTop(scope) {
+  const request =
+    scope === 'city'
+      ? getTopIndividualsLocal(TOP_LIMIT)
+      : getTopIndividuals(TOP_LIMIT)
+  return request.then((rows) => (Array.isArray(rows) ? rows : []))
+}
+
+// A list fetched just before the leaderboard opens (see utils/podiumPreload.js).
+// The next open uses it once; it is never older than PREFETCH_MS.
+export const PREFETCH_MS = 30_000
+let prefetched = null // { key, at, rows | null, promise }
+
+export function prefetchTopIndividuals(scope, userId) {
+  const key = `${scope}:${userId ?? ''}`
+  if (prefetched?.key === key && Date.now() - prefetched.at < PREFETCH_MS) {
+    return prefetched.promise
+  }
+  const entry = { key, at: Date.now(), rows: null }
+  entry.promise = fetchTop(scope)
+    .then((rows) => (entry.rows = rows))
+    .catch((err) => {
+      if (prefetched === entry) prefetched = null
+      throw err
+    })
+  prefetched = entry
+  return entry.promise
+}
+
+function takePrefetched(scope, userId) {
+  const entry = prefetched
+  if (entry?.key !== `${scope}:${userId ?? ''}`) return null
+  prefetched = null
+  return Date.now() - entry.at < PREFETCH_MS ? entry : null
 }
 
 // The top-1000 list, shared + cached for RANK_CACHE_MS. Failures are not cached.
@@ -49,20 +86,18 @@ export function useIndividualLeaderboard({ active, scope, userId }) {
   useEffect(() => {
     if (!active) return undefined
     const gen = ++genRef.current
+    const early = takePrefetched(scope, userId)
+    if (early?.rows) {
+      setState({ scope, rows: early.rows, loading: false, error: null })
+      return () => {
+        genRef.current += 1
+      }
+    }
     setState({ scope, rows: [], loading: true, error: null })
-    const request =
-      scope === 'city'
-        ? getTopIndividualsLocal(TOP_LIMIT)
-        : getTopIndividuals(TOP_LIMIT)
-    request
+    ;(early?.promise || fetchTop(scope))
       .then((rows) => {
         if (gen !== genRef.current) return
-        setState({
-          scope,
-          rows: Array.isArray(rows) ? rows : [],
-          loading: false,
-          error: null,
-        })
+        setState({ scope, rows, loading: false, error: null })
       })
       .catch((err) => {
         if (gen !== genRef.current) return
@@ -78,6 +113,8 @@ export function useIndividualLeaderboard({ active, scope, userId }) {
     return () => {
       genRef.current += 1
     }
+    // userId only keys the prefetched list; it must not trigger a refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, scope, attempt])
 
   const retry = useCallback(() => setAttempt((n) => n + 1), [])

@@ -134,6 +134,12 @@
 }
 /* Soft oval shadow under the feet (the sprite's own ::before, so it tracks
    the figure's real width at any size). */
+.lb-podium-hero {
+  transition: opacity 0.18s ease;
+}
+.lb-podium-hero.is-loading {
+  opacity: 0;
+}
 .lb-podium-hero .animated-sprite::before {
   width: 60%;
   height: 13%;
