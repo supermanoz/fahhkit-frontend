@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { FaTimes } from 'react-icons/fa'
 import { useCurrentUser } from '../hooks/useCurrentUser'
+import { useRaidPeek } from '../hooks/useRaid'
 import { useLiveRegisteredEvent } from '../hooks/useLiveRegisteredEvent'
 import { loadTrackedEventIds, saveTrackedEventIds } from '../utils/run'
 import TrackRunPanel from './TrackRunPanel'
@@ -33,9 +34,13 @@ export default function LiveEventRunPrompt() {
   }, [location.pathname])
 
   const onTrackPage = location.pathname === '/runs/track'
+  // A raid takes runs only while it is the open one.
+  const isRaid = liveEvent?.eventType === 'RAID'
+  const { openRaid } = useRaidPeek(user?.id, isRaid)
 
   if (
     !liveEvent ||
+    (isRaid && openRaid?.eventId !== liveEvent.eventId) ||
     dismissed ||
     onTrackPage ||
     trackedEventIds.has(liveEvent.eventId)

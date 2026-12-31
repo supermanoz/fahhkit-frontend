@@ -101,7 +101,7 @@ describe('ClubBadge', () => {
 describe('ClubBadge war lookup', () => {
   const badge = <ClubBadge name="Rivals" clubId={9} war />
 
-  it('fetches once for several badges and shows the emblem whole', async () => {
+  it('fetches once for several badges and shows the emblem', async () => {
     getClubById.mockResolvedValue({
       name: 'Rivals',
       emblemUrl: 'https://cdn.x/r.png',
@@ -114,7 +114,7 @@ describe('ClubBadge war lookup', () => {
     )
     await act(async () => {})
     expect(getClubById).toHaveBeenCalledTimes(1)
-    expect(container.querySelectorAll('img.club-emblem.is-war')).toHaveLength(2)
+    expect(container.querySelectorAll('img.club-emblem')).toHaveLength(2)
   })
 
   it('asks again only after the TTL', async () => {

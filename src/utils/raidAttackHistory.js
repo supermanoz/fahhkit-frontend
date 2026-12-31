@@ -1,16 +1,12 @@
 import { getRuns } from '../api/runs'
-import { isRaidLive, startedToday } from './raidState'
-import {
-  noteRaidAttack,
-  readAttackMarker,
-  isoLocalDay,
-} from './raidAttackMarker'
+import { isRaidLive, nepalDayKey, startedToday } from './raidState'
+import { noteRaidAttack, readAttackMarker } from './raidAttackMarker'
 
 // Another phone, a reinstall, a cleared storage: the app has no local trace of
 // today's boss attack. The player's own run history (the existing
 // POST /v1/run/find, newest first, the same call the History page makes) lists
 // every run with its eventId and startedAt, so a run for THIS raid that started
-// on today's local date means "attacked today" - the same marker is written.
+// on today's Nepal date means "attacked today" - the same marker is written.
 //
 // Asked at most once a minute per raid, only for a live raid, and not when the
 // phone already knows. Never throws; a failed read changes nothing.
@@ -24,7 +20,7 @@ const lastAsked = new Map()
 export async function syncAttackFromHistory(userId, raid, now = Date.now()) {
   if (!userId || !raid?.eventId || !isRaidLive(raid, now)) return false
   const known = readAttackMarker(userId, raid.eventId)
-  if (known && known.day === isoLocalDay(now)) return true
+  if (known && known.day === nepalDayKey(now)) return true
   const key = `${userId}:${raid.eventId}`
   if (now - (lastAsked.get(key) ?? 0) < HISTORY_MIN_GAP_MS) return false
   lastAsked.set(key, now)

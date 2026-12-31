@@ -18,10 +18,9 @@ import {
 } from './runOutbox'
 import { flushOutbox } from './runSync'
 import { fightBlockReason } from './raidFight'
-import { localDayKey } from './raidState'
+import { nepalDayKey } from './raidState'
 import {
   clearRaidAttack,
-  isoLocalDay,
   noteRaidAttack,
   pruneAttackMarkers,
   readAttackMarker,
@@ -62,10 +61,10 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('the marker itself', () => {
-  it('stores the local YYYY-MM-DD of the run start, per user and raid', () => {
+  it('stores the Nepal YYYY-MM-DD of the run start, per user and raid', () => {
     expect(noteRaidAttack('u1', 'e1', todayIso(), 123)).toBe(true)
     expect(readAttackMarker('u1', 'e1')).toEqual({
-      day: isoLocalDay(NOW - 2 * 3600e3),
+      day: nepalDayKey(NOW - 2 * 3600e3),
       at: 123,
     })
     expect(readAttackMarker('u2', 'e1')).toBeNull()
@@ -75,7 +74,7 @@ describe('the marker itself', () => {
   it('an older day never replaces a newer one; bad input writes nothing', () => {
     noteRaidAttack('u1', 'e1', todayIso())
     expect(noteRaidAttack('u1', 'e1', yesterdayIso())).toBe(false)
-    expect(readAttackMarker('u1', 'e1').day).toBe(isoLocalDay(NOW - 2 * 3600e3))
+    expect(readAttackMarker('u1', 'e1').day).toBe(nepalDayKey(NOW - 2 * 3600e3))
     expect(noteRaidAttack('u1', 'e1', 'nonsense')).toBe(false)
     expect(noteRaidAttack(null, 'e1', todayIso())).toBe(false)
   })
@@ -124,7 +123,7 @@ describe('fightBlockReason with the marker', () => {
     expect(
       fightBlockReason({
         ...ev,
-        raid: raid({ attackedToday: false, attackedDay: localDayKey(NOW) }),
+        raid: raid({ attackedToday: false, attackedDay: nepalDayKey(NOW) }),
         marker: m,
       })
     ).toBeNull()
@@ -137,7 +136,7 @@ describe('fightBlockReason with the marker', () => {
         ...ev,
         raid: raid({
           attackedToday: false,
-          attackedDay: localDayKey(NOW - DAY),
+          attackedDay: nepalDayKey(NOW - DAY),
         }),
         marker: m,
       })

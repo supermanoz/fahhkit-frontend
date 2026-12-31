@@ -3,7 +3,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({ getLatestRaid: vi.fn() }))
-vi.mock('../api/raid', () => api)
+vi.mock('../api/raid', async () => {
+  const { raidApiExtras } = await import('../test/raidApiMock')
+  return { ...raidApiExtras(api.getLatestRaid), ...api }
+})
 const hist = vi.hoisted(() => ({ syncAttackFromHistory: vi.fn() }))
 vi.mock('../utils/raidAttackHistory', () => hist)
 
@@ -12,6 +15,7 @@ import { refreshRaid, resetRaid } from './raidStore'
 const raid = (o = {}) => ({ eventId: 'e1', iAmRegistered: true, ...o })
 
 beforeEach(() => {
+  globalThis.localStorage?.clear()
   vi.clearAllMocks()
   resetRaid()
 })

@@ -9,11 +9,10 @@ import {
   hpPhase,
   hpRemainingFraction,
   isAttackedToday,
-  isChipVisible,
   isRaidLive,
-  localDayKey,
+  nepalDayKey,
   mergeLiveRaid,
-  msUntilLocalMidnight,
+  msUntilNepalMidnight,
   optimisticScore,
   paceScore,
   raidAction,
@@ -51,14 +50,14 @@ describe('isRaidLive / raidMsLeft', () => {
   })
 })
 
-describe('one attack per local day', () => {
+describe('one attack per Nepal day', () => {
   const noon = new Date(2026, 11, 16, 12, 0, 0).getTime()
-  it('localDayKey is the local date', () => {
-    expect(localDayKey(new Date(2026, 11, 16, 0, 0, 1).getTime())).toBe(
-      localDayKey(new Date(2026, 11, 16, 23, 59, 59).getTime())
+  it('nepalDayKey is the Nepal date', () => {
+    expect(nepalDayKey(new Date(2026, 11, 16, 0, 0, 1).getTime())).toBe(
+      nepalDayKey(new Date(2026, 11, 16, 23, 59, 59).getTime())
     )
-    expect(localDayKey(new Date(2026, 11, 16, 23, 59, 59).getTime())).not.toBe(
-      localDayKey(new Date(2026, 11, 17, 0, 0, 1).getTime())
+    expect(nepalDayKey(new Date(2026, 11, 16, 23, 59, 59).getTime())).not.toBe(
+      nepalDayKey(new Date(2026, 11, 17, 0, 0, 1).getTime())
     )
   })
   it('startedToday: today yes, yesterday no, junk no', () => {
@@ -72,10 +71,10 @@ describe('one attack per local day', () => {
     expect(startedToday(null, noon)).toBe(false)
     expect(startedToday('nope', noon)).toBe(false)
   })
-  it('msUntilLocalMidnight counts down to the next local midnight', () => {
-    expect(msUntilLocalMidnight(noon)).toBe(12 * 3600e3)
+  it('msUntilNepalMidnight counts down to the next Nepal midnight', () => {
+    expect(msUntilNepalMidnight(noon)).toBe(12 * 3600e3)
     expect(
-      msUntilLocalMidnight(new Date(2026, 11, 16, 23, 59, 0).getTime())
+      msUntilNepalMidnight(new Date(2026, 11, 16, 23, 59, 0).getTime())
     ).toBe(60e3)
   })
   it('isAttackedToday: only a true flag, and only for the day it was read', () => {
@@ -85,41 +84,16 @@ describe('one attack per local day', () => {
     expect(isAttackedToday({ attackedToday: true }, noon)).toBe(true)
     expect(
       isAttackedToday(
-        { attackedToday: true, attackedDay: localDayKey(noon) },
+        { attackedToday: true, attackedDay: nepalDayKey(noon) },
         noon
       )
     ).toBe(true)
     // read yesterday: stale after midnight
     expect(
       isAttackedToday(
-        { attackedToday: true, attackedDay: localDayKey(noon) },
+        { attackedToday: true, attackedDay: nepalDayKey(noon) },
         noon + 24 * 3600e3
       )
-    ).toBe(false)
-  })
-})
-
-describe('isChipVisible', () => {
-  it('hidden with no raid', () => {
-    expect(isChipVisible(null, NOW)).toBe(false)
-  })
-  it('shown while live, fought or not', () => {
-    expect(isChipVisible(raid(), NOW)).toBe(true)
-    expect(isChipVisible(raid({ iHaveFought: true }), NOW)).toBe(true)
-  })
-  it('after the end: only for a player who fought', () => {
-    expect(isChipVisible(raid({ endsAt: past }), NOW)).toBe(false)
-    expect(isChipVisible(raid({ defeated: true }), NOW)).toBe(false)
-    expect(isChipVisible(raid({ endsAt: past, iHaveFought: true }), NOW)).toBe(
-      true
-    )
-    expect(
-      isChipVisible(raid({ defeated: true, iHaveFought: true }), NOW)
-    ).toBe(true)
-  })
-  it('hidden for a registered player who never fought an ended raid', () => {
-    expect(
-      isChipVisible(raid({ defeated: true, iAmRegistered: true }), NOW)
     ).toBe(false)
   })
 })
@@ -362,7 +336,7 @@ describe('hasAttackTomorrow / nextAttackAt', () => {
     defeated: false,
     ...o,
   })
-  it('nextAttackAt is the next local midnight', () => {
+  it('nextAttackAt is the next Nepal midnight', () => {
     expect(nextAttackAt(now)).toBe(midnight)
   })
   it('a raid still live at midnight has another attack', () => {

@@ -24,6 +24,8 @@ import {
   GAIT_ENERGY_RMS_MPS2,
   GAP_SECONDS,
   GOOD_ACCURACY_METERS,
+  LONG_RUN_SECONDS,
+  LONG_RUN_VEHICLE_SUSTAIN_SECONDS,
   MAX_PLAUSIBLE_SPEED_MS,
   MIN_CADENCE_HZ,
   MIN_WINDOW_COVERAGE_SECONDS,
@@ -108,6 +110,9 @@ export function validDeviceSpeed(speedMps) {
 export function createVehicleDetector({
   hasMotionSensing = true,
   accessibilityMode = false,
+  // When the RUN began (not this detector): a fresh detector after a resume or
+  // a flag still knows it is on a long run.
+  runStartedAtMs = () => null,
 } = {}) {
   let motionAvailable = hasMotionSensing
   let state = VehicleState.RUNNING
@@ -150,6 +155,9 @@ export function createVehicleDetector({
     reason: null,
     warningSecondsLeft: null,
   }
+
+  const runMs = (nowMs) => nowMs - (runStartedAtMs() ?? startedAtMs)
+  const isLongRun = (nowMs) => runMs(nowMs) >= LONG_RUN_SECONDS * 1000
 
   const ceiling = (base) =>
     accessibilityMode ? base * ACCESSIBILITY_SPEED_MULTIPLIER : base
@@ -272,6 +280,8 @@ export function createVehicleDetector({
       // either way, and whatever hysteresis was building stays frozen.
       lastPoint = { lat, lng, timestamp, accuracy }
       suspectJump = null
+      // On a long run a signal gap is not 60 s of evidence.
+      if (isLongRun(timestamp)) vehicleSinceMs = null
       return snapshot(
         {
           kind: SegmentKind.GAP,
@@ -435,6 +445,8 @@ export function createVehicleDetector({
     cleanSinceMs = validRunningNow ? (cleanSinceMs ?? timestamp) : null
 
     let reclaimMeters = 0
+    // Set on the fix that convicts: the rule and the numbers behind it.
+    let fired = null
     const wasState = state
 
     if (state === VehicleState.RUNNING || state === VehicleState.SUSPECT) {
@@ -448,12 +460,25 @@ export function createVehicleDetector({
       }
       if (
         vehicleSinceMs != null &&
-        timestamp - vehicleSinceMs >= VEHICLE_SUSTAIN_SECONDS * 1000
+        timestamp - vehicleSinceMs >=
+          (isLongRun(timestamp)
+            ? LONG_RUN_VEHICLE_SUSTAIN_SECONDS
+            : VEHICLE_SUSTAIN_SECONDS) *
+            1000
       ) {
         // Vehicle confirmed: no grace period, the run is discarded outright
         // (mirrors the backend, which rejects a vehicle-speed run).
         state = VehicleState.DISCARDED
         episodeStartMs = timestamp
+        fired = {
+          rule: noGait ? 'no-gait' : speedVehicle ? 'speed' : 'pace',
+          avg25: +win.avg.toFixed(1),
+          avg60: +longWin.avg.toFixed(1),
+          cadence: +cadenceHz.toFixed(1),
+          gait: +gaitEnergyRms.toFixed(1),
+          heldS: Math.round((timestamp - vehicleSinceMs) / 1000),
+          runS: Math.round(runMs(timestamp) / 1000),
+        }
         // Take back what the window needed time to recognise.
         reclaimMeters = samples
           .filter(
@@ -516,6 +541,7 @@ export function createVehicleDetector({
       },
       {
         reclaimMeters,
+        fired,
         enteredVehicle:
           wasState !== VehicleState.VEHICLE && state === VehicleState.VEHICLE,
       },

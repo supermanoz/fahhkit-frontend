@@ -364,3 +364,36 @@ describe('buildPauseResumeJumpSegment', () => {
     expect(segment.distanceMeters).toBeLessThan(200)
   })
 })
+
+describe('long runs (over 20 min)', () => {
+  // A fix every 2 s at `speed` m/s; returns the first conviction.
+  function drive(seconds, speed = 10) {
+    const START = 1_000_000
+    const d = createVehicleDetector({
+      hasMotionSensing: false,
+      runStartedAtMs: () => START - 25 * 60 * 1000,
+    })
+    for (let s = 0; s <= seconds; s += 2) {
+      const r = d.addGpsPoint({
+        lat: 27.7 + (s * speed) / 111_195,
+        lng: 85.3,
+        timestamp: START + s * 1000,
+        accuracy: 5,
+      })
+      if (r.fired) return { ...r.fired, atS: s }
+    }
+    return null
+  }
+
+  it('ignores a burst shorter than 60 s', () => {
+    expect(drive(60)).toBeNull()
+  })
+
+  it('flags a sustained one and says which rule, with values', () => {
+    const fired = drive(180)
+    expect(fired.rule).toBe('speed')
+    expect(fired.heldS).toBeGreaterThanOrEqual(60)
+    expect(fired.avg25).toBeCloseTo(10, 0)
+    expect(fired.runS).toBeGreaterThan(20 * 60)
+  })
+})

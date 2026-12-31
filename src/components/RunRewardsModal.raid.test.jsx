@@ -83,10 +83,10 @@ describe('RunRewardsModal in raid mode', () => {
     expect(api.getMyRaidRank).toHaveBeenCalledWith('e1')
   })
 
-  it('no score yet: no damage line and no rank lookup', async () => {
+  it('no score yet: never "confirmed", and no rank lookup', async () => {
     show({ scoreBreakdown: null })
     await screen.findByText('Boss Fight Complete')
-    expect(screen.queryByText('Damage')).toBeNull()
+    expect(screen.queryByText('confirmed')).toBeNull()
     expect(screen.queryByTestId('raid-result')).toBeNull()
     expect(api.getMyRaidRank).not.toHaveBeenCalled()
   })

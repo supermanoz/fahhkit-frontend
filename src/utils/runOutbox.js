@@ -13,6 +13,7 @@
 // the record is written to localStorage instead and the player is warned; the
 // copy is only removed once a later IndexedDB write has been read back.
 import { getDb, STORE_OUTBOX } from './offlineDb'
+import { logEvent } from './crashLog'
 import { clearStorageProblem, reportStorageProblem } from './storageHealth'
 
 export const RUN_STATUS = Object.freeze({
@@ -79,9 +80,11 @@ async function persist(record) {
   try {
     localStorage.setItem(BACKUP_PREFIX + id, JSON.stringify(record))
   } catch (e) {
+    logEvent('idb', `run backup write failed too: ${e?.name}`)
     reportStorageProblem('full', 'outbox')
     throw e
   }
+  logEvent('idb', 'run not verified in the database, kept in localStorage')
   reportStorageProblem('db', 'outbox')
 }
 

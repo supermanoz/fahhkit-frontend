@@ -13,7 +13,7 @@ import { useClubEmblem } from '../state/clubEmblems'
 //   emblemUrl   the payload's own emblem (nullable); a newer one uploaded this
 //               session wins (state/clubEmblems.js)
 //   war         club war crest: looks the club up by clubId when the payload
-//               has no emblem, and shows it whole (object-fit: contain)
+//               has no emblem
 
 const PALETTES = [
   ['#ff7a29', '#c94a08'],
@@ -73,7 +73,7 @@ export default function ClubBadge({
     return (
       <img
         key={url}
-        className={`club-badge club-emblem ${war ? 'is-war' : ''} ${className}`}
+        className={`club-badge club-emblem ${className}`}
         src={url}
         width={size}
         height={size * 1.12}

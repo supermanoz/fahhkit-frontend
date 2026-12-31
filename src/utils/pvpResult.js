@@ -12,6 +12,8 @@
 // Coins are never computed here: the payout shows as the difference between
 // the wallet balances the SERVER reported before and after the race resolved.
 
+import { logEventOnce } from './crashLog'
+
 export const POLL_START_MS = 3000
 export const POLL_MAX_MS = 15000
 export const DELAYED_AFTER_MS = 15000
@@ -59,6 +61,11 @@ export function buildPvpView({
   userId,
   opponentName = 'Your rival',
 }) {
+  if (own?.runValid === false)
+    logEventOnce(
+      'reject',
+      `pvp ${own.invalidReason ?? '-'} "${own.invalidMessage || own.message || ''}"`
+    )
   const outcome = outcomeOf({ challenge, own, userId })
   const resolved = outcome !== 'pending'
   const opponentSubmitted =
@@ -75,6 +82,8 @@ export function buildPvpView({
     outcome,
     valid: own ? own.runValid !== false : true,
     invalidReason: own?.invalidReason || null,
+    // The server's own words for it, when it sends any.
+    reasonText: own?.invalidMessage || own?.message || null,
     raceTimeSeconds: own?.raceTimeSeconds ?? null,
     heroBonus: own?.heroBonus || null,
     opponentName,

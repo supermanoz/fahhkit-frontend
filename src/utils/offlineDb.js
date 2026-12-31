@@ -3,6 +3,8 @@
 // upload, keyed by clientRunId) and `tiles` (the map cache). When IndexedDB
 // does not exist (unit tests, some private modes) an in-memory Map stands in,
 // marked `volatile`.
+import { logEventOnce } from './crashLog'
+
 const DB_NAME = 'fahhkit-offline'
 const DB_VERSION = 2
 export const STORE_ACTIVE = 'activeRun'
@@ -96,6 +98,7 @@ function wrap() {
           })
       )
     ).catch((e) => {
+      logEventOnce('idb', `${mode} ${store} failed: ${e?.name}: ${e?.message}`)
       reset()
       throw e
     })

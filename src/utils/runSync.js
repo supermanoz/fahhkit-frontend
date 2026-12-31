@@ -15,7 +15,9 @@
 // Nothing here removes a run the server has not confirmed.
 // `attempts` counts automatic tries only: a manual Sync never adds to it.
 // Every attempt is appended to the record's `attemptLog` (last 5) for support.
+import { logEvent } from './crashLog'
 import { noteRaidAttack } from './raidAttackMarker'
+import { addPending, dropPending, markPendingUploaded } from './raidPending'
 import { RUN_STATUS, listOutbox, pruneDone, updateOutboxRun } from './runOutbox'
 import { PERMANENT_RUN_CODES, runErrorMessage } from './runErrors'
 import {
@@ -137,6 +139,19 @@ function noteAttack(userId, record) {
   )
 }
 
+// The server has the raid run: its damage is pending until the HP shows it. (A
+// retried run has to be counted again - its refusal cleared it.)
+function notePendingUpload(userId, record, runId) {
+  if (!isRaidRecord(record)) return
+  addPending(userId, {
+    id: record.clientRunId,
+    eventId: record.summary.eventId,
+    distanceMeters: record.payload?.distance,
+    movingSeconds: record.payload?.duration,
+  })
+  markPendingUploaded(userId, { id: record.clientRunId, runId })
+}
+
 async function run({
   userId,
   send,
@@ -189,6 +204,7 @@ async function run({
       })
       result.sent += 1
       noteAttack(userId, record)
+      notePendingUpload(userId, record, created?.id ?? null)
       onSynced?.(done, created)
     } catch (err) {
       // A raid run is the player's one run: "already exists" means the server
@@ -203,6 +219,7 @@ async function run({
         })
         result.sent += 1
         noteAttack(userId, record)
+        notePendingUpload(userId, record, null)
         onSynced?.(done, { id: null, alreadyExisted: true })
         continue
       }
@@ -210,15 +227,26 @@ async function run({
       // an attack. It stays listed (the player may delete it), never retried,
       // and the caller refreshes the raid and says so calmly.
       const dayRejected = isRaidRecord(record) && alreadyAttackedToday(err)
-      const { kind, message } = dayRejected
+      let { kind, message } = dayRejected
         ? { kind: 'permanent', message: ATTACKED_TODAY_MESSAGE }
         : classifyError(err)
+      // A raid refusal shows the server's own reason, a code this app does not
+      // know included. A 403 naming a reason is not a sign-in problem.
+      if (isRaidRecord(record)) {
+        if (err?.status === 403 && err?.errorCode) kind = 'permanent'
+        if (kind === 'permanent' && err?.message) {
+          message = String(err.message).slice(0, 240)
+        }
+      }
       const attemptLog = [
         ...(record.attemptLog ?? []),
         attemptEntry(err, now()),
       ].slice(-ATTEMPT_LOG_MAX)
       const error = {
         message,
+        // The server's own words, for the Pending row.
+        serverMessage:
+          err?.status > 0 ? String(err.message ?? '').slice(0, 240) : null,
         status: err?.status ?? 0,
         errorCode: err?.errorCode ?? null,
         kind: err?.kind ?? null,
@@ -228,12 +256,18 @@ async function run({
         ...(kind === 'network' ? { kind: 'offline' } : {}),
       }
       if (kind === 'permanent') {
+        logEvent(
+          'reject',
+          `upload ${error.status} ${error.errorCode ?? '-'} "${error.serverMessage || message}"`
+        )
         await updateOutboxRun(record.clientRunId, {
           status: RUN_STATUS.FAILED,
           attemptLog,
           error,
         })
         result.failed += 1
+        // Refused: it will never be damage, so nothing is pending for it.
+        if (isRaidRecord(record)) dropPending(userId, record.clientRunId)
         if (dayRejected) {
           noteAttack(userId, record)
           onRaidDayRejected?.(record)

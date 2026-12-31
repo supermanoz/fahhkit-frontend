@@ -699,7 +699,15 @@ img.raid-hero-art {
   font-family: var(--font-body, 'Nunito', sans-serif);
 }
 .raid-fight[data-phase='critical'] {
-  --rf-hp: #e0201a;
+  --rf-hp: linear-gradient(180deg, #ffd15c, #ff8a00);
+}
+.raid-fight[data-phase='critical'] .rf-hp-fill {
+  animation: rf-low-hp 0.9s ease-in-out infinite alternate;
+}
+@keyframes rf-low-hp {
+  to {
+    opacity: 0.62;
+  }
 }
 .raid-fight .rf-chip {
   pointer-events: none;
@@ -753,8 +761,43 @@ img.raid-hero-art {
   inset: 0;
   background: var(--rf-hp);
   transform-origin: left center;
-  transition: transform 0.3s ease-out;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
+}
+.rf-bar[hidden],
+.rf-estimate[hidden] {
+  display: none;
+}
+.rf-estimate {
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--raid-ink, #2a2438);
+  --game-text-stroke-width: 0px;
+  --game-text-shadow: none;
+  -webkit-text-stroke-width: 0;
+  text-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+/* "-3": falls from the boss portrait and is gone quickly. */
+.rf-tick {
+  position: absolute;
+  left: 34px;
+  top: 40px;
+  z-index: 2;
+  white-space: nowrap;
+  font-family: var(--font-display, 'Lilita One', sans-serif);
+  font-size: 18px;
+  color: #ff6b4a;
+  -webkit-text-stroke: 3px var(--ink, #2b2a24);
+  paint-order: stroke fill;
+  text-shadow: none;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.rf-tick[data-big='true'] {
+  font-size: 24px;
 }
 .rf-hp-tick {
   position: absolute;
@@ -822,6 +865,9 @@ img.raid-hero-art {
 @media (prefers-reduced-motion: reduce) {
   .rf-hp-fill {
     transition: none;
+  }
+  .raid-fight[data-phase='critical'] .rf-hp-fill {
+    animation: none;
   }
 }
 
@@ -1165,4 +1211,9 @@ img.raid-hero-art {
   .raid-lore-chevron {
     transition: none;
   }
+}
+
+/* The claim button sits under the raid chip when both show. */
+.raid-claim-below {
+  margin-top: 66px;
 }

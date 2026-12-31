@@ -184,12 +184,12 @@ describe('20000-point cap', () => {
     for (let i = 1; i < out.length; i++)
       expect(out[i].timestamp).toBeGreaterThan(out[i - 1].timestamp)
   })
-  it('buildRunPayload never sends more than the server accepts', () => {
+  it('buildRunPayload keeps every point (thinned only when sent)', () => {
     const run = { ...base, points: pts(45000) }
     run.startedAt = new Date(run.points[0].timestamp)
     run.endedAt = new Date(run.points.at(-1).timestamp)
     const body = buildRunPayload(run)
-    expect(body.points.length).toBeLessThanOrEqual(20000)
+    expect(body.points).toHaveLength(run.points.length)
     expect(body.points[0].timestamp).toBe(run.points[0].timestamp)
     expect(body.points.at(-1).timestamp).toBe(run.points.at(-1).timestamp)
   })

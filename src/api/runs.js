@@ -27,22 +27,30 @@ export function getRun(id) {
 const SEND_IDEMPOTENCY_HEADER =
   import.meta.env.VITE_IDEMPOTENCY_HEADER === 'true'
 
-// Big runs need longer than the usual 45 s: 60 s + 1 s per 50 KB, max 120 s.
+// Big runs need longer than the usual 45 s: 60 s + 1 s per 6 KB (a weak
+// mobile uplink), max 180 s.
 export const RUN_UPLOAD_MIN_TIMEOUT_MS = 60_000
-export const RUN_UPLOAD_MAX_TIMEOUT_MS = 120_000
+export const RUN_UPLOAD_MAX_TIMEOUT_MS = 180_000
 export function runUploadTimeoutMs(bytes) {
   return Math.min(
     RUN_UPLOAD_MAX_TIMEOUT_MS,
-    RUN_UPLOAD_MIN_TIMEOUT_MS + Math.ceil(Math.max(0, bytes) / 50_000) * 1000
+    RUN_UPLOAD_MIN_TIMEOUT_MS + Math.ceil(Math.max(0, bytes) / 6000) * 1000
   )
 }
 
-// gzip request bodies are OFF: the backend (Spring/Tomcat) does not inflate a
-// `Content-Encoding: gzip` request by default. Turn on only once it does.
-const SEND_GZIP = import.meta.env.VITE_RUN_GZIP === 'true'
+// Small bodies are sent as they are: nothing to gain.
+export const GZIP_MIN_BYTES = 32_000
+// A server (or its CORS rules) that cannot take a gzip body answers one of
+// these, or the request just fails: the same body then goes once as plain JSON.
+const GZIP_REFUSED_STATUSES = new Set([400, 413, 415])
+let gzipRefused = false
+export function __resetGzipForTests() {
+  gzipRefused = false
+}
 
 async function gzipBody(text) {
-  if (!SEND_GZIP || typeof CompressionStream === 'undefined') return null
+  if (gzipRefused || text.length < GZIP_MIN_BYTES) return null
+  if (typeof CompressionStream === 'undefined') return null
   try {
     const stream = new Blob([text])
       .stream()
@@ -53,34 +61,19 @@ async function gzipBody(text) {
   }
 }
 
+// A 413 is retried at once with about half the points, this many times.
+const TOO_LARGE_RETRIES = 2
+
 const kb = (b) => `${Math.round(b / 1024)}KB`
 let attemptSeq = 0
 
-export async function createRun(data) {
-  // Smaller body, same format (utils/runPayloadCompact.js). `data` - the
-  // outbox's stored copy - is never modified.
-  const { payload, stats } = compactRunPayload(data)
-  // Stamped on EVERY attempt (an offline run is retried later): the server
-  // compares it with its own clock to see how long the phone held the run.
-  const body = { ...payload, clientSentAtEpochMs: Date.now() }
-  const text = JSON.stringify(body)
-  const gz = await gzipBody(text)
-  const bytes = gz ? gz.size : text.length // JSON body is ASCII
-  const headers = {
-    ...(SEND_IDEMPOTENCY_HEADER && data?.clientRunId
-      ? { 'Idempotency-Key': data.clientRunId }
-      : {}),
-    ...(gz ? { 'Content-Encoding': 'gzip' } : {}),
-  }
+// One POST. Throws ApiError with the request's size and duration on it.
+async function send(body, headers, bytes, gz, pts) {
   const timeoutMs = runUploadTimeoutMs(bytes)
   const n = ++attemptSeq
-  const pts =
-    `pts ${stats.pointsIn}->${stats.pointsOut}` +
-    `${stats.toleranceM ? ` tol${stats.toleranceM}m` : ''}` +
-    `${stats.distanceGuard === 'kept-all' ? ' guard:kept-all' : ''}`
   const started = Date.now()
   try {
-    const created = await postJsonBody('/v1/run', gz || text, headers, {
+    const created = await postJsonBody('/v1/run', body, headers, {
       timeoutMs,
       noFallbackOnTimeout: true,
     })
@@ -114,9 +107,75 @@ export async function createRun(data) {
       'upload',
       `#${n} FAIL status=${err?.status ?? '?'} kind=${err?.kind ?? err?.name ?? '?'}` +
         `${err?.errorCode ? ` code=${err.errorCode}` : ''} ${kb(bytes)}${gz ? ' gz' : ''}` +
-        ` ${pts} ${Date.now() - started}ms/${timeoutMs / 1000}s`
+        ` ${pts} ${Date.now() - started}ms/${timeoutMs / 1000}s` +
+        `${err?.status > 0 ? ` "${err.message}"` : ''}`
     )
     throw err
+  }
+}
+
+// Gzip when possible, with one plain-JSON retry if the gzip body is refused.
+async function sendBody(text, headers, pts) {
+  const gz = await gzipBody(text)
+  if (!gz) return send(text, headers, text.length, false, pts)
+  try {
+    return await send(
+      gz,
+      { ...headers, 'Content-Encoding': 'gzip' },
+      gz.size,
+      true,
+      pts
+    )
+  } catch (err) {
+    const refused =
+      GZIP_REFUSED_STATUSES.has(err?.status) ||
+      (err?.status === 0 && err?.kind === 'network')
+    if (!refused) throw err
+    // JSON body is ASCII: its length is its size.
+    const created = await send(text, headers, text.length, false, pts)
+    // Plain worked where gzip did not: stop trying gzip until restart.
+    gzipRefused = true
+    logEvent('upload', 'gzip refused by the server, sending plain JSON')
+    return created
+  }
+}
+
+export async function createRun(data) {
+  const headers =
+    SEND_IDEMPOTENCY_HEADER && data?.clientRunId
+      ? { 'Idempotency-Key': data.clientRunId }
+      : {}
+  let budgetBytes
+  let previousPoints = Infinity
+  for (let retry = 0; ; retry++) {
+    // Smaller body, same format (utils/runPayloadCompact.js). `data` - the
+    // outbox's full copy - is never modified.
+    const { payload, stats } = compactRunPayload(
+      data,
+      budgetBytes ? { budgetBytes } : undefined
+    )
+    const pts =
+      `pts ${stats.pointsIn}->${stats.pointsOut}` +
+      `${stats.toleranceM ? ` tol${stats.toleranceM}m` : ''}` +
+      `${stats.distanceGuard === 'forced' ? ` forced loss${stats.lossPct}%` : ''}`
+    // Stamped on EVERY attempt (an offline run is retried later): the server
+    // compares it with its own clock to see how long the phone held the run.
+    const text = JSON.stringify({
+      ...payload,
+      clientSentAtEpochMs: Date.now(),
+    })
+    try {
+      return await sendBody(text, headers, pts)
+    } catch (err) {
+      const canShrink =
+        err?.status === 413 &&
+        retry < TOO_LARGE_RETRIES &&
+        stats.pointsOut > 2 &&
+        stats.pointsOut < previousPoints
+      if (!canShrink) throw err
+      previousPoints = stats.pointsOut
+      budgetBytes = Math.ceil(stats.pointBytes / 2)
+    }
   }
 }
 

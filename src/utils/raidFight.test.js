@@ -183,7 +183,7 @@ describe('fightBlockReason', () => {
       fightBlockReason({ ...ev, outbox: [{ ...r, createdAt: TODAY_RUN }] })
     ).toBe('queued')
   })
-  it('the local date decides, not 24 hours: just after local midnight', () => {
+  it('the Nepal date decides, not 24 hours: just after Nepal midnight', () => {
     const before = new Date(2026, 11, 16, 23, 59, 0).getTime()
     const after = new Date(2026, 11, 17, 0, 1, 0).getTime()
     const o = [
@@ -448,6 +448,9 @@ describe('discard and upload rules', () => {
         'EVENT_TYPE_NOT_RUN_LOGGABLE',
         'INVALID_RUN_MODE',
         'PAID_REGISTRATION_REQUIRED',
+        'RAID_BOSS_ALREADY_DEFEATED',
+        'RAID_DISTANCE_MISMATCH',
+        'RAID_OUTSIDE_EVENT_WINDOW',
         'RUN_POINT_TIMES_INVALID',
         'RUN_TIMES_INCONSISTENT',
         'RUN_TIME_IN_FUTURE',
@@ -462,6 +465,9 @@ describe('discarding a refused raid run', () => {
     'PAID_REGISTRATION_REQUIRED',
     'EVENT_TYPE_NOT_RUN_LOGGABLE',
     'EVENT_NON_EXISTENT',
+    'RAID_DISTANCE_MISMATCH',
+    'RAID_BOSS_ALREADY_DEFEATED',
+    'RAID_OUTSIDE_EVENT_WINDOW',
   ])('%s may be discarded', (errorCode) => {
     expect(canDiscardRaidRun({ errorCode })).toBe(true)
     expect(isRejectedRaidCode(errorCode)).toBe(true)
@@ -479,8 +485,8 @@ describe('discarding a refused raid run', () => {
     expect(canDiscardRaidRun({ errorCode })).toBe(false)
     expect(isRejectedRaidCode(errorCode)).toBe(false)
   })
-  it('exactly three codes', () => {
-    expect(RAID_REJECTED_DISCARD_CODES).toHaveLength(3)
+  it('exactly six codes', () => {
+    expect(RAID_REJECTED_DISCARD_CODES).toHaveLength(6)
   })
   const failed = (errorCode, over = {}) => ({
     ...rec({}, 'e1', 'failed'),

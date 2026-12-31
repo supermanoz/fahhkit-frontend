@@ -107,7 +107,10 @@ describe('push deep links', () => {
 })
 
 describe('native store gate', () => {
-  beforeEach(() => vi.resetModules())
+  beforeEach(() => {
+    vi.resetModules()
+    globalThis.localStorage?.clear()
+  })
   afterEach(() => {
     vi.doUnmock('../utils/geo')
     vi.doUnmock('../api/raid')
@@ -121,6 +124,7 @@ describe('native store gate', () => {
       return { ...real, gateRaid: (r) => real.gateRaid(r, native, gate) }
     })
     vi.doMock('../api/raid', () => ({
+      getCurrentRaid: vi.fn().mockResolvedValue(answer),
       getLatestRaid: vi.fn().mockResolvedValue(answer),
     }))
     return import('../state/raidStore')

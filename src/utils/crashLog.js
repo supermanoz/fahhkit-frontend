@@ -76,6 +76,16 @@ export function logEvent(tag, message = '') {
   }
 }
 
+// For lines a re-render or a retry loop would repeat: once per session each, so
+// they do not push everything else out of the log.
+const loggedOnce = new Set()
+export function logEventOnce(tag, message) {
+  const key = `${tag} ${message}`
+  if (loggedOnce.has(key)) return
+  loggedOnce.add(key)
+  logEvent(tag, message)
+}
+
 export function readCrashLog() {
   return [...ensure()]
 }

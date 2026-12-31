@@ -32,7 +32,7 @@ export function uploadErrorCause(error) {
   if (status === 429) return 'Server busy (429)'
   if (status >= 500) return `Server error ${status}`
   const code = error.errorCode ? ` ${error.errorCode}` : ''
-  return `Rejected (${status}${code}): ${error.message || 'no reason given'}`
+  return `Rejected (${status}${code}): ${error.serverMessage || error.message || 'no reason given'}`
 }
 
 const isOfflineError = (e) =>

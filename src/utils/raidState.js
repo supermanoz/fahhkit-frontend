@@ -6,6 +6,21 @@ import { getDisplayName } from './playerName'
 // damage estimate below is only ever shown as an estimate and is replaced by
 // the server's number on the result.
 
+// "Sat 3 Jan, 18:00": a backend time on the Nepal clock, the same on any phone.
+export function formatNepalTime(value) {
+  const ms = serverMs(value)
+  if (!Number.isFinite(ms)) return ''
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kathmandu',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(ms)
+}
+
 // A raid is live until it is defeated or its end time passes.
 // The backend's times are Nepal time written WITHOUT an offset (its
 // ServerTime.ZONE); read as-is they would shift by the phone's time zone.
@@ -29,31 +44,30 @@ export function raidMsLeft(raid, now = Date.now()) {
   return Number.isFinite(ends) ? Math.max(0, ends - now) : 0
 }
 
-// ---- one attack per calendar day (the player's LOCAL date) ------------------
+// ---- one attack per calendar day, NEPAL time (Asia/Kathmandu) ---------------
+// The server counts the Nepal date of the run's start, wherever the phone is.
+// Nepal is UTC+5:45 with no summer time.
+const NEPAL_OFFSET_MS = 345 * 60 * 1000
+const DAY_MS = 24 * 3600 * 1000
 // `iHaveFought` still means "ever fought"; today's state is separate.
-export const localDayKey = (ms = Date.now()) => {
-  const d = new Date(ms)
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
-}
+export const nepalDayKey = (ms = Date.now()) =>
+  new Date(ms + NEPAL_OFFSET_MS).toISOString().slice(0, 10)
 // Was a run that started at `startedAt` (ISO / Date / ms) started on `now`'s
-// local date? Yesterday's never counts.
+// Nepal date? Yesterday's never counts.
 export function startedToday(startedAt, now = Date.now()) {
   if (startedAt == null) return false
-  const t = new Date(startedAt).getTime()
-  return Number.isFinite(t) && localDayKey(t) === localDayKey(now)
+  const t = serverMs(startedAt)
+  return Number.isFinite(t) && nepalDayKey(t) === nepalDayKey(now)
 }
-// Ms from `now` to the next local midnight (> 0).
-export function msUntilLocalMidnight(now = Date.now()) {
-  const d = new Date(now)
-  return (
-    new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - now
-  )
+// Ms from `now` to the next Nepal midnight (> 0).
+export function msUntilNepalMidnight(now = Date.now()) {
+  return DAY_MS - ((now + NEPAL_OFFSET_MS) % DAY_MS)
 }
 // Is there another attack to come after today's? The next one opens at the next
-// local midnight (nextAttackAt); a raid that is defeated, or that ends at or
+// Nepal midnight (nextAttackAt); a raid that is defeated, or that ends at or
 // before that moment, has none - "come back tomorrow" would be a lie.
 export function nextAttackAt(now = Date.now()) {
-  return now + msUntilLocalMidnight(now)
+  return now + msUntilNepalMidnight(now)
 }
 export function hasAttackTomorrow(raid, now = Date.now()) {
   if (!raid || raid.defeated) return false
@@ -61,33 +75,19 @@ export function hasAttackTomorrow(raid, now = Date.now()) {
   return Number.isFinite(ends) && ends > nextAttackAt(now)
 }
 // The server's `attackedToday` (when it sends one) says the player attacked
-// today. It was true on the day it was read: after local midnight it is stale
+// today. It was true on the day it was read: after Nepal midnight it is stale
 // until the next read (the store stamps `attackedDay`).
 export function isAttackedToday(raid, now = Date.now()) {
   if (!raid || raid.attackedToday !== true) return false
-  return raid.attackedDay == null || raid.attackedDay === localDayKey(now)
+  return raid.attackedDay == null || raid.attackedDay === nepalDayKey(now)
 }
-
-// The main-screen chip: only while a raid is live, or once it is over for a
-// player who took part (it then says "Fought ✓", with a crown if defeated).
-// Never for a raid that ended without this player fighting.
-export function isChipVisible(raid, now = Date.now()) {
-  if (!raid) return false
-  return isRaidLive(raid, now) || Boolean(raid.iHaveFought)
-}
-
-// "Boss Raid · Coming soon" is for a CONFIRMED empty answer only: the first
-// /v1/raid/latest answer has arrived (`loaded`) and it was null. An error, a
-// 404, being offline or not having asked yet all leave `loaded` false (the
-// store keeps what it had), so none of them shows it.
-export const isComingSoonVisible = ({ loaded, raid } = {}) =>
-  Boolean(loaded) && !raid
 
 export const RAID_ACTION = Object.freeze({
   JOIN: 'join',
   PAY: 'pay',
   FIGHT: 'fight',
   ATTACKED: 'attacked',
+  UPCOMING: 'upcoming',
   DEFEATED: 'defeated',
 })
 
@@ -96,6 +96,7 @@ export const RAID_ACTION = Object.freeze({
 //   over (defeated or ended)  -> DEFEATED (shows my damage + rank if I fought)
 //   attacked today            -> ATTACKED (one attack per day: back tomorrow)
 //   not registered            -> PAY if the raid has an entry fee, else JOIN
+//   entered, not started      -> UPCOMING
 //   registered, not fought    -> FIGHT
 export function raidAction(
   raid,
@@ -108,6 +109,11 @@ export function raidAction(
   if (!raid) return null
   if (!isRaidLive(raid, now)) return RAID_ACTION.DEFEATED
   if (attackedToday) return RAID_ACTION.ATTACKED
+  const starts = raid.startsAt ? serverMs(raid.startsAt) : NaN
+  // Before the start, `entered` is as good as registered: nothing to do but wait.
+  if (starts > now && (raid.iAmRegistered || raid.entered === true)) {
+    return RAID_ACTION.UPCOMING
+  }
   if (!raid.iAmRegistered) {
     return entryFee > 0 ? RAID_ACTION.PAY : RAID_ACTION.JOIN
   }

@@ -2022,11 +2022,7 @@
 .club-emblem {
   display: block;
   object-fit: cover;
-  border-radius: 12px;
-}
-
-.club-emblem.is-war {
-  object-fit: contain;
+  clip-path: polygon(50% 0%, 96% 14%, 96% 58%, 50% 100%, 4% 58%, 4% 14%);
 }
 
 /* Emblem picker (captain / vice-captain only). */

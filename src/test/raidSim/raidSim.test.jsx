@@ -18,7 +18,10 @@ const api = vi.hoisted(() => ({
   getRaidRewards: vi.fn(),
   getLatestRaid: vi.fn(),
 }))
-vi.mock('../../api/raid', () => api)
+vi.mock('../../api/raid', async () => {
+  const { raidApiExtras } = await import('../raidApiMock')
+  return { ...raidApiExtras(api.getLatestRaid), ...api }
+})
 
 import { ApiError } from '../../api/client'
 import RaidDefeatPopup from '../../components/raid/RaidDefeatPopup'

@@ -16,13 +16,18 @@
 //     points, so a thinned track is only used if its length stays within
 //     MAX_DISTANCE_LOSS of the full one. Thinning a jittery GPS track would
 //     shorten it (lower distance, slower pace), so then every point is sent
-//     (rounded only) and the longer upload timeout has to cover it.
+//     (rounded only) - unless that is still over budget, then:
+//  5. Last resort: thinned to fit whatever it does to the distance (coarser
+//     tolerances, then evenly), and never more points than the server takes.
+
+import { MAX_RUN_POINTS, thinPoints } from './runPayload'
 
 export const COMPACT_BUDGET_BYTES = 700_000
 export const SIMPLIFY_TOLERANCES_M = [2, 3, 5, 8, 12]
 export const MAX_GAP_MS = 15_000
 export const MAX_GAP_M = 50
 export const MAX_DISTANCE_LOSS = 0.005 // 0.5 %
+export const LAST_RESORT_TOLERANCES_M = [12, 20, 30, 50]
 const DP_WINDOW = 500
 
 const RAD = Math.PI / 180
@@ -137,7 +142,7 @@ export function simplifyPoints(points, toleranceM) {
 const jsonBytes = (v) => JSON.stringify(v).length // the body is ASCII
 
 // -> { payload, stats: { pointsIn, pointsOut, toleranceM, pointBytes,
-//      distanceGuard: 'n/a' | 'ok' | 'kept-all' } }
+//      distanceGuard: 'n/a' | 'ok' | 'forced', lossPct } }
 export function compactRunPayload(
   payload,
   { budgetBytes = COMPACT_BUDGET_BYTES } = {}
@@ -155,7 +160,7 @@ export function compactRunPayload(
       },
     }
   }
-  let points = src.map(compactPoint)
+  let points = thinPoints(src.map(compactPoint), MAX_RUN_POINTS)
   let bytes = jsonBytes(points)
   let toleranceM = 0
   let distanceGuard = 'n/a'
@@ -174,7 +179,22 @@ export function compactRunPayload(
       distanceGuard = 'ok'
       if (bytes <= budgetBytes) break
     }
+    if (bytes > budgetBytes) {
+      for (const tol of LAST_RESORT_TOLERANCES_M) {
+        points = simplifyPoints(base, tol)
+        bytes = jsonBytes(points)
+        toleranceM = tol
+        if (bytes <= budgetBytes) break
+      }
+      while (bytes > budgetBytes && points.length > 2) {
+        const fit = Math.floor((points.length * budgetBytes) / bytes)
+        points = thinPoints(points, Math.max(2, fit))
+        bytes = jsonBytes(points)
+      }
+      distanceGuard = 'forced'
+    }
   }
+  const full = distanceGuard === 'forced' ? pathLengthM(src) : 0
   return {
     payload: { ...payload, points },
     stats: {
@@ -183,6 +203,7 @@ export function compactRunPayload(
       toleranceM,
       pointBytes: bytes,
       distanceGuard,
+      lossPct: full ? +((1 - pathLengthM(points) / full) * 100).toFixed(1) : 0,
     },
   }
 }

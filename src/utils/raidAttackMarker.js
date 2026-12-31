@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
+import { nepalDayKey, serverMs } from './raidState'
 
-// "This player attacked the raid boss on <local day>": a tiny record kept in
+// "This player attacked the raid boss on <Nepal day>": a tiny record kept in
 // localStorage per user + raid, so the app still knows after the run has been
 // uploaded and its outbox record cleaned up (or after the run was sent from
 // another phone). It is written when a raid run is saved, when it finishes
@@ -9,25 +10,18 @@ import { useSyncExternalStore } from 'react'
 // yesterday's marker is inert and is swept after 8 days.
 //
 //   key   fahhkit:raid-attack:<userId>:<eventId>
-//   value { day: 'YYYY-MM-DD' (local date of the run's startedAt), at: <ms> }
+//   value { day: 'YYYY-MM-DD' (Nepal date of the run's startedAt), at: <ms> }
 
 const PREFIX = 'fahhkit:raid-attack:'
 export const MARKER_MAX_AGE_DAYS = 8
 
 const keyOf = (userId, eventId) => `${PREFIX}${userId}:${eventId}`
-const pad = (n) => String(n).padStart(2, '0')
 
-// 'YYYY-MM-DD' for the local date of `ms`.
-export function isoLocalDay(ms = Date.now()) {
-  const d = new Date(ms)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-// Local day of a run start (ISO string / Date / ms), or null if unreadable.
+// Nepal day of a run start (ISO string / Date / ms), or null if unreadable.
 export function dayOfStart(startedAt) {
   if (startedAt == null) return null
-  const t = new Date(startedAt).getTime()
-  return Number.isFinite(t) ? isoLocalDay(t) : null
+  const t = serverMs(startedAt)
+  return Number.isFinite(t) ? nepalDayKey(t) : null
 }
 
 const listeners = new Set()
@@ -82,7 +76,7 @@ export function clearRaidAttack(userId, eventId) {
 
 // Does the marker say "attacked today"?
 export function attackMarkerBlocks(marker, now = Date.now()) {
-  return Boolean(marker) && marker.day === isoLocalDay(now)
+  return Boolean(marker) && marker.day === nepalDayKey(now)
 }
 
 // Sweep this user's markers older than 8 days (a marker only ever means
@@ -91,7 +85,7 @@ export function pruneAttackMarkers(userId, now = Date.now()) {
   if (!userId) return 0
   let removed = 0
   try {
-    const cutoff = isoLocalDay(now - MARKER_MAX_AGE_DAYS * 24 * 3600 * 1000)
+    const cutoff = nepalDayKey(now - MARKER_MAX_AGE_DAYS * 24 * 3600 * 1000)
     const mine = `${PREFIX}${userId}:`
     const stale = []
     for (let i = 0; i < localStorage.length; i += 1) {

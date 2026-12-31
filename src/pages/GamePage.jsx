@@ -99,6 +99,7 @@ import { createRun, getRun, getRuns, getRunScore } from '../api/runs'
 import {
   RUN_ACTION,
   SLOW_PROCESSING_SECONDS,
+  describeRaidRejection,
   describeRunOutcome,
   describeUploadError,
 } from '../utils/runResultMessages'
@@ -419,9 +420,16 @@ import { useIsOnline } from '../utils/connectivity'
 import { useOldestStaleAt } from '../utils/offlineCache'
 import { useRunSync } from '../hooks/useRunSync'
 import { useBlockedSync } from '../hooks/useBlockedSync'
-import { useRaid, useRaidClock, useRaidLiveEventId } from '../hooks/useRaid'
-import { applyLiveRaid } from '../state/raidStore'
-import { isChipVisible, isComingSoonVisible } from '../utils/raidState'
+import {
+  useRaidClock,
+  useRaidLiveEventId,
+  useRaidVisibility,
+} from '../hooks/useRaid'
+import { applyLiveRaid, refreshRaid } from '../state/raidStore'
+import { isRaidPush } from '../utils/pushRouting'
+import { confirmPending } from '../utils/raidPending'
+import { raidDamageOf } from '../utils/raidState'
+import { useRaidHeroBonus } from '../hooks/useRaidHeroBonus'
 import {
   PREFLIGHT_COPY,
   fightBlockCopy,
@@ -442,8 +450,7 @@ import {
 import RaidFightConfirm from '../components/raid/RaidFightConfirm'
 import RaidFightView from '../components/raid/RaidFightView'
 import { setRaidDamageSlot } from '../utils/raidDamageSlot'
-import RaidChip from '../components/raid/RaidChip'
-import { RaidSoonChip, RaidSoonDialog } from '../components/raid/RaidComingSoon'
+import RaidChip, { RaidClaimChip } from '../components/raid/RaidChip'
 import RaidDefeatPopup from '../components/raid/RaidDefeatPopup'
 import SeasonRankingScreen from '../components/season/SeasonRankingScreen'
 import SeasonResultPopup from '../components/season/SeasonResultPopup'
@@ -2046,6 +2053,8 @@ function GamePageInner() {
     raidEventId: raidLiveEventId,
     onRunProcessed: (outcome) => {
       runOutcomesRef.current[outcome.runId] = outcome
+      // A raid run's damage is exact from here (a no-op for any other run).
+      confirmPending(user?.id, outcome.runId, raidDamageOf(outcome))
       // A finished run can leave mail behind (results, territory, rewards):
       // pick it up without waiting for a game re-open. Skipped while the Mail
       // tab is open (refresh() resets its paging); live pushes cover that case.
@@ -2477,6 +2486,15 @@ function GamePageInner() {
       }
     },
     onForeground: (text, notification) => {
+      // A raid push says something only while a raid is open.
+      if (isRaidPush(notification?.data)) {
+        refreshRaid(user?.id, { fresh: true }).then((open) => {
+          if (open && text) {
+            toast.push(text, { type: 'info', duration: 6000 })
+          }
+        })
+        return
+      }
       // Broadcast push while the app is open: the popup replaces the toast.
       if (isBroadcastPush(notification?.data)) {
         newsCheckRef.current?.()
@@ -2758,13 +2776,12 @@ function GamePageInner() {
   )
   // Boss raid (flag off: no request, nothing mounted). The screen is a
   // GamePage overlay; its chip is a HUD element, never a popup.
-  const raidFeed = useRaid(isAuthed ? user?.id : null, gameReady)
+  const raidFeed = useRaidVisibility(isAuthed ? user?.id : null, gameReady)
   useBlockedSync(isAuthed ? user?.id : null, gameReady)
-  const raid = raidFeed.raid
+  // `raid`: open or closed under 24 h. `openRaid`: a run may be logged to it.
+  const { raid, openRaid, claim: raidClaim } = raidFeed
   const raidNow = useRaidClock(Boolean(raid))
   const [raidOpen, setRaidOpen] = useState(false)
-  // "Coming soon" dialog (only reachable from the placeholder chip).
-  const [raidSoonOpen, setRaidSoonOpen] = useState(false)
   // "One attack per day" confirm (the raid, once the server said the fight is open)
   // and the Fight tap's own busy flag.
   const [raidFightConfirm, setRaidFightConfirm] = useState(null)
@@ -2777,17 +2794,8 @@ function GamePageInner() {
   useEffect(() => {
     if (raidOpen && raidScreenGone) setRaidOpen(false)
   }, [raidOpen, raidScreenGone])
-  const raidSoonGone =
-    !RAID_ENABLED ||
-    !isAuthed ||
-    !isComingSoonVisible(raidFeed) ||
-    tracker.status === 'tracking'
-  useEffect(() => {
-    if (raidSoonOpen && raidSoonGone) setRaidSoonOpen(false)
-  }, [raidSoonOpen, raidSoonGone])
   const popupBase =
     raidOpen ||
-    raidSoonOpen ||
     needsNickname ||
     tracker.status === 'tracking' ||
     Boolean(tracker.pendingRun) ||
@@ -4254,6 +4262,11 @@ function GamePageInner() {
         },
       })
       setRaidFightConfirm(null)
+      // The raid closed while the dialog was open: no run carries its id.
+      if (openRaid?.eventId !== target.eventId) {
+        toast.push(PREFLIGHT_COPY.ended, { type: 'info', duration: 5000 })
+        return
+      }
       if (blocked) {
         toast.push(fightBlockCopy(blocked, target), {
           type: 'info',
@@ -5047,12 +5060,17 @@ function GamePageInner() {
       const e = record.error
       if (!run || !e || reportedFailureRef.current.has(id)) continue
       if (record.status !== 'failed' && record.status !== 'waiting') continue
-      if (e.errorCode === 'RAID_ALREADY_FOUGHT_TODAY') continue
       reportedFailureRef.current.add(id)
-      const model = describeUploadError({
-        status: e.status ?? 0,
-        errorCode: e.errorCode,
-      })
+      const model =
+        isRaidRecord(record) && record.status === 'failed'
+          ? describeRaidRejection({
+              reason: e.message,
+              errorCode: e.errorCode,
+            })
+          : describeUploadError({
+              status: e.status ?? 0,
+              errorCode: e.errorCode,
+            })
       if (run.challengeId) {
         setPvpSession((s) =>
           s ? { ...s, status: 'error', error: e.message } : s
@@ -5762,6 +5780,7 @@ function GamePageInner() {
   // Until the owned items answer, start from the hero equipped last time (see
   // utils/activeHeroCache.js) rather than the local avatar pick, so the map
   // marker only ever fetches the equipped hero's sprite strips.
+  useRaidHeroBonus(activeHeroId, ownedLoaded)
   const activeHeroName = equippedHero
     ? equippedHero.storeItem.name
     : ownedLoaded
@@ -5968,6 +5987,7 @@ function GamePageInner() {
   const raidPopup = useRaidPopup({
     userId: isAuthed ? user?.id : null,
     raid,
+    claim: raidClaim,
     blocked:
       popupBase ||
       popupBlockedBy('raid', {
@@ -5985,17 +6005,14 @@ function GamePageInner() {
         screenOpen: raidOpen,
         confirmOpen: Boolean(raidFightConfirm),
         popup: raidPopup.kind,
-        soonOpen: raidSoonOpen,
       }) !== null,
     close: () => {
       const layer = raidBackTarget({
         screenOpen: raidOpen,
         confirmOpen: Boolean(raidFightConfirm),
         popup: raidPopup.kind,
-        soonOpen: raidSoonOpen,
       })
-      if (layer === 'soon') setRaidSoonOpen(false)
-      else if (layer === 'confirm') setRaidFightConfirm(null)
+      if (layer === 'confirm') setRaidFightConfirm(null)
       else if (layer === 'picker') raidPopup.closePicker()
       else if (layer === 'defeat') raidPopup.closeDefeat()
       else if (layer === 'screen') setRaidOpen(false)
@@ -6105,19 +6122,25 @@ function GamePageInner() {
     announcementNotices.settled && ambientAllowed(hudHolding)
   // The raid chip is ambient too: it shows only while nothing more important
   // holds the HUD, and never over a run, a menu, a sheet or the raid screen
-  // itself. Hidden when there is no raid, or when it ended without this
-  // player fighting (utils/raidState.js isChipVisible).
+  // itself. Only for a visible raid (utils/raidVisibility.js).
   const raidChipSlotFree =
     RAID_ENABLED && isAuthed && !popupBase && ambientAllowed(hudHolding)
+  // The raid HUD only while that raid is open: a run outliving it carries on
+  // as a plain run on screen.
   const raidRunActive = Boolean(
     RAID_ENABLED &&
     tracker.isRaid &&
-    tracker.eventId &&
+    openRaid?.eventId === tracker.eventId &&
     tracker.status === 'tracking'
   )
   // Never next to the fight's own chip (it has no "Ends in" line).
-  const raidChipVisible =
-    raidChipSlotFree && !raidRunActive && isChipVisible(raid, raidNow)
+  const raidChipVisible = raidChipSlotFree && !raidRunActive && Boolean(raid)
+  // A reward still to claim stays reachable after the raid itself is gone.
+  const raidClaimVisible =
+    raidChipSlotFree &&
+    !raidRunActive &&
+    Boolean(raidClaim) &&
+    !(raidOpen || raid?.eventId === raidClaim?.eventId)
   // Why a new boss attack can't start right now (one per local day), or null.
   // Shared by the chip and the raid screen; `raidNow` also flips it at
   // midnight (hooks/useRaid.js useRaidClock).
@@ -6152,10 +6175,6 @@ function GamePageInner() {
         now: raidNow,
       })
     : null
-  // Same slot, same rules; only for a confirmed "no raid" answer. When a raid
-  // arrives both flags flip in the same render, so the live chip simply
-  // takes its place.
-  const raidSoonVisible = raidChipSlotFree && isComingSoonVisible(raidFeed)
   const weatherVisible = Boolean(weatherHype) && weatherAllowed
   useEffect(() => {
     if (!weatherHype) return
@@ -6592,12 +6611,8 @@ function GamePageInner() {
           onOpen={() => setRaidOpen(true)}
         />
       )}
-      {raidSoonVisible && <RaidSoonChip onOpen={() => setRaidSoonOpen(true)} />}
-      {RAID_ENABLED && (
-        <RaidSoonDialog
-          open={raidSoonOpen && !raidSoonGone}
-          onClose={() => setRaidSoonOpen(false)}
-        />
+      {raidClaimVisible && (
+        <RaidClaimChip below={raidChipVisible} onOpen={raidPopup.openPicker} />
       )}
       {raidOpen && !raidScreenGone && (
         <RaidScreen
@@ -6635,16 +6650,20 @@ function GamePageInner() {
       {RAID_ENABLED && raid && raidPopup.kind === 'defeat' && (
         <RaidDefeatPopup raid={raid} onClose={raidPopup.closeDefeat} />
       )}
-      {RAID_ENABLED && raid && raidPopup.kind === 'picker' && (
+      {RAID_ENABLED && raidPopup.kind === 'picker' && (
         <RaidRewardPicker
-          raid={raid}
+          raid={raidPopup.raid}
           onClose={raidPopup.closePicker}
           onClaimed={handleRaidRewardClaimed}
         />
       )}
       {RAID_ENABLED && (
         <RaidFightConfirm
-          raid={raidFightConfirm}
+          raid={
+            raidFightConfirm?.eventId === openRaid?.eventId
+              ? raidFightConfirm
+              : null
+          }
           onCancel={() => setRaidFightConfirm(null)}
           onConfirm={handleConfirmFight}
         />
@@ -7757,9 +7776,10 @@ function GamePageInner() {
                 ? 'club_war'
                 : completedRun.isRace
                   ? 'pvp'
-                  : completedRun.isRaid
+                  : completedRun.isRaid &&
+                      raid?.eventId === completedRun.eventId
                     ? 'raid'
-                    : completedRun.isTraining
+                    : completedRun.isTraining || completedRun.isRaid
                       ? 'training'
                       : 'territory'
             }

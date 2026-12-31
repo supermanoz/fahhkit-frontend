@@ -1,19 +1,20 @@
+import { PERMANENT_RUN_CODES } from './runErrors'
 import { loadActiveRun } from './run'
 import { listOutbox } from './runOutbox'
 import {
   hasAttackTomorrow,
   isAttackedToday,
   isRaidLive,
-  localDayKey,
+  nepalDayKey,
   startedToday,
 } from './raidState'
+import { isRaidStarted } from './raidVisibility'
 import { attackMarkerBlocks, readAttackMarker } from './raidAttackMarker'
 
 // The rules around the boss raid's ONE ATTACK PER CALENDAR DAY. Once the
 // server has saved today's run it is spent (even if anti-cheat zeroes its
-// damage; a run's damage is capped at 40). So the app must not start a second
-// fight the same local day, and never throws a recorded run away. Yesterday's
-// runs never block. Everything here is the shared answer for the Fight button,
+// damage). So the app must not start a second fight the same Nepal day, and
+// never throws a recorded run away by itself. Yesterday's runs never block. Everything here is the shared answer for the Fight button,
 // the Fight tap, and the screens that could delete a run.
 
 // ---- is this a raid run? ---------------------------------------------------
@@ -38,7 +39,7 @@ export const isRaidRecord = (record) =>
 //              (utils/raidAttackMarker.js - it outlives the outbox record).
 //              The server's answer wins: attackedToday === false (read today)
 //              lifts the DONE-record and marker blocks, never an unsent run.
-// A run that started on an earlier local date never blocks.
+// A run that started on an earlier Nepal date never blocks.
 // `tracker`: { status, isRaid, eventId, pendingRun } from useRunTracker.
 // `activeRun`: what is stored on disk (utils/run.js loadActiveRun()).
 // `outbox`: the account's outbox records. `raid`: the latest raid answer.
@@ -75,13 +76,16 @@ export function fightBlockReason({
       r.error?.errorCode !== 'RAID_ALREADY_FOUGHT_TODAY' &&
       startedToday(r.summary.startedAt ?? r.createdAt, now)
   )
-  if (todays.some((r) => r.status !== 'done')) return 'queued'
+  const unsent = todays.filter((r) => r.status !== 'done')
+  // Refused by the server: it will not send itself, so say so.
+  if (unsent.length && unsent.every(isRejectedRaidRecord)) return 'refused'
+  if (unsent.length) return 'queued'
   if (isAttackedToday(raid, now)) return 'today'
   // A DONE record / the marker is today's attack already counted - unless the
   // server, when it tells us for today, says it did not (its answer wins).
   const serverSaysNo =
     raid?.attackedToday === false &&
-    (raid.attackedDay == null || raid.attackedDay === localDayKey(now))
+    (raid.attackedDay == null || raid.attackedDay === nepalDayKey(now))
   if (serverSaysNo) return null
   if (todays.length > 0) return 'today'
   if (attackMarkerBlocks(marker, now)) return 'today'
@@ -93,6 +97,8 @@ export const FIGHT_BLOCK_COPY = Object.freeze({
   pending: 'Your boss fight is finished. Submit it to land the hit.',
   queued: 'Your boss fight is saved on this phone and will be sent.',
   today: 'You already attacked the boss today. Come back tomorrow!',
+  refused:
+    'The server refused your boss run. Retry or discard it in Pending runs.',
 })
 
 // The same message, honest about tomorrow: when the raid ends before the next
@@ -148,6 +154,7 @@ export const PREFLIGHT_COPY = Object.freeze({
   unreachable: "Couldn't reach the server. Try again in a moment.",
   none: 'This raid is no longer available.',
   ended: 'This raid has ended.',
+  'not-started': "This raid hasn't started yet.",
   'not-registered': "You haven't joined this raid yet.",
   ...FIGHT_BLOCK_COPY,
 })
@@ -167,6 +174,7 @@ export async function preflightFight({
   const raid = await refresh({ fresh: true })
   if (!raid) return { ok: false, reason: 'unreachable' }
   if (!isRaidLive(raid, now)) return { ok: false, reason: 'ended' }
+  if (!isRaidStarted(raid, now)) return { ok: false, reason: 'not-started' }
   if (isAttackedToday(raid, now)) return { ok: false, reason: 'today' }
   if (!raid.iAmRegistered) return { ok: false, reason: 'not-registered' }
   const blocked = await readFightBlock({
@@ -197,16 +205,29 @@ export const RAID_REJECTED_DISCARD_CODES = Object.freeze([
   'PAID_REGISTRATION_REQUIRED',
   'EVENT_TYPE_NOT_RUN_LOGGABLE',
   'EVENT_NON_EXISTENT',
+  'RAID_DISTANCE_MISMATCH',
+  'RAID_BOSS_ALREADY_DEFEATED',
+  'RAID_OUTSIDE_EVENT_WINDOW',
 ])
 export const isRejectedRaidCode = (code) =>
   RAID_REJECTED_DISCARD_CODES.includes(code)
-// A FAILED outbox record that can never be (or never was) today's attack: one
-// of those, or refused because today's attack was already made.
+// A 4xx answer that is about the run itself (not sign-in, not "try again"):
+// the server saved nothing, whatever code it gave - a new one included.
+// Codes the app knows keep their own rule above; an unknown one must not leave
+// the run stuck, so it can be discarded too.
+const isUnknownRefusal = ({ status, errorCode } = {}) =>
+  status >= 400 &&
+  status < 500 &&
+  ![401, 408, 413, 425, 429].includes(status) &&
+  !PERMANENT_RUN_CODES.has(errorCode)
+// A FAILED outbox record that can never be (or never was) today's attack: the
+// server refused it. The player may retry it, or discard it behind a confirm.
 export const isRejectedRaidRecord = (record) =>
   isRaidRecord(record) &&
   record.status === 'failed' &&
   (isRejectedRaidCode(record.error?.errorCode) ||
-    record.error?.errorCode === 'RAID_ALREADY_FOUGHT_TODAY')
+    record.error?.errorCode === 'RAID_ALREADY_FOUGHT_TODAY' ||
+    isUnknownRefusal(record.error))
 
 export const REJECTED_DISCARD_COPY = Object.freeze({
   title: 'Discard this run?',
@@ -236,6 +257,9 @@ export const RAID_NOT_SPENT_CODES = Object.freeze([
   'EVENT_TYPE_NOT_RUN_LOGGABLE',
   'PAID_REGISTRATION_REQUIRED',
   'EVENT_NON_EXISTENT',
+  'RAID_DISTANCE_MISMATCH',
+  'RAID_BOSS_ALREADY_DEFEATED',
+  'RAID_OUTSIDE_EVENT_WINDOW',
 ])
 export const alreadyUploaded = (err) =>
   err?.errorCode === RAID_ALREADY_UPLOADED_CODE

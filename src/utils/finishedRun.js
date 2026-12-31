@@ -14,6 +14,7 @@ import {
   releaseActiveRun,
   writeStoredRun,
 } from './run'
+import { addPending } from './raidPending'
 import { buildRunMeta, buildRunPayload, buildRunSummary } from './runPayload'
 import { enqueueRun, getOutboxRun } from './runOutbox'
 import { clientRunIdOf } from './clientRunId'
@@ -46,7 +47,15 @@ export async function queueFinishedRun(run, { userId, offline = !isOnline() }) {
   const payload = buildRunPayload({ ...run, clientRunId }, { offline })
   // A live-event run (web /runs/track) stays linked to its event.
   if (!run.isRaid && run.eventId) payload.eventId = run.eventId
-  if (isRaidRun(run)) noteRaidAttack(userId, run.eventId, run.startedAt)
+  if (isRaidRun(run)) {
+    noteRaidAttack(userId, run.eventId, run.startedAt)
+    addPending(userId, {
+      id: clientRunId,
+      eventId: run.eventId,
+      distanceMeters: run.distance,
+      movingSeconds: run.duration,
+    })
+  }
   return enqueueRun({
     clientRunId,
     userId,

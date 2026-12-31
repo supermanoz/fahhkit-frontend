@@ -13,6 +13,7 @@
 // Every describe*() returns:
 //   { kind, tone, title, why, todo, details, actions: ['ok'|'retry'|'discard'|
 //     'support'], retryable }
+import { logEventOnce } from './crashLog'
 import { getTerritoryRules } from '../game/territoryRules'
 import { formatArea } from './formatArea'
 import {
@@ -98,14 +99,28 @@ const NON_TERRITORY = {
 
 // ---- scoring outcome (RunScoreBreakdown, status READY) --------------------
 // breakdown: { outcome, rejectionReason, loopClosureGapMeters,
-//              enclosedAreaSqMeters, ... }. Never reads breakdown.message.
+//              enclosedAreaSqMeters, ... }. breakdown.message (the server's
+//              own reason) is shown only for CHEAT_DETECTED.
 // `loop` (optional): the client's own diagnoseLoop() of the submitted track.
 // The server only says LOOP_NOT_CLOSED; this is what lets the copy tell "you
 // never came back" from "your lasso closed but was too small".
+export function serverReason(breakdown) {
+  const text = breakdown?.message
+  return typeof text === 'string' && text.trim()
+    ? text.trim().slice(0, 240)
+    : null
+}
+
 export function describeRunOutcome(breakdown, { mode, loop } = {}) {
   const rules = getTerritoryRules()
   const outcome = breakdown?.outcome
   const reason = breakdown?.rejectionReason
+  if (breakdown?.runId && outcome && !String(outcome).startsWith('SUCCESS')) {
+    logEventOnce(
+      'reject',
+      `run ${breakdown.runId} ${outcome} ${reason ?? '-'} "${breakdown.message ?? ''}"`
+    )
+  }
   switch (outcome) {
     case 'SUCCESS':
       return model(
@@ -130,7 +145,8 @@ export function describeRunOutcome(breakdown, { mode, loop } = {}) {
         'CHEAT_DETECTED',
         'warning',
         "Run couldn't be counted",
-        'Speed looked like a vehicle, or GPS jumped.',
+        serverReason(breakdown) ??
+          'Speed looked like a vehicle, or GPS jumped.',
         'Run again in open sky.',
         outcome
       )
@@ -303,6 +319,20 @@ export function describeFailed({ canRetry = false } = {}) {
     canRetry
       ? [RUN_ACTION.RETRY, RUN_ACTION.SUPPORT, RUN_ACTION.OK]
       : [RUN_ACTION.SUPPORT, RUN_ACTION.OK]
+  )
+}
+
+// A boss run the server refused. The one place its free text is shown: a new
+// refusal reason must reach the player without an app update.
+export function describeRaidRejection({ reason, errorCode } = {}) {
+  return model(
+    'RAID_REJECTED',
+    'warning',
+    'Boss run not accepted',
+    String(reason || "The server couldn't accept this run.").slice(0, 240),
+    "It's in Pending runs: retry or discard it there.",
+    errorCode,
+    [RUN_ACTION.RETRY, RUN_ACTION.OK]
   )
 }
 

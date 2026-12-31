@@ -27,18 +27,22 @@ import { formatNumber } from '../../utils/format'
 import {
   RAID_ACTION,
   formatDamage,
+  formatNepalTime,
   formatTimeLeft,
   hasAttackTomorrow,
   hpPercentLeft,
   hpRemainingFraction,
   isAttackedToday,
-  localDayKey,
-  msUntilLocalMidnight,
+  isRaidLive,
+  nepalDayKey,
+  msUntilNepalMidnight,
   cleanTagline,
   raidAction,
   raidMsLeft,
+  serverMs,
   remainingHp,
 } from '../../utils/raidState'
+import { isRaidStarted } from '../../utils/raidVisibility'
 import { isSeasonActive } from '../../theme/season'
 import { SnowDrift } from '../../theme/seasonArt'
 import BossPortrait from './BossPortrait'
@@ -99,15 +103,15 @@ export default function RaidScreen({
   const [agreed, setAgreed] = useState(false)
   const [payingOutside, setPayingOutside] = useState(false)
 
-  // One attack per local day: today's attack is made when the server says so
+  // One attack per Nepal day: today's attack is made when the server says so
   // (attackedToday) or a run for this raid that started today is on the phone
   // (fightBlock). Yesterday's never counts; the clock flips it at midnight.
   const attacked =
     ATTACKED_TODAY_BLOCKS.includes(fightBlock) || isAttackedToday(raid, now)
   const action = raidAction(raid, { entryFee, now, attackedToday: attacked })
-  // The local date changed while the screen is open: read the raid again (the
+  // The Nepal date changed while the screen is open: read the raid again (the
   // server's attackedToday is for the new day now).
-  const day = localDayKey(now)
+  const day = nepalDayKey(now)
   const dayRef = useRef(day)
   useEffect(() => {
     if (dayRef.current === day) return
@@ -130,6 +134,7 @@ export default function RaidScreen({
     ? 0
     : hpRemainingFraction(raid.currentScore, raid.targetScore)
   const myDamage = data.me?.damage ?? raid.myDamage ?? 0
+  const upcoming = !raid.defeated && !isRaidStarted(raid, now)
 
   async function handleEntry() {
     if (action === RAID_ACTION.PAY) markRaidPaymentStarted()
@@ -171,7 +176,7 @@ export default function RaidScreen({
   // The primary action. Fight is the one filled orange button; "Check again" is
   // a small outline secondary; a finished state is a grey, disabled slab.
   // After today's attack: is there another one to come (the raid is still live
-  // at the next local midnight), or was this the last?
+  // at the next Nepal midnight), or was this the last?
   const comeBack = hasAttackTomorrow(raid, now)
   // A defeated boss the player attacked today: no more attacks to make.
   const usedAndDefeated = Boolean(raid.defeated) && attacked
@@ -226,6 +231,18 @@ export default function RaidScreen({
         {action === RAID_ACTION.PAY
           ? `Pay Rs. ${formatNumber(entryFee)}`
           : 'Join the raid'}
+      </GameButton>
+    )
+  } else if (action === RAID_ACTION.UPCOMING) {
+    button = (
+      <GameButton
+        variant="danger"
+        size="lg"
+        fullWidth
+        className="raid-btn-main raid-btn-fight"
+        disabled
+      >
+        Fight
       </GameButton>
     )
   } else if (action === RAID_ACTION.FIGHT) {
@@ -290,7 +307,7 @@ export default function RaidScreen({
         {comeBack ? (
           <span data-testid="raid-reset-time">
             Attacked today · New attack in{' '}
-            {formatTimeLeft(msUntilLocalMidnight(now))}
+            {formatTimeLeft(msUntilNepalMidnight(now))}
           </span>
         ) : (
           <span data-testid="raid-ends-in">
@@ -308,8 +325,12 @@ export default function RaidScreen({
         {fought ? myLine : null}
       </span>
     )
+  } else if (fightBlock === 'refused') {
+    status = <span>{FIGHT_BLOCK_COPY.refused}</span>
   } else if (needsEntry || !feeKnown) {
     status = <span>You haven&apos;t joined this raid yet.</span>
+  } else if (action === RAID_ACTION.UPCOMING) {
+    status = <span>The boss hasn&apos;t arrived yet.</span>
   } else if (fought) {
     status = <span>{myLine}</span>
   } else {
@@ -368,7 +389,11 @@ export default function RaidScreen({
                 <IconClock className="raid-time-icon" aria-hidden="true" />
                 {raid.defeated
                   ? 'Defeated'
-                  : `${formatTimeLeft(raidMsLeft(raid, now))} left`}
+                  : !isRaidLive(raid, now)
+                    ? 'Ended'
+                    : upcoming
+                      ? `Starts in ${formatTimeLeft(serverMs(raid.startsAt) - now)}`
+                      : `${formatTimeLeft(raidMsLeft(raid, now))} left`}
               </span>
             </div>
             <span className="raid-hp-big">
@@ -378,6 +403,11 @@ export default function RaidScreen({
               </span>
               <span className="raid-hp-unit"> HP</span>
             </span>
+            {raid.pendingDamage > 0 && (
+              <span className="raid-hp-label" data-testid="raid-hp-pending">
+                +{formatDamage(raid.pendingDamage)} pending
+              </span>
+            )}
             <div className="raid-hp-barrow">
               <div
                 className="raid-hp-bar"
@@ -396,6 +426,11 @@ export default function RaidScreen({
                 {hpPercentLeft(left)}%{left < 1 ? ' left' : ''}
               </span>
             </div>
+            {upcoming && (
+              <p className="raid-hp-sub" data-testid="raid-ends-at">
+                Ends {formatNepalTime(raid.endsAt)} (Nepal time)
+              </p>
+            )}
             <p className="raid-hp-sub">
               Everyone&apos;s runs hit the boss together.
             </p>
