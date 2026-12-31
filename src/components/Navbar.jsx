@@ -239,6 +239,11 @@ export default function Navbar() {
                       </Link>
                     )}
                     {canManageEvents(verifiedUser) && (
+                      <Link to="/admin/reports" onClick={close}>
+                        Reports
+                      </Link>
+                    )}
+                    {canManageEvents(verifiedUser) && (
                       <Link to="/admin/raid-manager" onClick={close}>
                         Raid Manager
                       </Link>

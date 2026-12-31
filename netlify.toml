@@ -18,6 +18,12 @@
 [context.deploy-preview]
   command = "npm run build:test"
 
+# Static page (public/delete-account.html), listed before the SPA catch-all.
+[[redirects]]
+  from = "/delete-account"
+  to = "/delete-account.html"
+  status = 200
+
 # React Router client-side routing — let the app handle all paths
 [[redirects]]
   from = "/*"

@@ -54,6 +54,7 @@ export default function Footer() {
           <a href="/#about">About</a>
           <Link to="/events">Events</Link>
           {!isAuthed && <Link to="/register">Join the Club</Link>}
+          <a href="/delete-account">Delete account</a>
         </div>
 
         <div className="footer-col footer-contact">

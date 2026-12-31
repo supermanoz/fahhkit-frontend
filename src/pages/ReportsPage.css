@@ -1,0 +1,123 @@
+/* Content reports queue. Layout, tabs, cards and pager come from
+   FraudFlagsPage.css; this adds only what a report card needs. */
+.reports-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+}
+
+.reports-card p,
+.reports-snapshot {
+  margin: 0;
+}
+
+.reports-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.reports-overdue {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  background: #a12b1e;
+  color: #ffffff;
+}
+
+.reports-target {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.reports-meta {
+  font-size: 12px;
+  color: var(--admin-muted);
+}
+
+.reports-text {
+  font-size: 13px;
+}
+
+.reports-snapshot {
+  padding: 8px 12px;
+  border-left: 3px solid var(--admin-accent-on-card);
+  background: var(--admin-hover);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.reports-image {
+  display: block;
+  max-width: min(100%, 220px);
+  max-height: 220px;
+  border-radius: 10px;
+  border: 1.5px solid var(--admin-line);
+  object-fit: contain;
+}
+
+.reports-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.reports-note textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--admin-line);
+  background: var(--admin-card);
+  color: var(--admin-ink);
+  font: inherit;
+  /* 16px keeps iOS from zooming the page on focus. */
+  font-size: 16px;
+  resize: vertical;
+}
+
+.reports-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.reports-btn {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--admin-accent-on-card);
+  background: transparent;
+  color: var(--admin-accent-on-card);
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.reports-btn.is-danger {
+  border-color: var(--error, #c0392b);
+  color: var(--error, #c0392b);
+}
+
+.reports-btn.is-danger-fill {
+  border-color: var(--error, #c0392b);
+  background: var(--error, #c0392b);
+  color: var(--admin-on-error);
+}
+
+.reports-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.reports-btn:focus-visible,
+.reports-note textarea:focus-visible {
+  outline: 3px solid var(--admin-accent-on-card);
+  outline-offset: 2px;
+}

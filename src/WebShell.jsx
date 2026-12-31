@@ -46,6 +46,7 @@ const FraudFlagsPage = lazy(() => import('./pages/FraudFlagsPage'))
 const GrowthReportPage = lazy(() => import('./pages/GrowthReportPage'))
 const SponsorReportPage = lazy(() => import('./pages/SponsorReportPage'))
 const RaidManagerPage = lazy(() => import('./pages/RaidManagerPage'))
+const ReportsPage = lazy(() => import('./pages/ReportsPage'))
 
 // Every website route (marketing home, events, shop, admin, ...). Lazy-loaded
 // from App.jsx and only on the website build: the native app build
@@ -89,10 +90,6 @@ export default function WebShell() {
             /terms/:type below is the separate FahhKit website terms. */}
         <Route path="/terms" element={<GameLegalPage doc="terms" />} />
         <Route path="/privacy" element={<GameLegalPage doc="privacy" />} />
-        <Route
-          path="/delete-account"
-          element={<GameLegalPage doc="delete" />}
-        />
         <Route path="/terms/:type" element={<TermsPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/update-password" element={<UpdatePasswordPage />} />
@@ -152,6 +149,7 @@ export default function WebShell() {
           path="/admin/fraud-flags"
           element={staffOnly(<FraudFlagsPage />)}
         />
+        <Route path="/admin/reports" element={staffOnly(<ReportsPage />)} />
         <Route
           path="/admin/raid-manager"
           element={staffOnly(<RaidManagerPage />)}

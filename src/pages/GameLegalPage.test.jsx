@@ -33,17 +33,11 @@ describe('public legal routes (no login)', () => {
     expect(localStorage.getItem('fahhkit_token')).toBeNull()
   })
 
-  it('/delete-account renders the deletion steps while signed out', async () => {
-    at('/delete-account')
+  it('/privacy links to the static account deletion page', async () => {
+    at('/privacy')
     expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: 'Delete your account',
-      })
-    ).toBeInTheDocument()
-    expect(screen.getByText(/Settings, then Account/)).toBeInTheDocument()
-    expect(screen.getAllByText(GAME_CONTACT_EMAIL).length).toBeGreaterThan(0)
-    expect(localStorage.getItem('fahhkit_token')).toBeNull()
+      await screen.findByRole('link', { name: 'How account deletion works' })
+    ).toHaveAttribute('href', '/delete-account')
   })
 
   it('/terms renders the Terms of Use while signed out', async () => {

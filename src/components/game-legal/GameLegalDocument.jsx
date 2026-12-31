@@ -5,6 +5,7 @@ import {
   GAME_LEGAL_LAST_UPDATED,
   GAME_OPERATOR,
 } from '../../constants/gameLegal'
+import { isNative } from '../../utils/geo'
 import { openMailto } from '../../utils/externalLink'
 import './GameLegal.css'
 
@@ -89,6 +90,14 @@ export default function GameLegalDocument({ doc, idPrefix = 'gl' }) {
           {s.after && (
             <p>
               <Text>{s.after}</Text>
+            </p>
+          )}
+          {/* Static page on the website; the app build has no such file. */}
+          {!isNative && doc === 'privacy' && s.id === 'delete' && (
+            <p>
+              <a href="/delete-account" target="_blank" rel="noopener">
+                How account deletion works
+              </a>
             </p>
           )}
         </section>
