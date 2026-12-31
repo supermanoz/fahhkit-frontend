@@ -80,12 +80,14 @@ describe('raid screen header', () => {
   it('stacks art, name and tagline: the art is not absolutely positioned', () => {
     const art = rule('.raid-hero-art')
     expect(art).not.toContain('position: absolute')
-    expect(art).toContain('object-fit: contain')
-    expect(art).toMatch(/max-height:\s*clamp\(/)
+    expect(art).toMatch(/width:\s*clamp\(120px,/)
     expect(rule('.raid-hero')).not.toMatch(/\n\s*height:/)
   })
-  it('opaque art is rounded', () => {
-    expect(rule('img.raid-hero-art')).toContain('border-radius')
+  it('the art is cropped into a round ring', () => {
+    const art = rule('.raid-hero-art')
+    expect(art).toContain('border-radius: 50%')
+    expect(art).toContain('object-fit: cover')
+    expect(art).toContain('aspect-ratio: 1')
   })
 })
 

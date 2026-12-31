@@ -245,24 +245,22 @@
   width: 22px;
   height: 22px;
 }
+/* The portrait - the boss's picture or the Phantom head - is one round ring. */
 .raid-hero-art {
   display: block;
   flex: 0 0 auto;
-  /* Capped so the HP and the fighters stay on screen on a short phone. */
-  max-height: clamp(84px, calc(34dvh - 130px - var(--safe-top, 0px)), 170px);
-  max-width: min(70%, 240px);
-  width: auto;
-  height: auto;
-  object-fit: contain;
+  box-sizing: border-box;
+  /* 120px on a short phone, so the HP card stays above the fold. */
+  width: clamp(120px, calc(34dvh - 130px - var(--safe-top, 0px)), 170px);
+  aspect-ratio: 1;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background-color: #4a3480;
+  object-fit: cover;
   pointer-events: none;
   user-select: none;
-  /* Soft drop shadow that follows the art's own outline (static, no motion). */
+  /* Soft drop shadow that follows the ring (static, no motion). */
   filter: drop-shadow(0 8px 14px rgba(8, 4, 30, 0.45));
-}
-/* Opaque art (a photo, not a cut-out) gets soft corners instead of a hard
-   square; the box hugs the picture, so a cut-out PNG looks the same as before. */
-img.raid-hero-art {
-  border-radius: 18px;
 }
 .raid-name {
   position: relative;

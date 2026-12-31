@@ -9,16 +9,10 @@
   background-repeat: no-repeat;
 }
 /* Places with no ring of their own (the chips already have one around it). */
-.boss-phantom.raid-hero-art,
 .boss-phantom.raid-defeat-art,
 .boss-phantom.rm-boss-preview {
   border: 3px solid var(--ink, #2b2a24);
   background-color: #4a3480;
-}
-.boss-phantom.raid-hero-art {
-  width: clamp(84px, calc(34dvh - 130px - var(--safe-top, 0px)), 170px);
-  height: auto;
-  max-height: none;
 }
 .boss-phantom.raid-defeat-art {
   width: min(46vw, 180px);
