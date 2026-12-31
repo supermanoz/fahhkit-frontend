@@ -28,6 +28,10 @@ export const BIKE_SUSTAIN_SECONDS = 60
 // Evidence has to persist this long before a state change (hysteresis).
 export const SUSPECT_SUSTAIN_SECONDS = 5
 export const VEHICLE_SUSTAIN_SECONDS = 3
+// Past this much running, GPS glitches and tired phones are far likelier than
+// getting into a car: the evidence has to hold much longer.
+export const LONG_RUN_SECONDS = 20 * 60
+export const LONG_RUN_VEHICLE_SUSTAIN_SECONDS = 60
 // After a vehicle warning: valid running (speed back under BIKE_SPEED_MS
 // over the last RESUME_WINDOW_SECONDS, plus cadence when it can be sensed)
 // for this long clears it and counting resumes.

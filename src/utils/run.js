@@ -1,6 +1,7 @@
 import { clearStorageProblem, reportStorageProblem } from './storageHealth'
 import { getUser } from '../api/client'
-import { getDb, STORE_ACTIVE, STORE_OUTBOX } from './offlineDb'
+import { getDb, STORE_ACTIVE } from './offlineDb'
+import { clientRunIdOf } from './clientRunId'
 import { ZOOM_SETTLE_MS, isZooming } from './mapZoomGate'
 import { getDebugFlag } from './mapDebugFlags'
 
@@ -234,7 +235,8 @@ function mirrorActiveRun(record) {
 const CLOSED_KEY = 'fahhkit_closed_runs'
 const CLOSED_KEEP_MS = 7 * 24 * 60 * 60 * 1000
 const CLOSED_MAX = 50
-// An unfinished run older than this is abandoned, not resumed.
+// An unfinished run older than this is no longer resumed: it is closed off at
+// its last point and queued for upload (utils/finishedRun.js). Never deleted.
 export const MAX_ACTIVE_RUN_AGE_MS = 24 * 60 * 60 * 1000
 let closedRuns = null
 
@@ -276,17 +278,6 @@ export function __resetClosedRunsForTests() {
 // 'active' | 'paused' | 'stopped' - persisted on every record.
 function runStatus(record) {
   return record.stopped ? 'stopped' : record.paused ? 'paused' : 'active'
-}
-
-// Sync checks that decide whether a stored record may be resumed at all.
-function isRestorable(record) {
-  if (!record?.startedAt) return false
-  if (isRunClosed(record.clientRunId)) return false
-  if (!['active', 'paused', 'stopped', undefined].includes(record.status))
-    return false
-  const age = Date.now() - new Date(record.startedAt).getTime()
-  if (Number.isFinite(age) && age > MAX_ACTIVE_RUN_AGE_MS) return false
-  return true
 }
 
 // localStorage gets the WHOLE record, so writing it on every GPS point costs
@@ -340,6 +331,22 @@ if (typeof document !== 'undefined') {
   window.addEventListener('pagehide', flushActiveRun)
 }
 
+// Who is recording: fixed by the run's first write, so signing out mid-run
+// never leaves it ownerless or hands it to another account.
+let ownerRun = null
+let ownerId = null
+function ownerOf(clientRunId) {
+  if (ownerRun !== clientRunId || ownerId == null) {
+    const stored = localPending ?? readStoredRun()
+    ownerRun = clientRunId
+    ownerId =
+      (stored?.clientRunId === clientRunId ? stored?.userId : null) ??
+      getUser()?.id ??
+      null
+  }
+  return ownerId
+}
+
 // Persists the in-progress run so a page refresh (or the tab being reopened)
 // can resume tracking instead of losing everything collected so far.
 export function saveActiveRun(input) {
@@ -349,7 +356,11 @@ export function saveActiveRun(input) {
   // Hidden debug switch (utils/mapDebugFlags): autosave off while bisecting.
   // The final record of a run is always written.
   if (!input.stopped && !getDebugFlag('autosave')) return
-  const record = { ...input, status: runStatus(input) }
+  const record = {
+    ...input,
+    userId: input.userId ?? ownerOf(input.clientRunId),
+    status: runStatus(input),
+  }
   const since = Date.now() - lastLocalWrite
   localPending = record
   const every = LOCAL_EVERY_MS + slowdownMs(record, 0.3, 20_000)
@@ -361,7 +372,7 @@ export function saveActiveRun(input) {
   mirrorActiveRun(record)
 }
 
-function readStoredRun() {
+export function readStoredRun() {
   try {
     const raw = localStorage.getItem(ACTIVE_RUN_STORAGE_KEY)
     if (!raw) return null
@@ -378,8 +389,8 @@ export function loadActiveRun() {
       ? localPending
       : readStoredRun()
   if (!record) return null
-  if (isRestorable(record)) return record
-  // Closed, stale or unknown state: delete it rather than resume it.
+  if (!isRunClosed(record.clientRunId)) return record
+  // Already saved, queued or discarded: nothing left to keep.
   clearActiveRun()
   return null
 }
@@ -405,34 +416,52 @@ export function clearActiveRun() {
   return mirrorOp(() => getDb().del(STORE_ACTIVE, MIRROR_KEY))
 }
 
-// App start (before the tracker mounts): if localStorage lost the active run
-// but IndexedDB still has it - and it belongs to the signed-in account - put
-// it back, so the tracker resumes it exactly as after any other app kill.
-export async function recoverActiveRun() {
+// The IndexedDB mirror's record, or null.
+export async function readMirrorRun() {
   try {
     await mirrorChain
-    const local = loadActiveRun()
-    const record =
-      local ?? unpackRun(await getDb().get(STORE_ACTIVE, MIRROR_KEY))
-    if (!record?.startedAt) return false
-    const { mirroredForUserId, ...run } = record
-    // Already queued for upload (any status): the outbox owns it now.
-    if (run.clientRunId && (await getDb().get(STORE_OUTBOX, run.clientRunId))) {
-      await clearActiveRun()
-      return false
-    }
-    if (local) return true
-    if (!isRestorable(run)) {
-      await clearActiveRun()
-      return false
-    }
-    const current = getUser()?.id ?? null
-    if (!current || mirroredForUserId !== current) return false
-    localStorage.setItem(ACTIVE_RUN_STORAGE_KEY, JSON.stringify(packRun(run)))
-    return true
+    return unpackRun(await getDb().get(STORE_ACTIVE, MIRROR_KEY)) ?? null
   } catch {
-    return false
+    return null
   }
+}
+
+// Puts a recovered record back where the tracker restores from.
+export function writeStoredRun(record) {
+  localStorage.setItem(ACTIVE_RUN_STORAGE_KEY, JSON.stringify(packRun(record)))
+}
+
+// This run is safely somewhere else (the outbox): free the slot and the mirror.
+// Unlike clearActiveRun() it never touches another run's data.
+export function releaseActiveRun(clientRunId) {
+  if (!clientRunId) return Promise.resolve()
+  markRunClosed(clientRunId)
+  if (localPending?.clientRunId === clientRunId) {
+    clearTimeout(localTimer)
+    localTimer = null
+    localPending = null
+    lastLocalWrite = 0
+  }
+  // Records from older versions have no id of their own (legacy id).
+  const isThis = (rec) =>
+    Boolean(rec?.startedAt || rec?.clientRunId) &&
+    clientRunIdOf(rec) === clientRunId
+  if (isThis(readStoredRun())) {
+    try {
+      localStorage.removeItem(ACTIVE_RUN_STORAGE_KEY)
+    } catch {
+      // no-op
+    }
+  }
+  if (mirrorPending?.clientRunId === clientRunId) {
+    clearTimeout(mirrorTimer)
+    mirrorTimer = null
+    mirrorPending = null
+  }
+  return mirrorOp(async () => {
+    const held = await getDb().get(STORE_ACTIVE, MIRROR_KEY)
+    if (isThis(held)) await getDb().del(STORE_ACTIVE, MIRROR_KEY)
+  })
 }
 
 const TRACKED_EVENT_IDS_KEY_PREFIX = 'fahhkit_tracked_events_'

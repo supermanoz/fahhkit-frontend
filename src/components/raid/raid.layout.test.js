@@ -49,8 +49,11 @@ describe('in-run boss view', () => {
     expect(css).toMatch(/\.rf-flash,\s*\.rf-cracks \{[^}]*border-radius: 50%/)
     expect(rule('.rf-flash')).toContain('rgba(232, 48, 31')
   })
-  it('below 25% the bar is solid red', () => {
-    expect(css).toMatch(/data-phase='critical'\][^{]*\{[^}]*--rf-hp: #e0201a/)
+  it('below 25% the bar turns amber and pulses by opacity only', () => {
+    expect(css).toMatch(
+      /data-phase='critical'\][^{]*\{[^}]*--rf-hp:[^;]*#ff8a00/
+    )
+    expect(css).toMatch(/@keyframes rf-low-hp \{\s*to \{\s*opacity/)
   })
   it('the +number: Lilita, thin 2px outline behind the fill, over the run panel', () => {
     const d = rule('.rf-dmg')
@@ -77,12 +80,14 @@ describe('raid screen header', () => {
   it('stacks art, name and tagline: the art is not absolutely positioned', () => {
     const art = rule('.raid-hero-art')
     expect(art).not.toContain('position: absolute')
-    expect(art).toContain('object-fit: contain')
-    expect(art).toMatch(/max-height:\s*clamp\(/)
+    expect(art).toMatch(/width:\s*clamp\(120px,/)
     expect(rule('.raid-hero')).not.toMatch(/\n\s*height:/)
   })
-  it('opaque art is rounded', () => {
-    expect(rule('img.raid-hero-art')).toContain('border-radius')
+  it('the art is cropped into a round ring', () => {
+    const art = rule('.raid-hero-art')
+    expect(art).toContain('border-radius: 50%')
+    expect(art).toContain('object-fit: cover')
+    expect(art).toContain('aspect-ratio: 1')
   })
 })
 
@@ -248,9 +253,9 @@ describe('raid screen scrolling', () => {
 })
 
 describe('in-run HP bar motion', () => {
-  it('the bar eases over 300 ms, transform only', () => {
+  it('the bar eases over 600 ms, transform only', () => {
     const r = rule('.rf-hp-fill')
-    expect(r).toContain('transition: transform 0.3s')
+    expect(r).toContain('transition: transform 0.6s')
     expect(r).not.toMatch(/transition:[^;]*(width|left|filter)/)
   })
 })

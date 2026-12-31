@@ -77,7 +77,11 @@ describe('clearSession', () => {
     clearSession()
     expect(getToken()).toBeNull()
     expect(getUser()).toBeNull()
-    expect(localStorage.getItem('fahhkit_active_run')).toBeNull()
+    // An unsent run outlives the session, stamped with its owner.
+    expect(JSON.parse(localStorage.getItem('fahhkit_active_run'))).toEqual({
+      startedAt: 1,
+      userId: 1,
+    })
     expect(localStorage.getItem('fahhkit_club_war_last_9')).toBeNull()
     expect(localStorage.getItem('fahhkit_territory_music_muted')).toBe('1')
     expect(localStorage.getItem('fahhkit_announcement_notices_seen')).toBe('[]')

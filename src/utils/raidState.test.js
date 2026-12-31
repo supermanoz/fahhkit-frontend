@@ -9,11 +9,10 @@ import {
   hpPhase,
   hpRemainingFraction,
   isAttackedToday,
-  isChipVisible,
   isRaidLive,
-  localDayKey,
+  nepalDayKey,
   mergeLiveRaid,
-  msUntilLocalMidnight,
+  msUntilNepalMidnight,
   optimisticScore,
   paceScore,
   raidAction,
@@ -51,14 +50,14 @@ describe('isRaidLive / raidMsLeft', () => {
   })
 })
 
-describe('one attack per local day', () => {
+describe('one attack per Nepal day', () => {
   const noon = new Date(2026, 11, 16, 12, 0, 0).getTime()
-  it('localDayKey is the local date', () => {
-    expect(localDayKey(new Date(2026, 11, 16, 0, 0, 1).getTime())).toBe(
-      localDayKey(new Date(2026, 11, 16, 23, 59, 59).getTime())
+  it('nepalDayKey is the Nepal date', () => {
+    expect(nepalDayKey(new Date(2026, 11, 16, 0, 0, 1).getTime())).toBe(
+      nepalDayKey(new Date(2026, 11, 16, 23, 59, 59).getTime())
     )
-    expect(localDayKey(new Date(2026, 11, 16, 23, 59, 59).getTime())).not.toBe(
-      localDayKey(new Date(2026, 11, 17, 0, 0, 1).getTime())
+    expect(nepalDayKey(new Date(2026, 11, 16, 23, 59, 59).getTime())).not.toBe(
+      nepalDayKey(new Date(2026, 11, 17, 0, 0, 1).getTime())
     )
   })
   it('startedToday: today yes, yesterday no, junk no', () => {
@@ -72,10 +71,10 @@ describe('one attack per local day', () => {
     expect(startedToday(null, noon)).toBe(false)
     expect(startedToday('nope', noon)).toBe(false)
   })
-  it('msUntilLocalMidnight counts down to the next local midnight', () => {
-    expect(msUntilLocalMidnight(noon)).toBe(12 * 3600e3)
+  it('msUntilNepalMidnight counts down to the next Nepal midnight', () => {
+    expect(msUntilNepalMidnight(noon)).toBe(12 * 3600e3)
     expect(
-      msUntilLocalMidnight(new Date(2026, 11, 16, 23, 59, 0).getTime())
+      msUntilNepalMidnight(new Date(2026, 11, 16, 23, 59, 0).getTime())
     ).toBe(60e3)
   })
   it('isAttackedToday: only a true flag, and only for the day it was read', () => {
@@ -85,41 +84,16 @@ describe('one attack per local day', () => {
     expect(isAttackedToday({ attackedToday: true }, noon)).toBe(true)
     expect(
       isAttackedToday(
-        { attackedToday: true, attackedDay: localDayKey(noon) },
+        { attackedToday: true, attackedDay: nepalDayKey(noon) },
         noon
       )
     ).toBe(true)
     // read yesterday: stale after midnight
     expect(
       isAttackedToday(
-        { attackedToday: true, attackedDay: localDayKey(noon) },
+        { attackedToday: true, attackedDay: nepalDayKey(noon) },
         noon + 24 * 3600e3
       )
-    ).toBe(false)
-  })
-})
-
-describe('isChipVisible', () => {
-  it('hidden with no raid', () => {
-    expect(isChipVisible(null, NOW)).toBe(false)
-  })
-  it('shown while live, fought or not', () => {
-    expect(isChipVisible(raid(), NOW)).toBe(true)
-    expect(isChipVisible(raid({ iHaveFought: true }), NOW)).toBe(true)
-  })
-  it('after the end: only for a player who fought', () => {
-    expect(isChipVisible(raid({ endsAt: past }), NOW)).toBe(false)
-    expect(isChipVisible(raid({ defeated: true }), NOW)).toBe(false)
-    expect(isChipVisible(raid({ endsAt: past, iHaveFought: true }), NOW)).toBe(
-      true
-    )
-    expect(
-      isChipVisible(raid({ defeated: true, iHaveFought: true }), NOW)
-    ).toBe(true)
-  })
-  it('hidden for a registered player who never fought an ended raid', () => {
-    expect(
-      isChipVisible(raid({ defeated: true, iAmRegistered: true }), NOW)
     ).toBe(false)
   })
 })
@@ -247,15 +221,14 @@ describe('mergeLiveRaid', () => {
 })
 
 describe('paceScore', () => {
-  it('1 inside the 4:00-12:00 band (edges included)', () => {
-    for (const p of [4, 5.2, 8, 12]) expect(paceScore(p)).toBe(1)
+  it('rises from 0 at 12:00/km to 1 at 4:00/km', () => {
+    expect(paceScore(12)).toBe(0)
+    expect(paceScore(8)).toBeCloseTo(0.5)
+    expect(paceScore(4)).toBe(1)
   })
-  it('falls off by 1/8 per min/km outside it', () => {
-    expect(paceScore(3)).toBeCloseTo(0.875)
-    expect(paceScore(14)).toBeCloseTo(0.75)
+  it('keeps growing when faster, never negative when slower', () => {
+    expect(paceScore(3)).toBeCloseTo(1.125)
     expect(paceScore(20)).toBe(0)
-    expect(paceScore(25)).toBe(0)
-    expect(paceScore(0.5)).toBeCloseTo(0.5625)
   })
   it('unusable pace scores 0', () => {
     for (const p of [0, -1, NaN, null, undefined]) expect(paceScore(p)).toBe(0)
@@ -263,23 +236,23 @@ describe('paceScore', () => {
 })
 
 describe('estimateDamage', () => {
-  // 5 km in 25 min = 5:00/km: full pace hit 20 + 2*5 = 30
-  it('full pace + effort', () => {
+  // 5 km in 25 min = 5:00/km: 20 * 7/8 + 2*5 = 27.5
+  it('pace + effort', () => {
     const d = estimateDamage({ distanceMeters: 5000, movingSeconds: 1500 })
-    expect(d.pace).toBeCloseTo(20)
+    expect(d.pace).toBeCloseTo(17.5)
     expect(d.effort).toBeCloseTo(10)
-    expect(d.total).toBeCloseTo(30)
-    expect(d.paceScore).toBe(1)
+    expect(d.total).toBeCloseTo(27.5)
+    expect(d.paceScore).toBeCloseTo(0.875)
   })
-  it('effort stops counting after 10 km (max about 40)', () => {
+  it('effort has no distance cap', () => {
     const d = estimateDamage({ distanceMeters: 21000, movingSeconds: 6300 })
-    expect(d.effort).toBeCloseTo(20)
-    expect(d.total).toBeCloseTo(40)
+    expect(d.effort).toBeCloseTo(42)
+    expect(d.total).toBeCloseTo(59.5)
   })
-  it('a walk slower than 12 min/km loses pace damage, keeps effort', () => {
+  it('a walk slower than 12 min/km gets effort only', () => {
     // 1 km in 14 min
     const d = estimateDamage({ distanceMeters: 1000, movingSeconds: 840 })
-    expect(d.pace).toBeCloseTo(15)
+    expect(d.pace).toBe(0)
     expect(d.effort).toBeCloseTo(2)
   })
   it('hero multipliers scale their own part', () => {
@@ -289,7 +262,7 @@ describe('estimateDamage', () => {
       heroPaceMult: 1.5,
       heroBaseEffortMult: 2,
     })
-    expect(d.pace).toBeCloseTo(30)
+    expect(d.pace).toBeCloseTo(26.25)
     expect(d.effort).toBeCloseTo(20)
   })
   it('zero distance is zero damage, not NaN', () => {
@@ -363,7 +336,7 @@ describe('hasAttackTomorrow / nextAttackAt', () => {
     defeated: false,
     ...o,
   })
-  it('nextAttackAt is the next local midnight', () => {
+  it('nextAttackAt is the next Nepal midnight', () => {
     expect(nextAttackAt(now)).toBe(midnight)
   })
   it('a raid still live at midnight has another attack', () => {

@@ -1,15 +1,19 @@
 // The server's attackedToday is true for the day it was read: the store stamps
-// that day so the app can tell the answer went stale at local midnight.
+// that day so the app can tell the answer went stale at Nepal midnight.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({ getLatestRaid: vi.fn() }))
-vi.mock('../api/raid', () => api)
+vi.mock('../api/raid', async () => {
+  const { raidApiExtras } = await import('../test/raidApiMock')
+  return { ...raidApiExtras(api.getLatestRaid), ...api }
+})
 
 import { getRaidSnapshot, refreshRaid, resetRaid } from './raidStore'
-import { isAttackedToday, localDayKey } from '../utils/raidState'
+import { isAttackedToday, nepalDayKey } from '../utils/raidState'
 
 const base = { eventId: 'e1', targetScore: 10, currentScore: 1 }
 beforeEach(() => {
+  globalThis.localStorage?.clear()
   vi.clearAllMocks()
   resetRaid()
 })
@@ -19,7 +23,7 @@ describe('raidStore attackedToday', () => {
     api.getLatestRaid.mockResolvedValue({ ...base, attackedToday: true })
     await refreshRaid('u1')
     const raid = getRaidSnapshot().raid
-    expect(raid.attackedDay).toBe(localDayKey())
+    expect(raid.attackedDay).toBe(nepalDayKey())
     expect(isAttackedToday(raid, Date.now())).toBe(true)
     expect(isAttackedToday(raid, Date.now() + 25 * 3600e3)).toBe(false)
   })

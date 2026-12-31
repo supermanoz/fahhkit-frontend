@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react'
 import { IconClose } from './GameIcons'
 import { getPrizeInfo } from '../config/prizeInfo'
+import TopLayerPortal from './TopLayerPortal'
 import './PrizeInfoPopup.css'
 
 // "How prizes work" - opened from the small "i" button on every Leaderboard
@@ -32,39 +33,41 @@ export default function PrizeInfoPopup({ partner, onClose }) {
   }, [onClose])
 
   return (
-    <div className="prize-info-overlay" onClick={onClose}>
-      <div
-        className="prize-info-card"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          ref={closeBtnRef}
-          type="button"
-          className="game-close-btn prize-info-close"
-          aria-label="Close"
-          onClick={onClose}
+    <TopLayerPortal>
+      <div className="prize-info-overlay" onClick={onClose}>
+        <div
+          className="prize-info-card"
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          onClick={(e) => e.stopPropagation()}
         >
-          <IconClose />
-        </button>
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="game-close-btn prize-info-close"
+            aria-label="Close"
+            onClick={onClose}
+          >
+            <IconClose />
+          </button>
 
-        <h2 className="prize-info-title">{title}</h2>
+          <h2 className="prize-info-title">{title}</h2>
 
-        <ol className="prize-info-list">
-          {points.map((text, i) => (
-            <li key={i} className="prize-info-item">
-              <span className="prize-info-badge" aria-hidden="true">
-                {i + 1}
-              </span>
-              <span className="prize-info-text">{text}</span>
-            </li>
-          ))}
-        </ol>
+          <ol className="prize-info-list">
+            {points.map((text, i) => (
+              <li key={i} className="prize-info-item">
+                <span className="prize-info-badge" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <span className="prize-info-text">{text}</span>
+              </li>
+            ))}
+          </ol>
 
-        <p className="prize-info-footer">{footer}</p>
+          <p className="prize-info-footer">{footer}</p>
+        </div>
       </div>
-    </div>
+    </TopLayerPortal>
   )
 }

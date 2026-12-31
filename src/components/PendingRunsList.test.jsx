@@ -37,7 +37,13 @@ describe('PendingRunsList', () => {
   })
   it('Sync now appears for waiting runs and calls the flush', async () => {
     const h = handlers()
-    render(<PendingRunsList runs={[rec('a', 'waiting')]} now={NOW} {...h} />)
+    render(
+      <PendingRunsList
+        runs={[rec('a', 'waiting', {}, { attempts: 3 })]}
+        now={NOW}
+        {...h}
+      />
+    )
     await userEvent.click(screen.getByTestId('pending-sync'))
     expect(h.onSync).toHaveBeenCalledTimes(1)
   })
@@ -47,7 +53,8 @@ describe('PendingRunsList', () => {
     )
     expect(screen.queryByText('Delete')).toBeNull()
     expect(screen.queryByText(/Export/)).toBeNull()
-    expect(screen.getByText('Waiting for internet')).toBeTruthy()
+    expect(screen.getByText('Uploading…')).toBeTruthy()
+    expect(screen.queryByTestId('pending-sync')).toBeNull()
   })
   it('a failed run opens a popup with the reason; Retry and Delete live there', async () => {
     const h = handlers()
@@ -68,9 +75,11 @@ describe('PendingRunsList', () => {
     expect(h.onRetry).toHaveBeenCalledWith('f')
     await userEvent.click(screen.getByTestId('pending-failed-row'))
     await userEvent.click(screen.getByTestId('pending-delete'))
+    expect(h.onDelete).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByTestId('pending-delete-confirm'))
     expect(h.onDelete).toHaveBeenCalledWith('f')
   })
-  it('a too-old failed run can only be deleted', async () => {
+  it('a run the server called too old shows its reason and can still be retried', async () => {
     const r = rec(
       'o',
       'failed',
@@ -79,7 +88,8 @@ describe('PendingRunsList', () => {
     )
     render(<PendingRunsList runs={[r]} now={NOW} {...handlers()} />)
     await userEvent.click(screen.getByTestId('pending-failed-row'))
-    expect(screen.queryByTestId('pending-retry')).toBeNull()
+    expect(screen.getByTestId('pending-fail-why').textContent).toBe('Too old')
+    expect(screen.getByTestId('pending-retry')).toBeTruthy()
     expect(screen.getByTestId('pending-delete').textContent).toBe('Discard')
     expect(screen.getByTestId('pending-failed-row').textContent).toMatch(
       /Couldn't upload/
@@ -133,30 +143,21 @@ describe('PendingRunsList', () => {
     )
     render(<PendingRunsList runs={[r]} now={NOW} {...handlers()} />)
     expect(screen.queryByText('Waiting for internet')).toBeNull()
-    expect(screen.getByText('Retrying')).toBeTruthy()
+    expect(screen.getByText('Uploading…')).toBeTruthy()
     expect(screen.getByTestId('pending-run-reason').textContent).toBe(
-      'Timeout after 120 s · 3.6 MB · try 1/3'
+      'Timeout after 120 s · 3.6 MB · 1 try'
     )
   })
-  it('a stuck run explains itself and offers Retry, Copy run data and Send to support', async () => {
+  it('a failed run offers Retry, Copy run data and Send to support', async () => {
     const h = handlers()
     const r = rec(
       'st',
       'failed',
       {},
-      { attempts: 3, error: { status: 502, stuck: true, message: 'x' } }
+      { error: { status: 400, errorCode: 'X', message: 'Nope' } }
     )
     render(<PendingRunsList runs={[r]} now={NOW} {...h} />)
-    expect(screen.getByTestId('pending-failed-row').textContent).toMatch(
-      /Upload stopped/
-    )
     await userEvent.click(screen.getByTestId('pending-failed-row'))
-    expect(screen.getByTestId('pending-fail-why').textContent).toMatch(
-      /still saved on this phone/
-    )
-    expect(screen.getByTestId('pending-fail-reason').textContent).toBe(
-      'Server error 502 · gave up after 3 tries'
-    )
     await userEvent.click(screen.getByTestId('pending-copy-data'))
     expect(copyRunData).toHaveBeenCalledWith(r)
     expect(screen.getByTestId('pending-export-note').textContent).toBe(

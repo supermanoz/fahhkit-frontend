@@ -186,14 +186,10 @@ test.describe('Training is separate from territory', () => {
       await shot('2-end-confirm')
       await page.getByRole('button', { name: 'Yes, End' }).click()
 
-      // The finished run waits for Submit: no loop stats, no loop warning.
-      await expect(
-        page.getByRole('button', { name: /Submit Run/ })
-      ).toBeVisible()
+      // The run uploads by itself: no loop stats, no loop warning.
       await expect(page.getByText(/Heads up — your loop/)).toHaveCount(0)
       await expect(page.getByText(/Loop Area|Perimeter/)).toHaveCount(0)
       await expect(page.getByText(/loop isn.t closed/i)).toHaveCount(0)
-      await page.getByRole('button', { name: /Submit Run/ }).click()
 
       // "Run submitted!" with the run's stats, nothing about territory.
       const result = page.locator('.run-result-card')
@@ -239,10 +235,6 @@ test.describe('Training is separate from territory', () => {
       await page.screenshot({ path: `${OUT}/6-conquer-open-path-warning.png` })
     }
     await page.getByRole('button', { name: 'End Anyway' }).click()
-    // Conquer keeps its second heads-up on the unsubmitted open run.
-    await expect(page.getByText(/Heads up — your loop/)).toBeVisible()
-    await page.getByRole('button', { name: 'Got it' }).click()
-    await page.getByRole('button', { name: /Submit Run/ }).click()
     await expect.poll(() => posts.length).toBe(1)
     expect(posts[0].mode).toBeUndefined()
   })
@@ -255,7 +247,6 @@ test.describe('Training is separate from territory', () => {
     await page.locator('.game-run-btn-end').click()
     await expect(page.getByText('End this run?')).toBeVisible()
     await page.getByRole('button', { name: 'Yes, End' }).click()
-    await page.getByRole('button', { name: /Submit Run/ }).click()
     const result = page.locator('.run-result-card')
     await expect(result).toBeVisible({ timeout: 30_000 })
     await expect(result).toContainText(/territor/i, { timeout: 60_000 })

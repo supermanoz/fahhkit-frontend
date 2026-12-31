@@ -139,7 +139,7 @@ test.describe('loop-not-closed warning', () => {
     expect(await km(page)).toBeGreaterThan(before)
   })
 
-  test('(b) End Anyway ends the run and it submits as today', async ({
+  test('(b) End Anyway ends the run and it uploads by itself', async ({
     mockedPage: page,
   }) => {
     test.setTimeout(150_000)
@@ -153,8 +153,6 @@ test.describe('loop-not-closed warning', () => {
     await page.locator('.game-run-btn-end').click()
     await page.getByRole('button', { name: 'End Anyway' }).dblclick() // double tap = one stop
     await expect(warning(page)).toHaveCount(0)
-    await expect(page.getByRole('button', { name: /Submit Run/ })).toBeVisible()
-    await page.getByRole('button', { name: /Submit Run/ }).click()
     await expect.poll(() => posts, { timeout: 30_000 }).toBe(1)
   })
 

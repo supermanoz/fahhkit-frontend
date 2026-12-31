@@ -6,6 +6,9 @@
 // nothing else needs to change: the rank branch below already wins.
 
 const ART_BY_RANK = { 1: 'first', 2: 'second', 3: 'third' }
+// A season whose trophy gets its own art goes here; the rest share the default.
+const TROPHY_ART_BY_SEASON = {}
+const DEFAULT_TROPHY_ART = 'beta_tester'
 const PLACE = { 1: '1st', 2: '2nd', 3: '3rd' }
 const ORDINAL_WORDS = { 1: 'first', 2: 'second', 3: 'third' }
 
@@ -36,7 +39,7 @@ export function getMedalArt(input) {
 
   let key = null // null -> plain trophy icon
   if (rank >= 1 && rank <= 3) key = ART_BY_RANK[rank]
-  else if (rank === 0 && season === 1) key = 'beta_tester'
+  else if (rank === 0) key = TROPHY_ART_BY_SEASON[season] || DEFAULT_TROPHY_ART
 
   const seasonText = season ? `Season ${season}` : 'Season'
   const isPlace = rank >= 1 && rank <= 3
@@ -45,10 +48,14 @@ export function getMedalArt(input) {
     rank,
     season,
     name: name || 'Medal',
-    caption: `${seasonText} · ${isPlace ? PLACE[rank] : 'Trophy'}`,
+    caption: isPlace
+      ? `${seasonText} · ${PLACE[rank]}`
+      : season
+        ? `${seasonText} · Trophy`
+        : 'Trophy',
     howEarned: isPlace
       ? `Finished ${PLACE[rank]} on the global leaderboard when ${seasonText} ended.`
-      : `Awarded for running at least once in ${seasonText}.`,
+      : `Awarded for running at least once in ${season ? seasonText : 'a season'}.`,
   }
 }
 

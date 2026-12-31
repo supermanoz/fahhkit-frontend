@@ -93,8 +93,12 @@ export function buildRunPayload(run, { offline = false } = {}) {
     // run is the one a player gets); every other run stays eventId: null.
     // Never combined with `mode`: the server routes it by the event.
     eventId: run.isRaid && run.eventId ? run.eventId : null,
-    points: thinPoints(
-      pointsWithinRun(run.points, epochMs(run.startedAt), epochMs(run.endedAt))
+    // Every point: this is what the outbox keeps. Thinned only when sent
+    // (utils/runPayloadCompact.js).
+    points: pointsWithinRun(
+      run.points,
+      epochMs(run.startedAt),
+      epochMs(run.endedAt)
     ),
     // One decimal (duration is already whole seconds): no 16-digit floats.
     distance: Math.round(run.distance * 10) / 10,

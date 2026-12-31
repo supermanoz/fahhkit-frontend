@@ -109,18 +109,16 @@ describe('compactRunPayload', () => {
     )
   })
 
-  it('distance guard: a jittery track that thinning would shorten keeps every point', () => {
+  it('distance guard: a jittery track is thinned anyway when nothing else fits', () => {
     // Zig-zag of +-3 m across a straight line: thinning would cut ~half the length.
     const pts = lShape(28_000).map((p, i) => ({
       ...p,
       lng: p.lng + ((i % 2 ? 3 : -3) / 111_320) * 1.13,
     }))
     const { payload, stats } = compactRunPayload({ points: pts })
-    expect(stats.distanceGuard).toBe('kept-all')
-    expect(payload.points).toHaveLength(28_000)
-    expect(pathLengthM(payload.points)).toBeCloseTo(
-      pathLengthM(pts.map(compactPoint)),
-      0
-    )
+    expect(stats.distanceGuard).toBe('forced')
+    expect(stats.pointBytes).toBeLessThanOrEqual(COMPACT_BUDGET_BYTES)
+    expect(stats.lossPct).toBeGreaterThan(0)
+    expect(payload.points.at(-1)).toEqual(compactPoint(pts.at(-1)))
   })
 })

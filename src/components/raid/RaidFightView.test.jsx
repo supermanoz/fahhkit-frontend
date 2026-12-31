@@ -133,8 +133,8 @@ describe('RaidFightView: what is on screen', () => {
     v.run(2, 6)
     tick()
     tick(500) // the damage number counts up over ~400 ms
-    expect(v.slot.textContent).toBe('24.0') // 20 pace + 2*2
-    expect(v.q('.rf-hp-fill').style.transform).toBe('scaleX(0.9760)')
+    expect(v.slot.textContent).toBe('19.0') // 15 pace + 2*2
+    expect(v.q('.rf-hp-fill').style.transform).toBe('scaleX(0.9810)')
   })
 
   it('the damage counts up over ~400 ms (no React state) and lands on the value', () => {
@@ -146,9 +146,9 @@ describe('RaidFightView: what is on screen', () => {
     tick(100)
     const mid = Number(num())
     expect(mid).toBeGreaterThan(0)
-    expect(mid).toBeLessThan(24)
+    expect(mid).toBeLessThan(19)
     tick(500)
-    expect(num()).toBe('24.0')
+    expect(num()).toBe('19.0')
   })
 
   it('warming up: the pace part is not dealt yet, distance only', () => {
@@ -160,7 +160,7 @@ describe('RaidFightView: what is on screen', () => {
     v.run(0.5, 6)
     tick()
     tick(500)
-    expect(Number(v.slot.textContent)).toBeGreaterThan(20)
+    expect(Number(v.slot.textContent)).toBeGreaterThan(15)
   })
 
   it('a push for another raid is ignored', () => {
@@ -172,14 +172,22 @@ describe('RaidFightView: what is on screen', () => {
   it('my run already in the server number: my estimate is not added again', () => {
     const v = show()
     const fill = () => v.q('.rf-hp-fill').style.transform
-    v.run(5, 6) // 30 estimated
+    v.run(5, 6) // 25 estimated
     push(raid({ currentScore: 0, myDamage: 0 }))
     tick()
-    expect(fill()).toBe('scaleX(0.9700)')
-    push(raid({ currentScore: 30, myDamage: 30 }))
-    expect(fill()).toBe('scaleX(0.9700)')
-    push(raid({ currentScore: 130, myDamage: 30 }))
+    expect(fill()).toBe('scaleX(0.9750)')
+    push(raid({ currentScore: 25, myDamage: 25 }))
+    expect(fill()).toBe('scaleX(0.9750)')
+    push(raid({ currentScore: 130, myDamage: 25 }))
     expect(fill()).toBe('scaleX(0.8700)')
+  })
+
+  it('damage from an earlier day does not hide this run from the boss HP', () => {
+    store.snap = { raid: raid({ currentScore: 100, myDamage: 40 }) }
+    const v = show()
+    v.run(5, 6) // 25 estimated on top of the 100 already there
+    tick()
+    expect(v.q('.rf-hp-fill').style.transform).toBe('scaleX(0.8750)')
   })
 
   it('the HP bar never moves backwards during a run', () => {
@@ -201,7 +209,7 @@ describe('RaidFightView: the Phantom fallback portrait', () => {
   beforeEach(() => {
     vi.useRealTimers()
   })
-  it('no portraitUrl: the Phantom head (emote 5) in the same round ring', async () => {
+  it('no portraitUrl: the Phantom head tilt in the same round ring', async () => {
     const v = show()
     const head = v.q('[data-testid="boss-phantom"]')
     expect(head).not.toBeNull()
@@ -212,7 +220,7 @@ describe('RaidFightView: the Phantom fallback portrait', () => {
       c[0].some((k) => 'backgroundPosition' in k)
     )
     expect(call).toBeTruthy()
-    expect(call[0].length).toBe(27)
+    expect(call[0].length).toBe(139)
     expect(call[1].iterations).toBe(Infinity)
     expect(v.all('img')).toHaveLength(0)
   })
@@ -300,12 +308,12 @@ describe('RaidFightView: phases (the only React state)', () => {
 })
 
 describe('RaidFightView: hits and the damage-number pool', () => {
-  it('+20.0 when the pace enters the band, then +2.0 per km', () => {
+  it('a pace hit when pace damage starts, then +2.0 per km', () => {
     const v = show()
     v.run(0.5, 10)
     tick()
     const nodes = v.all('[data-testid="rf-dmg"]')
-    expect(nodes[0].textContent).toBe('+20.0')
+    expect(nodes[0].textContent).toBe('+5.0') // 10:00/km
     expect(nodes[0].dataset.kind).toBe('pace')
     v.run(1.05, 6)
     tick()
@@ -340,9 +348,10 @@ describe('RaidFightView: hits and the damage-number pool', () => {
     v.run(0.5, 6)
     tick()
     const calls = animate.mock.calls
-    expect(calls).toHaveLength(3) // number, shake, flash
+    expect(calls).toHaveLength(4) // +number, -tick, shake, flash
     const durations = calls.map((c) => c[1].duration).sort((a, b) => a - b)
-    expect(durations).toEqual([300, 300, 1200])
+    // A 16 HP chunk (the pace bonus) shakes harder and longer.
+    expect(durations).toEqual([420, 420, 900, 1200])
     const props = new Set(
       calls.flatMap((c) => c[0].flatMap((k) => Object.keys(k)))
     )
@@ -368,7 +377,7 @@ describe('RaidFightView: hits and the damage-number pool', () => {
 
   it('a quiet second animates nothing', () => {
     const v = show()
-    v.run(0.05, 6)
+    v.run(0.03, 6) // warming up: under 1 HP
     tick()
     tick()
     expect(animate).not.toHaveBeenCalled()
@@ -384,8 +393,8 @@ describe('RaidFightView: hits and the damage-number pool', () => {
     const v = show()
     v.run(0.5, 6)
     tick()
-    expect(animate).toHaveBeenCalledTimes(1)
-    const frames = animate.mock.calls[0][0]
+    expect(animate).toHaveBeenCalledTimes(2) // +number and -tick, fades only
+    const frames = animate.mock.calls.flatMap((c) => c[0])
     expect(frames.every((f) => !('transform' in f))).toBe(true)
   })
 })
@@ -421,6 +430,76 @@ describe('RaidFightView: lifecycle', () => {
     const v = show()
     v.run(0.5, 6)
     expect(() => tick()).not.toThrow()
-    expect(v.all('[data-testid="rf-dmg"]')[0].textContent).toBe('+20.0')
+    expect(v.all('[data-testid="rf-dmg"]')[0].textContent).toBe('+15.0')
+  })
+})
+
+describe('RaidFightView: boss HP polish', () => {
+  const scale = (v) => Number(v.q('.rf-hp-fill').style.transform.slice(7, -1))
+  const losses = (v) =>
+    v.all('[data-testid="rf-hp-loss"]').map((n) => n.textContent)
+  const tickCalls = () =>
+    animate.mock.calls.filter((c) => c[1].duration === 900)
+
+  it('the bar only ever goes down, whatever the server and samples say', () => {
+    const v = show()
+    let last = 1
+    for (const [km, score] of [
+      [1, 100],
+      [2, 40],
+      [2, 300],
+      [1, 0],
+      [3, 250],
+    ]) {
+      v.run(km, 6)
+      push(raid({ currentScore: score }))
+      tick()
+      expect(scale(v)).toBeLessThanOrEqual(last)
+      last = scale(v)
+    }
+  })
+
+  it('at most one "-X" per 4 s; drops in between are added up', () => {
+    const v = show()
+    push(raid({ currentScore: 3 }))
+    expect(losses(v)[0]).toBe('-3')
+    push(raid({ currentScore: 5 }))
+    tick(1000)
+    push(raid({ currentScore: 9 }))
+    tick(1000)
+    expect(tickCalls()).toHaveLength(1)
+    tick(3000)
+    expect(tickCalls()).toHaveLength(2)
+    expect(losses(v)[1]).toBe('-6')
+    tick(10_000)
+    expect(tickCalls()).toHaveLength(2)
+  })
+
+  it('labels the estimate with the run panel figure', () => {
+    const v = show()
+    v.run(2, 6)
+    tick()
+    tick(500)
+    expect(v.q('.rf-estimate').textContent).toBe('Estimated damage 19.0')
+    expect(v.slot.textContent).toBe('19.0')
+  })
+
+  it('no HP data: no bar, no label, no ticks - then it appears when known', () => {
+    store.snap = { raid: null }
+    const v = show()
+    v.run(2, 6)
+    tick()
+    expect(v.q('.rf-bar').hidden).toBe(true)
+    expect(v.q('.rf-estimate').hidden).toBe(true)
+    expect(v.q('.raid-fight').dataset.phase).toBe('full')
+    expect(losses(v)).toEqual(['', ''])
+    push(raid({ targetScore: undefined }))
+    expect(v.q('.rf-bar').hidden).toBe(true)
+    push(raid({ currentScore: 500 }))
+    tick()
+    expect(v.q('.rf-bar').hidden).toBe(false)
+    expect(scale(v)).toBeLessThan(0.5)
+    // Learning the HP is not a hit.
+    expect(losses(v)).toEqual(['', ''])
   })
 })

@@ -1,18 +1,58 @@
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { useServerStatus } from '../hooks/useServerStatus'
+import {
+  getMaintenanceWindow,
+  maintenancePhase,
+  subscribeMaintenance,
+} from '../utils/maintenanceWindow'
+import { formatTimeLeft } from '../utils/raidState'
 import GameLoadingBackdrop from './GameLoadingBackdrop'
 import runConquestLogo from '../assets/ui/brand/run_conquest_logo-ui.webp'
 import './ServerStatusGate.css'
 
-// Mounted once (main.jsx), above every route. Shows nothing while the server
-// answers.
-//  - server down, no run in progress: the full-screen maintenance screen. It
-//    has no buttons: it retries by itself (utils/serverStatus.js) and lifts
-//    the moment the server answers.
-//  - server down, run in progress: never covered - only a small notice.
+const formatWhen = (ms) =>
+  new Date(ms).toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+
+// The announced window and where we are in it, re-read every second while
+// there is one.
+function useMaintenance() {
+  const win = useSyncExternalStore(subscribeMaintenance, getMaintenanceWindow)
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (!win) return undefined
+    const t = setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(t)
+  }, [win])
+  return { win, phase: maintenancePhase(win) }
+}
+
+// Mounted once (main.jsx), above every route.
+//  - server down, or an announced window running: the full-screen maintenance
+//    screen. It has no buttons: it lifts by itself.
+//  - the same while a run is in progress: never covered - only a small notice.
+//  - a window announced but not started: a small click-through countdown.
 export default function ServerStatusGate() {
   const { down, runActive, message } = useServerStatus()
-  if (!down || typeof document === 'undefined') return null
+  const { win, phase } = useMaintenance()
+  const active = phase === 'ACTIVE'
+  if (typeof document === 'undefined') return null
+
+  if (!down && !active) {
+    if (phase !== 'UPCOMING') return null
+    const left = win.startsAt - (Date.now() + win.offset)
+    return createPortal(
+      <div className="server-run-notice" role="status">
+        Maintenance in {formatTimeLeft(left)} ({formatWhen(win.startsAt)})
+      </div>,
+      document.body
+    )
+  }
 
   if (runActive) {
     return createPortal(
@@ -36,9 +76,15 @@ export default function ServerStatusGate() {
         />
         <h1 className="server-down-title">Under maintenance</h1>
         <p className="server-down-text">
-          {message ||
+          {(active && win.message) ||
+            message ||
             "We're making Run Conquest better. Please check back soon."}
         </p>
+        {active && (
+          <p className="server-down-text">
+            Expected back {formatWhen(win.endsAt)}
+          </p>
+        )}
       </div>
     </div>,
     document.body

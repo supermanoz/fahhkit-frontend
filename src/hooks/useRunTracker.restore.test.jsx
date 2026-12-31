@@ -40,10 +40,11 @@ vi.mock('../utils/runNotification', () => ({
 vi.mock('../utils/vehicleAlerts', () => ({
   VEHICLE_NOTIFICATION_HEADER: 'Vehicle detected',
   alertVehicleWarning: vi.fn(),
-  alertVehicleDiscarded: vi.fn(),
+  alertVehicleFlagged: vi.fn(),
   resetVehicleAlertCooldown: vi.fn(),
 }))
 
+import { migrateStoredRuns } from '../utils/finishedRun'
 import { useRunTracker } from './useRunTracker'
 import {
   __setDbForTests,
@@ -54,7 +55,6 @@ import {
   __resetClosedRunsForTests,
   flushActiveRun,
   loadActiveRun,
-  recoverActiveRun,
   saveActiveRun,
 } from '../utils/run'
 import { enqueueRun } from '../utils/runOutbox'
@@ -111,7 +111,7 @@ async function runWithPoints() {
 
 // Fresh app launch: what main.jsx does, then a new tracker mounts.
 async function relaunch() {
-  await recoverActiveRun()
+  await migrateStoredRuns()
   return renderHook(() => useRunTracker())
 }
 
@@ -233,20 +233,18 @@ describe('restore rules', () => {
     })
   })
 
-  it('drops an active run older than the stale limit', () => {
-    localStorage.setItem(
-      KEY,
-      JSON.stringify({
-        ...base,
-        startedAt: new Date(Date.now() - 30 * 3600 * 1000).toISOString(),
-      })
-    )
-    expect(loadActiveRun()).toBeNull()
-    expect(localStorage.getItem(KEY)).toBeNull()
-  })
-
-  it('drops a record whose status is not active/paused/stopped', () => {
-    localStorage.setItem(KEY, JSON.stringify({ ...base, status: 'discarded' }))
-    expect(loadActiveRun()).toBeNull()
+  it('never deletes an unsent run for being old', () => {
+    for (const stopped of [false, true]) {
+      localStorage.setItem(
+        KEY,
+        JSON.stringify({
+          ...base,
+          stopped,
+          startedAt: new Date(Date.now() - 30 * 3600 * 1000).toISOString(),
+        })
+      )
+      expect(loadActiveRun()).toMatchObject({ clientRunId: 'cid-1' })
+      expect(localStorage.getItem(KEY)).not.toBeNull()
+    }
   })
 })

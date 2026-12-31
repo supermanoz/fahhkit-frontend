@@ -111,17 +111,31 @@ async function installNetworkGate(page) {
   // and the browser's own offline/online events are fired.
   page.allowFailedRequests = true // dead-connection calls are the point here
   const net = { offline: false }
+  // A really offline phone also reports navigator.onLine === false. Without it
+  // the app reads the dead requests as "our server is down" (maintenance).
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      get: () => !window.__offline,
+    })
+  })
   await page.route('**/v1/**', (r) =>
     net.offline ? r.abort('internetdisconnected') : r.fallback()
   )
   return {
     async goOffline() {
       net.offline = true
-      await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+      await page.evaluate(() => {
+        window.__offline = true
+        window.dispatchEvent(new Event('offline'))
+      })
     },
     async goOnline() {
       net.offline = false
-      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await page.evaluate(() => {
+        window.__offline = false
+        window.dispatchEvent(new Event('online'))
+      })
     },
   }
 }
@@ -263,7 +277,7 @@ test.describe('offline mode', () => {
       /run waiting/
     )
     await expect(popup.getByTestId('offline-saved-pending')).toContainText(
-      'Territory, rewards and quests will update when uploaded'
+      'Rewards update after upload.'
     )
     await shot(page, testInfo, '3-run-saved-popup')
     await expect(popup.getByTestId('offline-saved-stats')).toContainText(
@@ -362,7 +376,10 @@ test.describe('offline mode', () => {
     await installNetworkGate(page)
     await openGame(page)
     // the tracker keeps the durable mirror up to date as fixes arrive
-    await page.evaluate(() => window.__gps(27.7172, 85.324))
+    for (let i = 1; i <= 6; i++) {
+      await page.evaluate((i) => window.__gps(27.7172 + 0.00003 * i, 85.324), i)
+      await page.waitForTimeout(1100)
+    }
     await expect
       .poll(
         () =>
@@ -378,7 +395,7 @@ test.describe('offline mode', () => {
                       .objectStore('activeRun')
                       .get('current')
                     g.onsuccess = () =>
-                      resolve(Boolean(g.result?.points?.length))
+                      resolve(Boolean(g.result?.packedPoints?.length))
                     g.onerror = () => resolve(false)
                   } catch {
                     resolve(false)

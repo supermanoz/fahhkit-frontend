@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ApiError, canManageEvents, postJson } from '../api/client'
 import { useCurrentUser } from '../hooks/useCurrentUser'
 import TrackRunPanel from '../components/TrackRunPanel'
+import { useRaidPeek } from '../hooks/useRaid'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
 import './TrackRunPage.css'
@@ -37,7 +38,6 @@ export default function TrackRunPage() {
             entry.paymentStatus === 'PAID'
         )
         setEligibleEvents(eligible)
-        if (eligible.length === 1) setSelectedEventId(eligible[0].eventId)
       })
       .catch((err) => {
         setEventsError(
@@ -48,6 +48,17 @@ export default function TrackRunPage() {
       })
       .finally(() => setEventsLoading(false))
   }, [userLoading, allowed, user?.id])
+
+  // A raid takes runs only while it is the open one.
+  const { openRaid } = useRaidPeek(user?.id, allowed)
+  const options = eligibleEvents.filter(
+    (e) => e.eventType !== 'RAID' || e.eventId === openRaid?.eventId
+  )
+  const pickedId = options.some((e) => e.eventId === selectedEventId)
+    ? selectedEventId
+    : options.length === 1
+      ? options[0].eventId
+      : ''
 
   if (!userLoading && !isAuthed) {
     return (
@@ -86,25 +97,25 @@ export default function TrackRunPage() {
 
         {eventsError && <div className="banner error">{eventsError}</div>}
 
-        {!eventsLoading && !eventsError && eligibleEvents.length === 0 && (
+        {!eventsLoading && !eventsError && options.length === 0 && (
           <p className="track-run-hint">
             You need a paid registration for an endurance event before you can
             track a run.
           </p>
         )}
 
-        {!eventsLoading && eligibleEvents.length > 0 && (
+        {!eventsLoading && options.length > 0 && (
           <div className="track-run-event-picker">
             <label htmlFor="track-run-event">Which event is this for?</label>
             <select
               id="track-run-event"
-              value={selectedEventId}
+              value={pickedId}
               onChange={(e) => setSelectedEventId(e.target.value)}
             >
               <option value="" disabled>
                 Select an event
               </option>
-              {eligibleEvents.map((event) => (
+              {options.map((event) => (
                 <option key={event.eventId} value={event.eventId}>
                   {event.eventName}
                 </option>
@@ -114,7 +125,7 @@ export default function TrackRunPage() {
         )}
 
         <TrackRunPanel
-          eventId={selectedEventId || null}
+          eventId={pickedId || null}
           onSaved={(run) => navigate(`/runs/${run.id}`)}
         />
       </div>

@@ -8,6 +8,12 @@ import { getJson, postJson } from './client'
 // A run for the raid is a normal POST /v1/run carrying the raid's eventId and
 // NO mode (utils/runPayload.js); there is no separate "fight" call.
 
+// The OPEN raid (published, not defeated, not over; upcoming included), or
+// null. The only source of "a raid is open".
+export function getCurrentRaid({ fresh = false } = {}) {
+  return getJson('/v1/raid/current', { fresh })
+}
+
 // The raid worth showing: the live one, or the last one for 7 days after it
 // was defeated / ended. null when there is none (the server answers with an
 // empty body, which the client reads as null).

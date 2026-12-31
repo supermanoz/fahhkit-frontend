@@ -28,6 +28,7 @@ import {
   IconUsers,
 } from './GameIcons'
 import ClubTrophyIcon from './ClubTrophyIcon'
+import { formatCoins } from '../utils/format'
 import { ApiError } from '../api/client'
 import {
   CLUB_CREATION_COST,
@@ -51,7 +52,10 @@ import {
   transferClubLeadership,
   updateClubDescription,
 } from '../api/club'
-import { findIndividualLeaderboard } from '../api/territory'
+import {
+  findClubLeaderboard,
+  findIndividualLeaderboard,
+} from '../api/territory'
 import { findPlayerByNickname } from '../api/user'
 import { findNearbyPlayers } from '../api/pvp'
 import { findClubRoutes } from '../api/routes'
@@ -123,6 +127,31 @@ function ClubMedals({ club }) {
         />
       ))}
       {extra > 0 && <span className="club-medals-more">+{extra}</span>}
+    </span>
+  )
+}
+
+// One line under the member count. Always rendered, so rows with and without a
+// description are the same height.
+function ClubListDescription({ text }) {
+  const description = text?.trim()
+  return (
+    <span
+      className="game-row-meta club-list-desc"
+      aria-hidden={description ? undefined : true}
+    >
+      {description || '\u00a0'}
+    </span>
+  )
+}
+
+// Renders nothing when the count is unknown (a real 0 is still shown).
+function ClubListTrophies({ trophies }) {
+  if (trophies == null) return null
+  return (
+    <span className="club-list-trophies">
+      <ClubTrophyIcon size={16} />
+      {formatCoins(trophies)}
     </span>
   )
 }
@@ -238,6 +267,8 @@ export default function ClubPanel({
   const [joiningId, setJoiningId] = useState(null)
   const [joinError, setJoinError] = useState(null)
   const [joinedRequestIds, setJoinedRequestIds] = useState([])
+  // Club leaderboard trophies by clubId, for list rows that come without any.
+  const [rankedTrophies, setRankedTrophies] = useState({})
 
   // Browse -> tap a club: its public info and roster, before joining.
   const [viewingClub, setViewingClub] = useState(null)
@@ -522,6 +553,25 @@ export default function ClubPanel({
       setLoadingClubs(false)
     }
   }
+
+  useEffect(() => {
+    if (!clubs.some((club) => club.trophies == null)) return
+    let active = true
+    findClubLeaderboard(1, 100)
+      .then((page) => {
+        if (!active) return
+        setRankedTrophies(
+          Object.fromEntries(
+            (page?.content || []).map((e) => [e.clubId, e.trophies])
+          )
+        )
+      })
+      // The rows just go without a trophy count.
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [clubs])
 
   // Always ask the server which club (if any) the player is in, rather than
   // trusting the cached profile's clubName (hasClub) - a stale profile
@@ -879,7 +929,7 @@ export default function ClubPanel({
                 {clubs.map((club) => (
                   <li key={club.id}>
                     <div
-                      className="game-row game-row-clickable"
+                      className="game-row game-row-clickable club-list-row"
                       role="button"
                       tabIndex={0}
                       aria-label={`View ${club.name}`}
@@ -910,8 +960,12 @@ export default function ClubPanel({
                           {club.memberCount} / {CLUB_MAX_MEMBERS} members
                           {club.id === myClub.id ? ' · Your club' : ''}
                         </span>
+                        <ClubListDescription text={club.description} />
                         <ClubMedals club={club} />
                       </span>
+                      <ClubListTrophies
+                        trophies={club.trophies ?? rankedTrophies[club.id]}
+                      />
                       <IconChevronRight
                         className="club-shared-route-chevron"
                         aria-hidden="true"
@@ -969,7 +1023,7 @@ export default function ClubPanel({
                   setMyClub((prev) => ({ ...prev, ...(updated || {}) }))
                 }
               />
-              <div className="club-stats">
+              <div className="club-stats club-stats-3">
                 <div className="club-stat">
                   <span className="club-stat-value">
                     {myClub.memberCount}/{CLUB_MAX_MEMBERS}
@@ -982,6 +1036,13 @@ export default function ClubPanel({
                     {treasury ? treasury.balance : '—'}
                   </span>
                   <span className="club-stat-label">Treasury</span>
+                </div>
+                <div className="club-stat">
+                  <span className="club-stat-value club-stat-coin">
+                    <ClubTrophyIcon size={20} />
+                    {formatCoins(myClub.trophies ?? 0)}
+                  </span>
+                  <span className="club-stat-label">Trophies</span>
                 </div>
               </div>
               {descDraft !== null ? (
@@ -1507,6 +1568,13 @@ export default function ClubPanel({
               </span>
               <span className="club-stat-label">Members</span>
             </div>
+            <div className="club-stat">
+              <span className="club-stat-value club-stat-coin">
+                <ClubTrophyIcon size={20} />
+                {formatCoins(viewingClub.trophies ?? 0)}
+              </span>
+              <span className="club-stat-label">Trophies</span>
+            </div>
           </div>
           {viewingClub.description && (
             <p className="club-description">{viewingClub.description}</p>
@@ -1799,7 +1867,7 @@ export default function ClubPanel({
                   {/* Tapping the club opens its info page; Join works
                       straight from the row too. */}
                   <div
-                    className="game-row game-row-clickable"
+                    className="game-row game-row-clickable club-list-row"
                     role="button"
                     tabIndex={0}
                     aria-label={`View ${club.name}`}
@@ -1824,7 +1892,11 @@ export default function ClubPanel({
                       <span className="game-row-meta">
                         {club.memberCount} / {CLUB_MAX_MEMBERS} members
                       </span>
+                      <ClubListDescription text={club.description} />
                     </span>
+                    <ClubListTrophies
+                      trophies={club.trophies ?? rankedTrophies[club.id]}
+                    />
                     <GameButton
                       size="sm"
                       onClick={(e) => {

@@ -30,6 +30,10 @@ vi.mock('../hooks/useCurrentUser', () => ({
     loading: false,
   }),
 }))
+const shown = vi.hoisted(() => ({ raid: null }))
+vi.mock('../hooks/useRaid', () => ({
+  useRaidPeek: () => ({ raid: shown.raid }),
+}))
 vi.mock('../components/Navbar', () => ({ default: () => null }))
 vi.mock('../components/Footer', () => ({ default: () => null }))
 
@@ -65,6 +69,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   statuses.map = new Map()
   who.userType = 'ATHLETE'
+  shown.raid = null
 })
 
 describe('EventDetailPage registration', () => {
@@ -316,9 +321,16 @@ describe('EventDetailPage registration', () => {
     expect(screen.queryByRole('button', { name: /register/i })).toBeNull()
   })
 
-  it('the raid bar still reads from the event', async () => {
-    renderPage({ currentScore: 1234, targetScore: 5000 })
+  it('the raid bar reads from the event while its raid is visible', async () => {
+    shown.raid = { eventId: 'e1' }
+    renderPage({ type: 'RAID', currentScore: 1234, targetScore: 5000 })
     expect(await screen.findByText(/1,234 \/ 5,000 dmg/)).toBeTruthy()
+  })
+
+  it('no raid bar when this raid is neither open nor just closed', async () => {
+    renderPage({ type: 'RAID', currentScore: 1234, targetScore: 5000 })
+    await screen.findByRole('checkbox')
+    expect(screen.queryByText(/5,000 dmg/)).toBeNull()
   })
 
   it('staff on a RAID event see Register + terms AND View Applicants', async () => {

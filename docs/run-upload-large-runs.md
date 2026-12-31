@@ -68,6 +68,17 @@ through.
 - Runs that already exceed 20,000 points are still evenly thinned to 20,000 first
   (`thinPoints` in `runPayload.js`, unchanged).
 
+## Update: 30 km uploads (supersedes the table and sizes above where they differ)
+
+- Gzip is now on for bodies over 32 KB. A 400 / 415 / 413 answer, or a request that just
+  fails (CORS preflight), is retried once as plain JSON; if that works, gzip stays off until
+  restart. `VITE_RUN_GZIP` is gone.
+- The outbox keeps every point. Thinning happens only when sending, and a track still over
+  700 KB is thinned anyway, **even past the 0.5 % distance guard**, so the server's distance
+  and pace can come out lower than the phone's. The log line says `forced loss<N>%`.
+- A readable 413 is retried up to twice with about half the points.
+- Timeout: 60 s + 1 s per 6 KB, max 180 s.
+
 ## Backend changes needed
 
 1. **Required: raise the proxy body limit** for run uploads (nginx default is 1 MB):
@@ -80,16 +91,19 @@ through.
    add_header Access-Control-Allow-Origin $http_origin always;
    add_header Access-Control-Allow-Credentials true always;
    ```
-3. **Recommended: proxy timeouts at least as long as the app's** (up to 120 s):
+3. **Recommended: proxy timeouts at least as long as the app's** (up to 180 s):
    ```nginx
-   client_body_timeout 120s;
-   proxy_read_timeout 120s;
-   proxy_send_timeout 120s;
+   client_body_timeout 180s;
+   proxy_read_timeout 180s;
+   proxy_send_timeout 180s;
    ```
 4. **Check Spring/Tomcat:** no JSON body limit today (per `docs/offline-backend.md`); only look at
    `server.tomcat.max-swallow-size` if 413s continue after step 1.
-5. **Optional: accept gzip request bodies** (a filter that inflates `Content-Encoding: gzip`).
-   Then set `VITE_RUN_GZIP=true` in the app: ~2 MB → ~0.3–0.4 MB with no effect on distance.
+5. **Recommended: accept gzip request bodies** (a filter that inflates
+   `Content-Encoding: gzip`) and add `Content-Encoding` to the CORS allowed headers. Until
+   then every large upload costs one refused gzip request before the plain one.
+6. **Optional: send the reject reason as player-readable text** in the score breakdown
+   `message` (shown for `CHEAT_DETECTED`) and in `pvpResult.invalidMessage`.
 
 ## Not done
 

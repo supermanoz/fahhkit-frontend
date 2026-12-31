@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({ getLatestRaid: vi.fn() }))
-vi.mock('../api/raid', () => api)
+vi.mock('../api/raid', async () => {
+  const { raidApiExtras } = await import('../test/raidApiMock')
+  return { ...raidApiExtras(api.getLatestRaid), ...api }
+})
 
 import {
   applyLiveRaid,
@@ -16,10 +19,12 @@ const raid = (o = {}) => ({
   targetScore: 5000,
   currentScore: 1000,
   defeated: false,
+  endsAt: '2099-01-01T00:00:00Z',
   ...o,
 })
 
 beforeEach(() => {
+  globalThis.localStorage?.clear()
   vi.clearAllMocks()
   resetRaid()
 })

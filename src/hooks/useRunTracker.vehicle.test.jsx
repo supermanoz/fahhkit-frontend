@@ -11,7 +11,7 @@ const notif = vi.hoisted(() => ({
 }))
 const alerts = vi.hoisted(() => ({
   warn: vi.fn(),
-  discarded: vi.fn(),
+  flagged: vi.fn(),
   reset: vi.fn(),
 }))
 
@@ -36,7 +36,7 @@ vi.mock('../utils/runNotification', () => ({
 vi.mock('../utils/vehicleAlerts', () => ({
   VEHICLE_NOTIFICATION_HEADER: 'Vehicle detected',
   alertVehicleWarning: alerts.warn,
-  alertVehicleDiscarded: alerts.discarded,
+  alertVehicleFlagged: alerts.flagged,
   resetVehicleAlertCooldown: alerts.reset,
 }))
 
@@ -79,7 +79,7 @@ async function drive(result, fixes) {
 }
 
 describe('useRunTracker vehicle detection (native path)', () => {
-  it('discards the run the moment a vehicle is detected, with nothing saved', async () => {
+  it('flags a confirmed vehicle but keeps the run and keeps recording', async () => {
     const { result } = renderHook(() => useRunTracker())
     await act(async () => {
       result.current.start(null)
@@ -96,17 +96,23 @@ describe('useRunTracker vehicle detection (native path)', () => {
     )
     for (const fix of fixes) await drive(result, [fix])
 
-    // No warning phase: detection discards the run straight away.
-    expect(alerts.warn).not.toHaveBeenCalled()
-    expect(alerts.discarded).toHaveBeenCalledTimes(1)
-    expect(result.current.vehicleDiscarded).toBe(true)
-    expect(result.current.status).toBe('idle')
-    expect(result.current.pendingRun).toBeNull()
-    expect(notif.stop).toHaveBeenCalled()
-    expect(localStorage.getItem('fahhkit_active_run')).toBeNull()
+    expect(alerts.flagged).toHaveBeenCalledTimes(1)
+    expect(result.current.vehicleFlagged).toBe(true)
+    expect(result.current.status).toBe('tracking')
+    expect(notif.stop).not.toHaveBeenCalled()
 
-    act(() => result.current.dismissVehicleDiscarded())
-    expect(result.current.vehicleDiscarded).toBe(false)
+    let run
+    await act(async () => {
+      run = result.current.stop()
+    })
+    expect(run.points.length).toBeGreaterThan(30)
+    expect(run.vehicleFlagged).toBe(true)
+    expect(run.suspectedVehicle).toBe(true)
+    expect(result.current.pendingRun.points).toHaveLength(run.points.length)
+    expect(localStorage.getItem('fahhkit_active_run')).not.toBeNull()
+
+    act(() => result.current.dismissVehicleFlagged())
+    expect(result.current.vehicleFlagged).toBe(false)
   })
 
   it('keeps counting distance for a normal jog and never alerts', async () => {

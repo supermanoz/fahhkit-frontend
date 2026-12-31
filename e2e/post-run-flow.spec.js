@@ -105,7 +105,6 @@ for (const [mode, cfg] of Object.entries(MODES)) {
     await page.getByRole('button', { name: /run controls/ }).click()
     await page.locator('.game-run-btn-end').click()
     await page.getByRole('button', { name: 'Yes, End' }).click()
-    await page.getByRole('button', { name: /Submit Run/ }).click()
 
     const resultCard = page.locator('.run-result-card')
     const rewards = page.locator('.run-rewards-card')

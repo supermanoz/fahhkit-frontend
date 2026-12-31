@@ -40,7 +40,7 @@ vi.mock('../../config/raidAccess', async (orig) => {
 })
 
 import { ApiError } from '../../api/client'
-import { localDayKey } from '../../utils/raidState'
+import { nepalDayKey } from '../../utils/raidState'
 import { resetRaid, takeRaidPaymentReturn } from '../../state/raidStore'
 import RaidScreen from './RaidScreen'
 
@@ -556,7 +556,7 @@ describe('Fight / Attacked today / Defeated', () => {
     expect(screen.getByTestId('raid-my-damage').textContent).toBe('26.8')
   })
 
-  it('the server\'s attackedToday: a grey "Attacked today" state with the time to local midnight', async () => {
+  it('the server\'s attackedToday: a grey "Attacked today" state with the time to Nepal midnight', async () => {
     const onFight = vi.fn()
     show(raid({ iHaveFought: true, attackedToday: true }), { onFight })
     const b = await btn('Come back tomorrow')
@@ -597,10 +597,10 @@ describe('Fight / Attacked today / Defeated', () => {
     afterEach(() => {
       vi.useRealTimers()
     })
-    it('re-enables Fight when the local date changes, and reads the raid again', async () => {
+    it('re-enables Fight when the Nepal date changes, and reads the raid again', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: false })
       vi.setSystemTime(new Date(2026, 11, 16, 23, 59, 40))
-      const day = localDayKey(Date.now())
+      const day = nepalDayKey(Date.now())
       const { refresh } = show(
         raid({ attackedToday: true, attackedDay: day, iHaveFought: true }),
         { onFight: vi.fn() }
@@ -613,7 +613,7 @@ describe('Fight / Attacked today / Defeated', () => {
       ).toBeTruthy()
       refresh.mockClear()
       await act(async () => {
-        vi.advanceTimersByTime(21_000) // 00:00:01 - the new local day
+        vi.advanceTimersByTime(21_000) // 00:00:01 - the new Nepal day
       })
       const fight = screen.getByRole('button', { name: 'Fight' })
       expect(fight.disabled).toBe(false)

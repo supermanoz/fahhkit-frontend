@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
+import HeroBubble from './HeroBubble'
 import { IconCrosshairs } from './GameIcons'
 import { MapCompass, MapRotationController, RotationHint } from './MapRotation'
 import { useRotateWhileRunning } from '../utils/mapRotationSetting'
@@ -20,6 +21,7 @@ import MapAttribution from './MapAttribution'
 import { mapConfig } from '../config/mapProvider'
 import { nextSpriteFacing } from '../utils/spriteFacing'
 import { openExternal } from '../utils/externalLink'
+import { nightDarkStyle } from '../utils/territoryColor'
 import {
   FIT_MAX_ZOOM,
   fitPadding,
@@ -400,6 +402,11 @@ function PokemonStyleBaseLayer({ styleUrl, onReady, glMapRef, zones }) {
 // for --hero-flip - so CSS can never drift out of sync with this value.
 const PLAYER_MARKER_SCALE = 1.5
 
+// Where the idle speech bubble (HeroBubble) is drawn: a point at the icon's
+// anchor, outside the mirrored sprite body so the text never flips.
+const bubbleSlot = (x, y, head) =>
+  `<span class="hero-bubble-slot territory-map-upright" aria-hidden="true" style="left:${x}px;top:${y}px;--hero-head:${head}px"></span>`
+
 // A pulsing GPS "radar" dot instead of a plain pin — the single most
 // recognizable piece of Pokémon GO's map, and the thing that sells "you are
 // standing in this game world" better than any tile styling can. Always
@@ -427,7 +434,12 @@ function buildPlayerMarkerIcon(avatarSrc, fallbackSrc) {
       '<span class="territory-map-player-pulse"></span>' +
       '<span class="territory-map-player-pulse territory-map-player-pulse-b"></span>' +
       `<img class="territory-map-player-avatar" src="${avatarSrc}" alt="" onerror="this.onerror=null;this.src='${fallbackSrc}';" />` +
-      '</span>',
+      '</span>' +
+      bubbleSlot(
+        AVATAR_ICON_SIZE / 2,
+        AVATAR_ICON_SIZE / 2,
+        AVATAR_ICON_SIZE / 2
+      ),
     iconSize: [AVATAR_ICON_SIZE, AVATAR_ICON_SIZE],
     iconAnchor: [AVATAR_ICON_SIZE / 2, AVATAR_ICON_SIZE / 2],
   })
@@ -496,7 +508,8 @@ function buildAnimatedMarkerIcon(heroKey, moving) {
       '</span>' +
       '<span class="territory-map-blaze-emote-slot"></span>' +
       `<span class="territory-map-blaze is-${moving ? 'running' : 'idle'}" data-frames="${sheet.frames}" style="background-image:url('${sheet.src}');--cell-w:${cellWidth};--cell-h:${cellHeight}"></span>` +
-      '</span>',
+      '</span>' +
+      bubbleSlot(BLAZE_ICON_ANCHOR_X, BLAZE_ICON_ANCHOR_Y, BLAZE_ICON_ANCHOR_Y),
     iconSize: [BLAZE_ICON_WIDTH, BLAZE_ICON_HEIGHT],
     iconAnchor: [BLAZE_ICON_ANCHOR_X, BLAZE_ICON_ANCHOR_Y],
   })
@@ -779,7 +792,7 @@ const FOCUS_PULSE_MS = 3000
 // crash log; same clock as GamePage's 'focus tap' line.
 const focusLog = (m) =>
   logEvent('focus', `${Math.round(performance.now())}ms ${m}`)
-function TerritoryFocusLayer({ focus, onDismiss }) {
+function TerritoryFocusLayer({ focus, night = false, onDismiss }) {
   const map = useMap()
   // A tap anywhere else on the map leaves the territory view.
   useMapEvents({
@@ -929,6 +942,12 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
 
   if (!focus) return null
   const color = focus.color || '#FFFFFF'
+  // Near-black at night: same graphite fill and silver edge as on the map.
+  const nightDark = nightDarkStyle(color, night)
+  const fillColor = nightDark?.fillColor ?? color
+  const fillOpacity = focus.ghost
+    ? 0.12
+    : (nightDark?.fillOpacity ?? (pulsing ? 0.45 : 0.25))
   return (
     <>
       {holeRings.length > 0 && (
@@ -941,8 +960,8 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
           interactive={false}
           pathOptions={{
             stroke: false,
-            fillColor: color,
-            fillOpacity: focus.ghost ? 0.12 : pulsing ? 0.45 : 0.25,
+            fillColor,
+            fillOpacity,
           }}
         />
       )}
@@ -952,12 +971,12 @@ function TerritoryFocusLayer({ focus, onDismiss }) {
           positions={toLatLngs(ring)}
           interactive={false}
           pathOptions={{
-            color,
+            color: nightDark?.color ?? color,
             weight: pulsing ? 4 : 3,
             dashArray: focus.ghost ? '8 8' : undefined,
-            fillColor: color,
+            fillColor,
             fill: holeRings.length === 0,
-            fillOpacity: focus.ghost ? 0.12 : pulsing ? 0.45 : 0.25,
+            fillOpacity,
             className: pulsing
               ? 'territory-poly-focus'
               : 'territory-poly-focus-rest',
@@ -1037,9 +1056,10 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
   // The Leaflet paths this parcel draws (one, or fill + outline).
   const fillRef = useRef(null)
   const outlineRef = useRef(null)
-  const prevLiteRef = useRef(lite)
-  const pathOptions = useMemo(
-    () => ({
+  const fillColor = isMine ? playerColor || PLAYER_COLOR : t.color
+  const nightDark = nightDarkStyle(fillColor, night)
+  const pathOptions = useMemo(() => {
+    const base = {
       color: isHighlighted
         ? '#FFFFFF'
         : shielded
@@ -1051,19 +1071,29 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
       dashArray: shielded && !isHighlighted && !lite ? '8 6' : undefined,
       weight: isHighlighted ? 2.5 : 1.5,
       opacity: isHighlighted ? 1 : 0.65,
-      fillColor: isMine ? playerColor || PLAYER_COLOR : t.color,
+      fillColor,
       fillOpacity: isHighlighted ? 0.6 : isMine ? 0.45 : 0.3,
       renderer: lite ? runTerritoryRenderer : undefined,
       className: lite
         ? undefined
         : isHighlighted
           ? 'territory-poly-highlight'
-          : isMine
-            ? 'territory-poly-player'
-            : undefined,
-    }),
-    [isHighlighted, shielded, night, lite, isMine, playerColor, t.color]
-  )
+          : nightDark
+            ? 'territory-poly-night-dark'
+            : isMine
+              ? 'territory-poly-player'
+              : undefined,
+    }
+    if (!nightDark) return base
+    return {
+      ...base,
+      ...nightDark,
+      // A shield's blue dashes still say "shielded"; a highlight keeps its
+      // stronger fill.
+      color: shielded && !isHighlighted ? SHIELD_COLOR : nightDark.color,
+      fillOpacity: isHighlighted ? base.fillOpacity : nightDark.fillOpacity,
+    }
+  }, [isHighlighted, shielded, night, nightDark, lite, isMine, fillColor])
   // A highlighted parcel with holes: fill (holes excluded) and outline (outer
   // ring only) are separate paths, so the highlight never traces a hole's edge.
   const fillOnlyOptions = useMemo(
@@ -1074,15 +1104,18 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
     () => ({ ...pathOptions, fill: false }),
     [pathOptions]
   )
-  // A run starting or ending flips `lite`. react-leaflet's setStyle (run by the
+  // A run starting or ending flips `lite` (and day/night can flip the glow
+  // class of a dark colour). react-leaflet's setStyle (run by the
   // Polygon's own effect, just before this one) already merged the new options,
   // but Leaflet picks a path's renderer and CSS class only when the path is
   // added to the map - so re-add the SAME path objects (no React remount, no
   // geometry or hole recomputation) and they pick up the canvas / SVG renderer
   // and class for the new mode.
+  const paintMode = `${lite}:${Boolean(nightDark)}`
+  const prevPaintModeRef = useRef(paintMode)
   useEffect(() => {
-    if (prevLiteRef.current === lite) return
-    prevLiteRef.current = lite
+    if (prevPaintModeRef.current === paintMode) return
+    prevPaintModeRef.current = paintMode
     for (const ref of [fillRef, outlineRef]) {
       const layer = ref.current
       const map = layer?._map
@@ -1090,7 +1123,7 @@ const TerritoryPolygon = memo(function TerritoryPolygon({
       layer.remove()
       layer.addTo(map)
     }
-  }, [lite])
+  }, [paintMode])
   if (isHighlighted && hasHoles) {
     return (
       <>
@@ -2464,19 +2497,29 @@ function useHeadingCone(markerRef, deg, icon) {
   }, [markerRef, deg, icon])
 }
 
-function PlayerMarker({ playerLocation, icon, heading, emote, snap, coneDeg }) {
+function PlayerMarker({
+  playerLocation,
+  icon,
+  heading,
+  emote,
+  snap,
+  coneDeg,
+  bubble,
+}) {
   const markerRef = useRef(null)
   // The marker's icon element is rebuilt by Leaflet whenever `icon` changes
   // (idle <-> run), so the emote slot inside it is looked up again then.
   const [emoteSlot, setEmoteSlot] = useState(null)
+  const [speechSlot, setSpeechSlot] = useState(null)
+  const bubbleTapRef = useRef(null)
   useEffect(() => {
     const marker = markerRef.current
     if (!marker) return undefined
-    const find = () =>
-      setEmoteSlot(
-        marker.getElement()?.querySelector('.territory-map-blaze-emote-slot') ||
-          null
-      )
+    const find = () => {
+      const el = marker.getElement()
+      setEmoteSlot(el?.querySelector('.territory-map-blaze-emote-slot') || null)
+      setSpeechSlot(el?.querySelector('.hero-bubble-slot') || null)
+    }
     find()
     marker.on('add', find)
     return () => marker.off('add', find)
@@ -2510,6 +2553,9 @@ function PlayerMarker({ playerLocation, icon, heading, emote, snap, coneDeg }) {
           paused={emote.paused}
         />
       )}
+      {bubble && (
+        <HeroBubble slot={speechSlot} tapRef={bubbleTapRef} {...bubble} />
+      )}
       <Marker
         ref={markerRef}
         position={initialPositionRef.current}
@@ -2517,11 +2563,15 @@ function PlayerMarker({ playerLocation, icon, heading, emote, snap, coneDeg }) {
         zIndexOffset={1000}
         // Leaflet makes markers focusable buttons - give this one a name.
         title="You"
-        // Tapping your own avatar shows nothing - interactive so the tap
-        // doesn't fall through to a territory badge/polygon it happens to be
-        // sitting on and pop that up instead.
+        // Tapping your own hero makes it say something (HeroBubble). The click
+        // stops here so it doesn't fall through to a territory badge/polygon
+        // underneath. Only `click`: Leaflet sends none after a drag or pinch,
+        // so panning and zooming from the hero work as before.
         eventHandlers={{
-          click: (e) => L.DomEvent.stopPropagation(e),
+          click: (e) => {
+            L.DomEvent.stopPropagation(e)
+            bubbleTapRef.current?.()
+          },
         }}
       />
     </>
@@ -3155,6 +3205,7 @@ export default function TerritoryMap({
   animatedMarkerHero: animatedMarkerHeroProp,
   heroEmoteAsset = null,
   heroEmotePaused = false,
+  heroBubble = null,
   playerMoving,
   movingSlowly = false, // moving at all - drives the ground direction cone
   isFollowing,
@@ -3532,6 +3583,7 @@ export default function TerritoryMap({
               icon={playerMarkerIcon}
               heading={markerHeading}
               coneDeg={coneDeg}
+              bubble={heroBubble}
               emote={hudEmote}
               snap={snapToPlayer}
             />
@@ -3634,6 +3686,7 @@ export default function TerritoryMap({
           />
           <TerritoryFocusLayer
             focus={focusTerritory}
+            night={ambience?.phase === 'night'}
             onDismiss={onFocusDismiss}
           />
           {focusTerritory && (
@@ -3642,7 +3695,14 @@ export default function TerritoryMap({
               points={focusTerritory.points}
               holes={focusTerritory.holes}
               polygons={focusTerritory.polygons}
-              color={focusTerritory.color || '#FFFFFF'}
+              // Graphite at night for a near-black owner: silver glow.
+              color={
+                nightDarkStyle(
+                  focusTerritory.color,
+                  ambience?.phase === 'night'
+                )?.fillColor ??
+                (focusTerritory.color || '#FFFFFF')
+              }
               origin={null}
               onDone={() => {}}
             />

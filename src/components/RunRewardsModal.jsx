@@ -12,7 +12,8 @@ import { formatNumber } from '../utils/format'
 import GameButton from './ui/GameButton'
 import { StreakFlame } from './StreakBadge'
 import { streakOf } from '../utils/streak'
-import { formatDamage, raidDamageOf } from '../utils/raidState'
+import { estimateDamage, formatDamage, raidDamageOf } from '../utils/raidState'
+import { getRaidHeroMults } from '../utils/raidHero'
 import RaidResultBlock from './raid/RaidResultBlock'
 
 // One reward sequence for every mode that can grant XP or score - replaces
@@ -64,6 +65,16 @@ function reducedMotion() {
 // reveals its own section and leaves every earlier one on screen - nothing
 // is replaced, the card just grows - same build-up RunRewardAnimation's bar
 // already used for its own level-up beat.
+// The raid run's damage as the phone works it out (no elevation points).
+function estimatedRaidDamage(run) {
+  if (!(run?.distance > 0)) return null
+  return estimateDamage({
+    distanceMeters: run.distance,
+    movingSeconds: run.duration,
+    ...getRaidHeroMults(),
+  }).total
+}
+
 export default function RunRewardsModal({
   mode = 'territory',
   // The raid's event (mode 'raid'): where the rank is read from.
@@ -100,8 +111,11 @@ export default function RunRewardsModal({
   const isRaid = mode === 'raid'
   // A raid run's "score" is the damage it dealt (pace + base effort), shown
   // with one decimal; every other mode is a whole number as before.
+  // Raid: the server's damage once it has scored the run ("confirmed"), until
+  // then the phone's own figure ("estimated").
+  const confirmedDamage = isRaid ? raidDamageOf(scoreBreakdown) : null
   const totalScore = isRaid
-    ? raidDamageOf(scoreBreakdown)
+    ? (confirmedDamage ?? estimatedRaidDamage(run))
     : scoreBreakdown?.totalScore
   const hasScore = totalScore != null
   const roundScore = isRaid ? (v) => Math.round(v * 10) / 10 : Math.round
@@ -116,12 +130,18 @@ export default function RunRewardsModal({
       // Absent on old runs: the route is then drawn in one style.
       capturedStartIndex: scoreBreakdown?.capturedStartIndex,
       capturedEndIndex: scoreBreakdown?.capturedEndIndex,
-      score: hasScore ? totalScore : undefined,
+      // A shared image never carries an estimate.
+      score:
+        hasScore && (!isRaid || confirmedDamage != null)
+          ? totalScore
+          : undefined,
       xp: hasXp ? xpGained : undefined,
     }),
     [
       run,
       hasScore,
+      isRaid,
+      confirmedDamage,
       totalScore,
       hasXp,
       xpGained,
@@ -455,14 +475,28 @@ export default function RunRewardsModal({
                 <span className="run-rewards-score-label">{pointsLabel}</span>
                 <span className="run-rewards-score-value">
                   +
-                  {isRaid ? formatDamage(scoreCount) : formatNumber(scoreCount)}
+                  {isRaid
+                    ? // The score may arrive after the count-up finished.
+                      formatDamage(reached('total') ? totalScore : scoreCount)
+                    : formatNumber(scoreCount)}
                 </span>
+                {isRaid && (
+                  <span
+                    className="run-rewards-score-label"
+                    data-testid="raid-damage-source"
+                  >
+                    {confirmedDamage != null ? 'confirmed' : 'estimated'}
+                  </span>
+                )}
               </div>
             )}
 
-            {isRaid && raidEventId && hasScore && reached('total') && (
-              <RaidResultBlock eventId={raidEventId} damage={totalScore} />
-            )}
+            {isRaid &&
+              raidEventId &&
+              confirmedDamage != null &&
+              reached('total') && (
+                <RaidResultBlock eventId={raidEventId} damage={totalScore} />
+              )}
 
             {heroBonus && reached('perk') && (
               <motion.div

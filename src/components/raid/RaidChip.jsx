@@ -1,27 +1,32 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { memo } from 'react'
 import {
+  formatDamage,
   formatTimeLeft,
   hasAttackTomorrow,
   hpRemainingFraction,
   isAttackedToday,
   isRaidLive,
   raidMsLeft,
+  serverMs,
 } from '../../utils/raidState'
+import { isRaidStarted } from '../../utils/raidVisibility'
 import { IconCheck, IconCrown } from '../GameIcons'
-import BossArt from './BossArt'
+import BossPortrait from './BossPortrait'
 import './raid.css'
 
 // The main-screen entry to the boss raid: the boss's face, "BOSS RAID", the
 // time left and its HP bar. After today's attack it reads "Attacked today ✓";
 // a raid that is over (only ever shown to a player who fought) reads
 // "Fought ✓", with a gold crown once the boss is defeated.
-// GamePage decides WHETHER it shows (utils/raidState.js isChipVisible + the
-// HUD priority rules); this only draws it.
+// GamePage decides WHETHER it shows (useRaidVisibility + the HUD priority
+// rules); this only draws it.
 function RaidChip({ raid, now, onOpen, attackedToday = false }) {
   const live = isRaidLive(raid, now)
-  const left = hpRemainingFraction(raid.currentScore, raid.targetScore)
-  // One attack per local day: "Attacked today" (the caller knows about runs on
+  const left = raid.defeated
+    ? 0
+    : hpRemainingFraction(raid.currentScore, raid.targetScore)
+  // One attack per Nepal day: "Attacked today" (the caller knows about runs on
   // the phone; the server's attackedToday is read here).
   const attacked = live && (attackedToday || isAttackedToday(raid, now))
   const state = live ? (attacked ? 'fought' : 'live') : 'over'
@@ -34,6 +39,8 @@ function RaidChip({ raid, now, onOpen, attackedToday = false }) {
     sub = hasAttackTomorrow(raid, now) ? 'Attacked today' : 'Attack used'
   else if (!live && fought) sub = 'Fought'
   else if (live && raid.iAmRegistered === false) sub = 'Not registered'
+  else if (live && !isRaidStarted(raid, now))
+    sub = `Starts in ${formatTimeLeft(serverMs(raid.startsAt) - now)}`
   else if (live) sub = `Ends in ${formatTimeLeft(raidMsLeft(raid, now))}`
   else sub = raid.defeated ? 'Boss defeated' : 'Raid over'
   return (
@@ -45,7 +52,7 @@ function RaidChip({ raid, now, onOpen, attackedToday = false }) {
       data-testid="raid-chip"
     >
       <span className="raid-chip-face">
-        <BossArt boss={raid.boss} className="raid-chip-art" />
+        <BossPortrait boss={raid.boss} className="raid-chip-art" />
         {raid.defeated && fought && (
           <IconCrown className="raid-chip-crown" aria-hidden="true" />
         )}
@@ -58,12 +65,34 @@ function RaidChip({ raid, now, onOpen, attackedToday = false }) {
             <IconCheck className="raid-chip-check" aria-hidden="true" />
           )}
         </span>
+        {raid.pendingDamage > 0 && (
+          <span className="raid-chip-sub" data-testid="raid-chip-pending">
+            +{formatDamage(raid.pendingDamage)} pending
+          </span>
+        )}
         <span className="raid-chip-bar" aria-hidden="true">
           <span
             className="raid-chip-fill"
             style={{ transform: `scaleX(${left})` }}
           />
         </span>
+      </span>
+    </button>
+  )
+}
+
+// The one thing left of a raid after its 24 h: a reward not yet claimed.
+export function RaidClaimChip({ onOpen, below = false }) {
+  return (
+    <button
+      type="button"
+      className={`raid-chip is-over${below ? ' raid-claim-below' : ''}`}
+      onClick={onOpen}
+      data-testid="raid-claim-chip"
+    >
+      <span className="raid-chip-body">
+        <span className="raid-chip-title">RAID REWARD</span>
+        <span className="raid-chip-sub">Tap to claim</span>
       </span>
     </button>
   )

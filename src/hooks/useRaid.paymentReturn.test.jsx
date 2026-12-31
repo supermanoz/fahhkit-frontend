@@ -6,7 +6,10 @@ import { act, renderHook } from '@testing-library/react'
 
 vi.mock('../config/features', () => ({ RAID_ENABLED: true }))
 const api = vi.hoisted(() => ({ getLatestRaid: vi.fn() }))
-vi.mock('../api/raid', () => api)
+vi.mock('../api/raid', async () => {
+  const { raidApiExtras } = await import('../test/raidApiMock')
+  return { ...raidApiExtras(api.getLatestRaid), ...api }
+})
 const activity = vi.hoisted(() => ({ fns: new Set(), active: true }))
 vi.mock('../utils/appActivity', () => ({
   isAppActive: () => activity.active,
@@ -36,6 +39,7 @@ const freshCalls = () =>
   api.getLatestRaid.mock.calls.filter(([o]) => o?.fresh === true).length
 
 beforeEach(() => {
+  globalThis.localStorage?.clear()
   vi.useFakeTimers()
   vi.clearAllMocks()
   activity.fns.clear()

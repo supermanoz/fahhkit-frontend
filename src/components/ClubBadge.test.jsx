@@ -1,11 +1,20 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import ClubBadge from './ClubBadge'
+import { getClubById } from '../api/club'
 import { rememberClubEmblem, resetClubEmblems } from '../state/clubEmblems'
 
-beforeEach(() => resetClubEmblems())
-afterEach(cleanup)
+vi.mock('../api/club', () => ({ getClubById: vi.fn() }))
+
+beforeEach(() => {
+  resetClubEmblems()
+  getClubById.mockReset()
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 const shield = (c) => c.querySelector('svg.club-badge')
 const img = (c) => c.querySelector('img.club-emblem')
@@ -86,5 +95,60 @@ describe('ClubBadge', () => {
     const { container } = render(<ClubBadge name="Everest Runners" />)
     expect(img(container).getAttribute('src')).toBe('https://cdn.x/er.png')
     expect(screen.getAllByRole('img')).toHaveLength(2)
+  })
+})
+
+describe('ClubBadge war lookup', () => {
+  const badge = <ClubBadge name="Rivals" clubId={9} war />
+
+  it('fetches once for several badges and shows the emblem', async () => {
+    getClubById.mockResolvedValue({
+      name: 'Rivals',
+      emblemUrl: 'https://cdn.x/r.png',
+    })
+    const { container } = render(
+      <>
+        {badge}
+        {badge}
+      </>
+    )
+    await act(async () => {})
+    expect(getClubById).toHaveBeenCalledTimes(1)
+    expect(container.querySelectorAll('img.club-emblem')).toHaveLength(2)
+  })
+
+  it('asks again only after the TTL', async () => {
+    vi.useFakeTimers()
+    getClubById.mockResolvedValue({ name: 'Rivals', emblemUrl: null })
+    const { rerender } = render(badge)
+    await act(async () => {})
+    rerender(<ClubBadge name="Rivals" clubId={9} war />)
+    expect(getClubById).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(5 * 60 * 1000 + 1)
+    rerender(<ClubBadge name="Rivals" clubId={9} war />)
+    expect(getClubById).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the shield when the lookup fails', async () => {
+    getClubById.mockRejectedValue(new Error('offline'))
+    const { container } = render(badge)
+    await act(async () => {})
+    expect(shield(container)).not.toBeNull()
+  })
+
+  it('does not fetch outside war screens', () => {
+    render(<ClubBadge name="Rivals" clubId={9} />)
+    expect(getClubById).not.toHaveBeenCalled()
+  })
+
+  it('an upload that kept the same URL is cache-busted', () => {
+    const emblemUrl = 'https://cdn.x/same.png'
+    const { container } = render(
+      <ClubBadge name="Rivals" clubId={9} emblemUrl={emblemUrl} />
+    )
+    act(() =>
+      rememberClubEmblem({ clubId: 9, name: 'Rivals', emblemUrl }, true)
+    )
+    expect(img(container).getAttribute('src')).toMatch(/same\.png\?v=\d+$/)
   })
 })

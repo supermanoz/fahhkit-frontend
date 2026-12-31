@@ -64,10 +64,18 @@ const sheetUrlLoaders = import.meta.glob(
 // Each sequence's poster.webp (frame 0 at native cell size, a few KB - see
 // scripts/build-sprite-posters.mjs): AnimatedSprite's static "frozen tile"
 // layer uses it so an inactive sprite never decodes a whole ~4000x4000 sheet
-// just to show one cell. Lazy for the same reason the sheets are.
-const posterUrlLoaders = import.meta.glob(
-  '../assets/heroes/*/sheets/*/poster.webp',
-  { eager: false, import: 'default', query: '?url' }
+// just to show one cell. Only the URL strings are eager (no image is fetched): a
+// lazy glob would cost one extra chunk request before each poster could start.
+const posterUrls = import.meta.glob('../assets/heroes/*/sheets/*/poster.webp', {
+  eager: true,
+  import: 'default',
+  query: '?url',
+})
+const posterUrlLoaders = Object.fromEntries(
+  Object.entries(posterUrls).map(([path, url]) => [
+    path,
+    () => Promise.resolve(url),
+  ])
 )
 
 const HEROES = {}

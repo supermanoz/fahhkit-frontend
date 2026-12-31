@@ -56,9 +56,35 @@ export class DamagePool {
 // ---- hits ----------------------------------------------------------------------
 // +20.0 once, the first time the run's average pace is inside the 4-12 min/km
 // band (and there is enough distance for that average to mean something), then
-// +2.0 for every km completed (up to the 10 km the damage formula counts).
+// +2.0 for every km completed (every km, no cap).
 export const MIN_PACE_HIT_METERS = 100
 export const LOST_WINDOW_MS = 5 * 60 * 1000
+
+// ---- boss ticks ("-3") --------------------------------------------------------
+// Cosmetic: how much HP the bar has visibly lost since the last tick. At most
+// one every TICK_MIN_GAP_MS; drops in between add up.
+export const TICK_MIN_GAP_MS = 4000
+export const BIG_TICK_HP = 10
+
+export function createHpTicker() {
+  // The lowest HP seen (never up) and the HP at the last tick.
+  let low = null
+  let ticked = null
+  let last = -Infinity
+  return (hp, t) => {
+    if (!Number.isFinite(hp)) return null
+    if (low == null) {
+      low = ticked = hp
+      return null
+    }
+    low = Math.min(low, hp)
+    const amount = Math.round(ticked - low)
+    if (amount < 1 || t - last < TICK_MIN_GAP_MS) return null
+    ticked = low
+    last = t
+    return { amount, big: amount >= BIG_TICK_HP }
+  }
+}
 
 // ---- smoothing -----------------------------------------------------------------
 // The pace shown is a moving average
@@ -253,12 +279,12 @@ export function createFightEngine({
         estimate = displayEstimate()
       }
       const events = []
-      // The +X hits follow the run's own average, as before.
+      // The +X hits follow the run's own average: one when pace damage starts.
       if (
         !poorFix &&
         !paceHitDone &&
         distance >= MIN_PACE_HIT_METERS &&
-        raw.paceScore >= 1
+        raw.paceScore > 0
       ) {
         paceHitDone = true
         events.push({ kind: 'pace', amount: raw.pace })
@@ -266,7 +292,7 @@ export function createFightEngine({
       const km = Math.floor(distance / 1000)
       while (kmDone < km) {
         kmDone += 1
-        // 2.0 per km, nothing past the 10 km the formula counts.
+        // 2.0 per km (x hero multiplier), for every km run.
         const gain =
           estimateAt(kmDone * 1000, 1).effort -
           estimateAt((kmDone - 1) * 1000, 1).effort

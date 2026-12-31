@@ -7,7 +7,10 @@ import { act, renderHook } from '@testing-library/react'
 
 vi.mock('../config/features', () => ({ RAID_ENABLED: true }))
 const api = vi.hoisted(() => ({ getLatestRaid: vi.fn() }))
-vi.mock('../api/raid', () => api)
+vi.mock('../api/raid', async () => {
+  const { raidApiExtras } = await import('../test/raidApiMock')
+  return { ...raidApiExtras(api.getLatestRaid), ...api }
+})
 const activity = vi.hoisted(() => ({ fns: new Set() }))
 vi.mock('../utils/appActivity', () => ({
   isAppActive: () => true,
@@ -25,6 +28,7 @@ const tick = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms))
 const resume = () => act(async () => activity.fns.forEach((f) => f(true)))
 
 beforeEach(() => {
+  globalThis.localStorage?.clear()
   vi.useFakeTimers()
   vi.clearAllMocks()
   activity.fns.clear()

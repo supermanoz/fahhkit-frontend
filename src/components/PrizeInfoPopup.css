@@ -6,12 +6,17 @@
 .prize-info-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1500;
+  z-index: var(--z-top-modal);
   display: flex;
   align-items: center;
+  align-items: safe center;
   justify-content: center;
-  padding: 20px;
-  background: rgba(10, 8, 6, 0.6);
+  box-sizing: border-box;
+  padding: max(16px, var(--safe-top)) max(16px, 4vw)
+    max(16px, var(--safe-bottom));
+  background: rgba(0, 0, 0, 0.55);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .prize-info-card {

@@ -52,7 +52,7 @@ test.describe('Vehicle detection', () => {
     test.skip(test.info().project.name !== 'mobile-390', '390px only')
   })
 
-  test('walk, then a car: the run is discarded at once', async ({
+  test('walk, then a car: the run is flagged but kept', async ({
     mockedPage: page,
     context,
   }) => {
@@ -100,18 +100,20 @@ test.describe('Vehicle detection', () => {
 
     // Hop in a car (15 m/s ~ 54 km/h).
     await page.evaluate(() => (window.__gps.speed = 15))
-    const discarded = page.getByTestId('vehicle-discarded')
-    await expect(discarded).toBeVisible({ timeout: 20_000 })
+    const flagged = page.getByTestId('vehicle-flagged')
+    await expect(flagged).toBeVisible({ timeout: 20_000 })
     await page.evaluate(() => (window.__gps.paused = true))
-    await expect(discarded).toContainText('Vehicle detected')
-    await expect(page.locator('.game-run-card')).toHaveCount(0)
-    await page.screenshot({ path: `${SHOT_DIR}/2-run-discarded.png` })
+    await expect(flagged).toContainText('Too fast for running')
+    await page.screenshot({ path: `${SHOT_DIR}/2-run-flagged.png` })
 
-    // Nothing was kept to retry, and the message is dismissable.
-    expect(
-      await page.evaluate(() => localStorage.getItem('fahhkit_active_run'))
-    ).toBeNull()
-    await discarded.getByRole('button', { name: 'Got it' }).click()
-    await expect(discarded).toHaveCount(0)
+    // The run carries on and stays stored; the message is dismissable.
+    await expect(page.locator('.game-run-card')).toBeVisible()
+    await expect
+      .poll(() =>
+        page.evaluate(() => localStorage.getItem('fahhkit_active_run'))
+      )
+      .not.toBeNull()
+    await flagged.getByRole('button', { name: 'Got it' }).click()
+    await expect(flagged).toHaveCount(0)
   })
 })

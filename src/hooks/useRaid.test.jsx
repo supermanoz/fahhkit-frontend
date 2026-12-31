@@ -9,7 +9,10 @@ vi.mock('../config/features', () => ({
   },
 }))
 const api = vi.hoisted(() => ({ getLatestRaid: vi.fn() }))
-vi.mock('../api/raid', () => api)
+vi.mock('../api/raid', async () => {
+  const { raidApiExtras } = await import('../test/raidApiMock')
+  return { ...raidApiExtras(api.getLatestRaid), ...api }
+})
 
 import { useRaid } from './useRaid'
 import { resetRaid } from '../state/raidStore'
@@ -17,6 +20,7 @@ import { resetRaid } from '../state/raidStore'
 const raid = { eventId: 'e1', targetScore: 10, currentScore: 1 }
 
 beforeEach(() => {
+  globalThis.localStorage?.clear()
   vi.clearAllMocks()
   resetRaid()
   flag.on = true

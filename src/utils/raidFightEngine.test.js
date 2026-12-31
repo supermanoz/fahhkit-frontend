@@ -85,13 +85,13 @@ describe('the damage-number pool', () => {
 })
 
 describe('hits', () => {
-  it('the +20.0 pace hit comes once, when the pace first enters 4-12 min/km', () => {
+  it('the pace hit comes once, when the run first deals pace damage', () => {
     const e = make()
-    // 300 m at a 14 min/km crawl: outside the band, partial pace damage only.
+    // 300 m at a 14 min/km crawl: slower than 12:00, no pace damage.
     expect(e.sample(at(0.3, 14), T0 + 1000)).toEqual([])
-    // Faster: the run average reaches the band.
+    // Faster: the run average beats 12:00.
     const hits = e.sample(at(0.5, 10), T0 + 2000)
-    expect(hits).toEqual([{ kind: 'pace', amount: 20 }])
+    expect(hits).toEqual([{ kind: 'pace', amount: 5 }])
     // Never again, in or out of the band.
     expect(e.sample(at(0.6, 6), T0 + 3000)).toEqual([])
     expect(e.sample(at(0.7, 15), T0 + 4000)).toEqual([])
@@ -100,14 +100,14 @@ describe('hits', () => {
   it('no pace hit on the first few metres (the average is not real yet)', () => {
     const e = make()
     expect(e.sample({ distance: 40, movingSeconds: 20 }, T0 + 1000)).toEqual([])
-    expect(e.sample({ distance: 110, movingSeconds: 50 }, T0 + 2000)).toEqual([
-      { kind: 'pace', amount: 20 },
+    expect(e.sample({ distance: 125, movingSeconds: 60 }, T0 + 2000)).toEqual([
+      { kind: 'pace', amount: 10 },
     ])
   })
   it('hero multipliers scale the hits', () => {
     const e = make({ heroPaceMult: 1.5, heroBaseEffortMult: 2 })
     expect(e.sample(at(1, 6), T0 + 1000)).toEqual([
-      { kind: 'pace', amount: 30 },
+      { kind: 'pace', amount: 22.5 },
       { kind: 'km', amount: 4, km: 1 },
     ])
   })
@@ -133,26 +133,26 @@ describe('hits', () => {
     const hits = e.sample(at(3.1, 6), T0 + 1000).filter((h) => h.kind === 'km')
     expect(hits.map((h) => h.km)).toEqual([1, 2, 3])
   })
-  it('nothing past the 10 km the damage formula counts', () => {
+  it('keeps hitting past 10 km: the boss formula has no distance cap', () => {
     const e = make()
     const hits = e.sample(at(12.5, 6), T0).filter((h) => h.kind === 'km')
-    expect(hits).toHaveLength(10)
-    expect(hits.at(-1).km).toBe(10)
+    expect(hits).toHaveLength(12)
+    expect(hits.at(-1).km).toBe(12)
   })
   it('the counter is the estimate, one decimal', () => {
     const e = make()
     e.sample(at(5, 6), T0 + 1000)
-    // 20 pace + 2*5 effort
-    expect(e.getView(T0 + 1000).damageText).toBe('30.0')
+    // 15 pace + 2*5 effort
+    expect(e.getView(T0 + 1000).damageText).toBe('25.0')
   })
   it('the counter drops with the estimate, but the boss never heals on screen', () => {
     const e = make({ targetScore: 100 })
-    e.sample(at(5, 6), T0 + 1000) // 30 dmg
+    e.sample(at(5, 6), T0 + 1000) // 25 dmg
     const hpAfterGood = e.getView(T0 + 1000).remaining
-    expect(hpAfterGood).toBeCloseTo(0.7)
+    expect(hpAfterGood).toBeCloseTo(0.75)
     e.sample(at(5.001, 20), T0 + 2000) // pace collapses -> lower estimate
-    expect(e.getView(T0 + 2000).damage).toBeLessThan(30)
-    expect(e.getView(T0 + 2000).remaining).toBeCloseTo(0.7)
+    expect(e.getView(T0 + 2000).damage).toBeLessThan(25)
+    expect(e.getView(T0 + 2000).remaining).toBeCloseTo(0.75)
   })
 })
 
@@ -160,8 +160,8 @@ describe('boss HP = server score + my estimate', () => {
   it('adds my estimate on top of the server number', () => {
     const e = make({ targetScore: 1000, serverScore: 400 })
     e.sample(at(5, 6), T0 + 1000)
-    expect(e.getView(T0 + 1000).remaining).toBeCloseTo(1 - 430 / 1000)
-    expect(e.getView(T0 + 1000).hpLeft).toBe(570)
+    expect(e.getView(T0 + 1000).remaining).toBeCloseTo(1 - 425 / 1000)
+    expect(e.getView(T0 + 1000).hpLeft).toBe(575)
   })
   it('drops my estimate once the server number holds my run', () => {
     const e = make({ targetScore: 1000, serverScore: 400 })
@@ -169,7 +169,7 @@ describe('boss HP = server score + my estimate', () => {
     e.setMyRunCounted(true, T0 + 2000)
     expect(e.getView(T0 + 2000).remaining).toBeCloseTo(0.6)
     e.setMyRunCounted(false, T0 + 3000)
-    expect(e.getView(T0 + 3000).remaining).toBeCloseTo(0.57)
+    expect(e.getView(T0 + 3000).remaining).toBeCloseTo(0.575)
   })
   it('a run already in the number at the start adds nothing', () => {
     const e = make({ serverScore: 400, myRunCounted: true })
@@ -238,7 +238,7 @@ describe('subscribers', () => {
     e.sample(at(1, 6), T0 + 1000)
     expect(fn).toHaveBeenCalledTimes(1)
     const [view, events] = fn.mock.calls[0]
-    expect(view.damageText).toBe('22.0')
+    expect(view.damageText).toBe('17.0')
     expect(events.map((x) => x.kind)).toEqual(['pace', 'km'])
     off()
     e.sample(at(1.5, 6), T0 + 2000)
@@ -354,7 +354,7 @@ describe('pace smoothing', () => {
     // ... but the damage does not flicker: it is the final formula on the run
     const final = estimateDamage({ distanceMeters: d, movingSeconds: m })
     expect(v.damage).toBeCloseTo(final.total, 6)
-    expect(v.damage).toBeGreaterThan(20) // pace part still in
+    expect(v.damage).toBeGreaterThan(final.effort) // pace part still in
   })
   it('distance and moving time never go backwards, whatever the tracker says', () => {
     const e = make()
@@ -383,13 +383,13 @@ describe('the HP bar never moves backwards during a run', () => {
   const hp = (e, t) => e.getView(t).hpLeft
   it('holds the lowest HP shown when my estimate falls', () => {
     const e = make({ targetScore: 1000, serverScore: 400 })
-    e.sample({ distance: 5000, movingSeconds: 1800 }, T0 + 1000) // 30 dmg
+    e.sample({ distance: 5000, movingSeconds: 1800 }, T0 + 1000) // 25 dmg
     const low = hp(e, T0 + 1000)
-    expect(low).toBe(570)
+    expect(low).toBe(575)
     e.sample({ distance: 5001, movingSeconds: 6000 }, T0 + 2000) // pace collapses
-    expect(e.getView(T0 + 2000).damage).toBeLessThan(30)
+    expect(e.getView(T0 + 2000).damage).toBeLessThan(25)
     expect(hp(e, T0 + 2000)).toBeLessThanOrEqual(low)
-    expect(e.getView(T0 + 2000).remaining).toBeLessThanOrEqual(0.57 + 1e-9)
+    expect(e.getView(T0 + 2000).remaining).toBeLessThanOrEqual(0.575 + 1e-9)
   })
   it('only ever goes down while held (every sample)', () => {
     const e = make({ targetScore: 1000, serverScore: 0 })
@@ -408,7 +408,7 @@ describe('the HP bar never moves backwards during a run', () => {
   })
   it('released when the server score has risen by at least my estimate', () => {
     const e = make({ targetScore: 1000, serverScore: 400 })
-    e.sample({ distance: 5000, movingSeconds: 1800 }, T0 + 1000) // 30 dmg -> 570
+    e.sample({ distance: 5000, movingSeconds: 1800 }, T0 + 1000) // 25 dmg -> 570
     e.sample({ distance: 5001, movingSeconds: 6000 }, T0 + 2000) // estimate falls
     const held = hp(e, T0 + 2000)
     // the server number moves, but by less than my estimate: still held

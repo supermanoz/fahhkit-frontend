@@ -129,6 +129,9 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+.club-stats-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 .club-stat {
   display: flex;
   flex-direction: column;
@@ -463,7 +466,6 @@
 
 /* Matchup rosters sit on cream cards under the banner. */
 .game-root .club-page .club-war-matchup-col-name,
-.game-root .club-page .club-war-matchup-col-trophies,
 .game-root .club-page .club-war-points,
 .game-root .club-page .club-war-prep-progress {
   font-family: var(--font-body);
@@ -660,4 +662,32 @@
 }
 .game-root .club-page .club-name.club-name-hero {
   font-size: 28px;
+}
+
+/* --- Club list rows (All Clubs / browse) -------------------------------- */
+/* Never wraps: the info column gives up width so long text ellipsizes. */
+.game-row.club-list-row {
+  flex-wrap: nowrap;
+}
+.club-list-row .game-row-info {
+  flex-basis: 0;
+}
+.club-list-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.club-list-trophies {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  /* Fixed column, so the cups line up from row to row. */
+  min-width: 56px;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  /* Not --text-title: that is white, invisible on the cream card. */
+  color: var(--text-title-dark);
 }

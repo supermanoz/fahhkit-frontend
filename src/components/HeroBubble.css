@@ -1,0 +1,73 @@
+/* Zero-size point at the hero's feet inside the map marker (left/top set per
+   icon in TerritoryMap.jsx), so it stays upright on a turned map. It lives in
+   the map, so every HUD button draws above it. */
+.hero-bubble-slot {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.hero-bubble {
+  position: absolute;
+  left: 0;
+  /* --hero-head: feet-to-head height of the marker at 1x zoom scale. */
+  bottom: calc(var(--hero-head, 96px) * var(--marker-zoom-scale, 1) + 4px);
+  width: max-content;
+  padding: 4px 12px;
+  border: 1px solid rgba(42, 36, 56, 0.18);
+  border-radius: 999px;
+  background: #fbfaf8;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  /* Same length as HERO_BUBBLE_SHOW_MS. */
+  animation: hero-bubble-rise 3.5s linear both;
+}
+
+/* Plain dark text on the white pill. Two classes so this beats the game's
+   "display font on everything" rule (.game-page *) and its text outline. */
+.hero-bubble-slot .hero-bubble {
+  color: #1f1b16;
+  font-family: var(--font-body, 'Nunito', sans-serif);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+
+@keyframes hero-bubble-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0);
+  }
+  12%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-bubble {
+    transform: translate(-50%, 0);
+    animation-name: hero-bubble-fade;
+  }
+}
+
+@keyframes hero-bubble-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  12%,
+  85% {
+    opacity: 1;
+  }
+}

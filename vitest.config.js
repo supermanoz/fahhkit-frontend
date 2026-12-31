@@ -8,6 +8,11 @@ const pkg = JSON.parse(
 // Deliberately not reusing vite.config.js's plugins here - basicSsl() and the
 // maplibre worker-copy plugin only matter for `vite`/`vite build` and would
 // just add startup cost (or risk cert generation) for a plain unit-test run.
+// Many raid fixtures are written as Nepal wall-clock times (the raid day is
+// the Nepal date): run the suite in that zone on any machine.
+// eslint-disable-next-line no-undef
+process.env.TZ = 'Asia/Kathmandu'
+
 export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   // Automatic JSX runtime (matches vite.config.js's @vitejs/plugin-react,

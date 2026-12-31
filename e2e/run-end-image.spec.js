@@ -92,7 +92,6 @@ for (const [vpName, vp] of Object.entries(VIEWPORTS)) {
       await page.getByRole('button', { name: /run controls/ }).click()
       await page.locator('.game-run-btn-end').click()
       await page.getByRole('button', { name: 'Yes, End' }).click()
-      await page.getByRole('button', { name: /Submit Run/ }).click()
 
       // Territory/PvP result toast first, then the rewards sequence.
       const card = page.locator('.run-rewards-card')

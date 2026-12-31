@@ -51,9 +51,7 @@ export function raidBackTarget({
   screenOpen = false,
   confirmOpen = false,
   popup = null,
-  soonOpen = false,
 } = {}) {
-  if (soonOpen) return 'soon'
   if (confirmOpen) return 'confirm'
   if (popup === 'picker') return 'picker'
   if (popup === 'defeat') return 'defeat'

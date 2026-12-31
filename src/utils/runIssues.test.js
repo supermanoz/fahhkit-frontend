@@ -82,7 +82,7 @@ describe('run messages never accuse', () => {
     for (const t of [
       copy.SERVER_REJECTED_COPY,
       copy.SERVER_REJECTED_TERRITORY_COPY,
-      copy.OVER_SPEED_DISCARDED_COPY,
+      copy.OVER_SPEED_FLAGGED_COPY,
     ]) {
       expect(t).toMatch(/above running pace/)
       expect(t).toMatch(/weak GPS/)

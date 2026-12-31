@@ -81,13 +81,14 @@ describe('createRun', () => {
     expect(p.heading).toBe(123.4)
   })
 
-  it('uses a size-based 60-120 s timeout and no fallback resend after a timeout', async () => {
+  it('uses a size-based 60-180 s timeout and no fallback resend after a timeout', async () => {
     await createRun({ clientRunId: 'r' })
     const opts = postJsonBody.mock.calls[0][3]
     expect(opts.noFallbackOnTimeout).toBe(true)
     expect(opts.timeoutMs).toBeGreaterThanOrEqual(RUN_UPLOAD_MIN_TIMEOUT_MS)
     expect(runUploadTimeoutMs(0)).toBe(RUN_UPLOAD_MIN_TIMEOUT_MS)
-    expect(runUploadTimeoutMs(1_000_000)).toBe(80_000)
+    expect(runUploadTimeoutMs(600_000)).toBe(160_000)
+    expect(runUploadTimeoutMs(1_000_000)).toBe(RUN_UPLOAD_MAX_TIMEOUT_MS)
     expect(runUploadTimeoutMs(50_000_000)).toBe(RUN_UPLOAD_MAX_TIMEOUT_MS)
   })
 

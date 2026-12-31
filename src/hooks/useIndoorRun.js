@@ -13,6 +13,7 @@ import {
   startPedometer,
   stopPedometer,
 } from '../utils/pedometer'
+import { getUser } from '../api/client'
 import { chooseStepsSource, STEPS_SOURCE } from '../utils/stepsSource'
 
 // Indoor (treadmill) Training. No GPS, no map: an epoch-based clock, the
@@ -24,19 +25,30 @@ import { chooseStepsSource, STEPS_SOURCE } from '../utils/stepsSource'
 
 export const INDOOR_STORAGE_KEY = 'fahhkit_indoor_run_v1'
 
-function load() {
+// One unfinished indoor run per account, so signing out never loses it and
+// another account never sees it. The unsuffixed key is the older format.
+const keyFor = () => {
+  const id = getUser()?.id
+  return id == null ? INDOOR_STORAGE_KEY : `${INDOOR_STORAGE_KEY}_${id}`
+}
+function parse(key) {
   try {
-    const raw = localStorage.getItem(INDOOR_STORAGE_KEY)
+    const raw = localStorage.getItem(key)
     const rec = raw ? JSON.parse(raw) : null
     return rec && Number.isFinite(rec.startedAtMs) && rec.status ? rec : null
   } catch {
     return null
   }
 }
+function load() {
+  return parse(keyFor()) ?? parse(INDOOR_STORAGE_KEY)
+}
 function save(rec) {
   try {
-    if (rec) localStorage.setItem(INDOOR_STORAGE_KEY, JSON.stringify(rec))
-    else localStorage.removeItem(INDOOR_STORAGE_KEY)
+    const key = keyFor()
+    if (rec) localStorage.setItem(key, JSON.stringify(rec))
+    else localStorage.removeItem(key)
+    if (key !== INDOOR_STORAGE_KEY) localStorage.removeItem(INDOOR_STORAGE_KEY)
   } catch {
     // storage full/unavailable - the run still works in memory
   }

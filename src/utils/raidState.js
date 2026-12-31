@@ -6,78 +6,88 @@ import { getDisplayName } from './playerName'
 // damage estimate below is only ever shown as an estimate and is replaced by
 // the server's number on the result.
 
+// "Sat 3 Jan, 18:00": a backend time on the Nepal clock, the same on any phone.
+export function formatNepalTime(value) {
+  const ms = serverMs(value)
+  if (!Number.isFinite(ms)) return ''
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kathmandu',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(ms)
+}
+
 // A raid is live until it is defeated or its end time passes.
+// The backend's times are Nepal time written WITHOUT an offset (its
+// ServerTime.ZONE); read as-is they would shift by the phone's time zone.
+const HAS_ZONE = /(Z|[+-]\d\d:?\d\d)$/
+export function serverMs(value) {
+  const local = typeof value === 'string' && /T\d\d:\d\d/.test(value)
+  return new Date(
+    local && !HAS_ZONE.test(value) ? `${value}+05:45` : value
+  ).getTime()
+}
+
 export function isRaidLive(raid, now = Date.now()) {
   if (!raid || raid.defeated) return false
-  const ends = new Date(raid.endsAt).getTime()
+  const ends = serverMs(raid.endsAt)
   return Number.isFinite(ends) && ends > now
 }
 
 // Milliseconds left (0 when over or unknown).
 export function raidMsLeft(raid, now = Date.now()) {
-  const ends = new Date(raid?.endsAt).getTime()
+  const ends = serverMs(raid?.endsAt)
   return Number.isFinite(ends) ? Math.max(0, ends - now) : 0
 }
 
-// ---- one attack per calendar day (the player's LOCAL date) ------------------
+// ---- one attack per calendar day, NEPAL time (Asia/Kathmandu) ---------------
+// The server counts the Nepal date of the run's start, wherever the phone is.
+// Nepal is UTC+5:45 with no summer time.
+const NEPAL_OFFSET_MS = 345 * 60 * 1000
+const DAY_MS = 24 * 3600 * 1000
 // `iHaveFought` still means "ever fought"; today's state is separate.
-export const localDayKey = (ms = Date.now()) => {
-  const d = new Date(ms)
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
-}
+export const nepalDayKey = (ms = Date.now()) =>
+  new Date(ms + NEPAL_OFFSET_MS).toISOString().slice(0, 10)
 // Was a run that started at `startedAt` (ISO / Date / ms) started on `now`'s
-// local date? Yesterday's never counts.
+// Nepal date? Yesterday's never counts.
 export function startedToday(startedAt, now = Date.now()) {
   if (startedAt == null) return false
-  const t = new Date(startedAt).getTime()
-  return Number.isFinite(t) && localDayKey(t) === localDayKey(now)
+  const t = serverMs(startedAt)
+  return Number.isFinite(t) && nepalDayKey(t) === nepalDayKey(now)
 }
-// Ms from `now` to the next local midnight (> 0).
-export function msUntilLocalMidnight(now = Date.now()) {
-  const d = new Date(now)
-  return (
-    new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - now
-  )
+// Ms from `now` to the next Nepal midnight (> 0).
+export function msUntilNepalMidnight(now = Date.now()) {
+  return DAY_MS - ((now + NEPAL_OFFSET_MS) % DAY_MS)
 }
 // Is there another attack to come after today's? The next one opens at the next
-// local midnight (nextAttackAt); a raid that is defeated, or that ends at or
+// Nepal midnight (nextAttackAt); a raid that is defeated, or that ends at or
 // before that moment, has none - "come back tomorrow" would be a lie.
 export function nextAttackAt(now = Date.now()) {
-  return now + msUntilLocalMidnight(now)
+  return now + msUntilNepalMidnight(now)
 }
 export function hasAttackTomorrow(raid, now = Date.now()) {
   if (!raid || raid.defeated) return false
-  const ends = new Date(raid.endsAt).getTime()
+  const ends = serverMs(raid.endsAt)
   return Number.isFinite(ends) && ends > nextAttackAt(now)
 }
 // The server's `attackedToday` (when it sends one) says the player attacked
-// today. It was true on the day it was read: after local midnight it is stale
+// today. It was true on the day it was read: after Nepal midnight it is stale
 // until the next read (the store stamps `attackedDay`).
 export function isAttackedToday(raid, now = Date.now()) {
   if (!raid || raid.attackedToday !== true) return false
-  return raid.attackedDay == null || raid.attackedDay === localDayKey(now)
+  return raid.attackedDay == null || raid.attackedDay === nepalDayKey(now)
 }
-
-// The main-screen chip: only while a raid is live, or once it is over for a
-// player who took part (it then says "Fought ✓", with a crown if defeated).
-// Never for a raid that ended without this player fighting.
-export function isChipVisible(raid, now = Date.now()) {
-  if (!raid) return false
-  return isRaidLive(raid, now) || Boolean(raid.iHaveFought)
-}
-
-// "Boss Raid · Coming soon" is for a CONFIRMED empty answer only: the first
-// /v1/raid/latest answer has arrived (`loaded`) and it was null. An error, a
-// 404, being offline or not having asked yet all leave `loaded` false (the
-// store keeps what it had), so none of them shows it.
-export const isComingSoonVisible = ({ loaded, raid } = {}) =>
-  Boolean(loaded) && !raid
 
 export const RAID_ACTION = Object.freeze({
   JOIN: 'join',
   PAY: 'pay',
   FIGHT: 'fight',
   ATTACKED: 'attacked',
+  UPCOMING: 'upcoming',
   DEFEATED: 'defeated',
 })
 
@@ -86,6 +96,7 @@ export const RAID_ACTION = Object.freeze({
 //   over (defeated or ended)  -> DEFEATED (shows my damage + rank if I fought)
 //   attacked today            -> ATTACKED (one attack per day: back tomorrow)
 //   not registered            -> PAY if the raid has an entry fee, else JOIN
+//   entered, not started      -> UPCOMING
 //   registered, not fought    -> FIGHT
 export function raidAction(
   raid,
@@ -98,6 +109,11 @@ export function raidAction(
   if (!raid) return null
   if (!isRaidLive(raid, now)) return RAID_ACTION.DEFEATED
   if (attackedToday) return RAID_ACTION.ATTACKED
+  const starts = raid.startsAt ? serverMs(raid.startsAt) : NaN
+  // Before the start, `entered` is as good as registered: nothing to do but wait.
+  if (starts > now && (raid.iAmRegistered || raid.entered === true)) {
+    return RAID_ACTION.UPCOMING
+  }
   if (!raid.iAmRegistered) {
     return entryFee > 0 ? RAID_ACTION.PAY : RAID_ACTION.JOIN
   }
@@ -113,6 +129,11 @@ export function hpRemainingFraction(currentScore, targetScore) {
 }
 
 // Below this share of HP left the boss cracks and turns red.
+// Whole percent for the screen. A boss with any HP left never reads "0%".
+export function hpPercentLeft(fraction) {
+  return fraction > 0 ? Math.max(1, Math.round(fraction * 100)) : 0
+}
+
 export const CRITICAL_HP_FRACTION = 0.25
 // The view only changes when this flips, never per tick.
 export function hpPhase(remainingFraction) {
@@ -196,37 +217,37 @@ export function normalizeTopFighters(resp, myUserId = null) {
       key: userId ?? `row-${i}`,
       rank: Number(row?.rank) > 0 ? Number(row.rank) : i + 1,
       name: getDisplayName(row, 'Runner'),
-      photo: row?.profilePhotoUrl || row?.photoUrl || row?.avatarUrl || null,
+      photo:
+        row?.profilePictureUrl ||
+        row?.profilePhotoUrl ||
+        row?.photoUrl ||
+        row?.avatarUrl ||
+        null,
       damage: Number.isFinite(damage) ? damage : 0,
       isMe: myUserId != null && userId != null && userId === myUserId,
     }
   })
 }
 
-// ---- damage estimate -------------------------------------------------------
-// The backend's formula (about 40 per run at most):
-//   damage = 20 * paceScore(avgPace) * heroPaceMult
-//          + 2 * min(km, 10) * heroBaseEffortMult
-//   paceScore = 1 when avgPace (min/km) is within [4, 12], otherwise
-//               max(0, 1 - distanceOutsideBand / 8)
-//   avgPace   = moving time / distance
+// ---- damage ------------------------------------------------------------------
+// The backend's boss-fight rules, for the live estimate while running:
+//   pace   20 * max(0, (12 - min/km) / 8): 0 at 12:00 or slower, 20 at 4:00,
+//          and it keeps growing for anything faster
+//   effort 2 per km, no cap
+// The server also adds elevation points (up to 24.5) once the run is uploaded;
+// there is no altitude to estimate them from here, so the final number can
+// only be higher than this.
 export const PACE_BAND_FAST = 4
 export const PACE_BAND_SLOW = 12
-const PACE_FALLOFF = 8
 const PACE_POINTS = 20
 const EFFORT_POINTS_PER_KM = 2
-const EFFORT_KM_CAP = 10
 
 export function paceScore(avgPaceMinPerKm) {
   const p = Number(avgPaceMinPerKm)
   if (!Number.isFinite(p) || p <= 0) return 0
-  if (p >= PACE_BAND_FAST && p <= PACE_BAND_SLOW) return 1
-  const outside = p < PACE_BAND_FAST ? PACE_BAND_FAST - p : p - PACE_BAND_SLOW
-  return Math.max(0, 1 - outside / PACE_FALLOFF)
+  return Math.max(0, (PACE_BAND_SLOW - p) / (PACE_BAND_SLOW - PACE_BAND_FAST))
 }
 
-// -> { total, pace, effort, paceScore } (0s until there is a distance).
-// Hero multipliers default to 1.0 (the app does not know them client-side).
 export function estimateDamage({
   distanceMeters,
   movingSeconds,
@@ -238,8 +259,7 @@ export function estimateDamage({
   if (km <= 0) return { total: 0, pace: 0, effort: 0, paceScore: 0 }
   const score = paceScore(secs / 60 / km)
   const pace = PACE_POINTS * score * heroPaceMult
-  const effort =
-    EFFORT_POINTS_PER_KM * Math.min(km, EFFORT_KM_CAP) * heroBaseEffortMult
+  const effort = EFFORT_POINTS_PER_KM * km * heroBaseEffortMult
   return { total: pace + effort, pace, effort, paceScore: score }
 }
 
@@ -264,7 +284,9 @@ export function raidDamageOf(breakdown) {
   const hasEffort =
     breakdown.baseEffortComponent != null && Number.isFinite(effort)
   if (hasPace || hasEffort) {
-    return (hasPace ? pace : 0) + (hasEffort ? effort : 0)
+    // Elevation points count against the boss too.
+    const climb = Number(breakdown.elevationComponent) || 0
+    return (hasPace ? pace : 0) + (hasEffort ? effort : 0) + climb
   }
   const total = Number(breakdown.totalScore)
   return breakdown.totalScore != null && Number.isFinite(total) ? total : null

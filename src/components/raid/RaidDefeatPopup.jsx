@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { GameActions, GameModal } from '../../game/ui/GameModal'
 import GameButton from '../ui/GameButton'
-import BossArt from './BossArt'
+import BossPortrait from './BossPortrait'
 import RaidRewardIcon from './RaidRewardIcon'
 import { useRaidRank } from '../../hooks/useRaidRank'
 import { useRaidAutoRewards } from '../../hooks/useRaidRewards'
@@ -19,14 +19,16 @@ export default function RaidDefeatPopup({ raid, onClose }) {
     expectedDamage: Number(raid.myDamage) || null,
   })
   const all = useRaidAutoRewards(raid.eventId)
-  const auto = automaticRewards(all, raid.myDamage)
+  // Only damage dealt is paid: a run that scored nothing earns no reward.
+  const auto =
+    Number(raid.myDamage) > 0 ? automaticRewards(all, raid.myDamage) : []
   const share = formatShareOfBoss(me?.shareOfTarget)
   const choose = raid.hasPendingRewardChoice === true
 
   return (
     <GameModal open onClose={onClose} tone="success" title="Boss defeated!">
       <div className="raid-defeat" data-testid="raid-defeat">
-        <BossArt
+        <BossPortrait
           boss={raid.boss}
           className="raid-defeat-art"
           alt={raid.boss?.name || 'Boss'}

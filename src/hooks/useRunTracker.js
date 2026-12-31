@@ -3,9 +3,20 @@ import {
   MAX_ACCEPTABLE_ACCURACY_METERS,
   clearActiveRun,
   loadActiveRun,
+  releaseActiveRun,
   saveActiveRun,
   computeRunDurationSeconds,
 } from '../utils/run'
+import {
+  isAbandonedRun,
+  localShortfall,
+  queueFinishedRun,
+  runFromStored,
+  setLiveRun,
+} from '../utils/finishedRun'
+import { patchQueuedRun, requestUpload } from '../utils/runOutbox'
+import { stepsForPayload } from '../utils/runPayload'
+import { AUTH_CHANGED_EVENT, getUser } from '../api/client'
 import { createLivePace, livePaceLabel } from '../utils/livePace'
 import { createRunCurve } from '../utils/runCurve'
 import { suspectedVehicle } from '../utils/vehicleSuspicion'
@@ -33,6 +44,7 @@ import {
   compressSegments,
   buildPauseResumeJumpSegment,
 } from '../utils/vehicleDetection'
+import { logEvent } from '../utils/crashLog'
 import { newClientRunId } from '../utils/clientRunId'
 import {
   isAccessibilityModeEnabled,
@@ -68,13 +80,16 @@ import {
 } from '../utils/motionAccess'
 import {
   VEHICLE_NOTIFICATION_HEADER,
-  alertVehicleDiscarded,
+  alertVehicleFlagged,
   alertVehicleWarning,
   resetVehicleAlertCooldown,
 } from '../utils/vehicleAlerts'
 
 // Below this, a brief tab switch or notification check isn't worth warning about.
 const BACKGROUND_GAP_THRESHOLD_MS = 10000
+
+// Waits before restarting a GPS watch that reported an error; the last repeats.
+const GPS_RETRY_DELAYS_MS = [2000, 5000, 10000, 15000]
 
 // Some devices/browsers deliver more than one geolocation fix per second for
 // the same moment (e.g. GPS and network/fused providers both reporting, or
@@ -109,6 +124,15 @@ const FIRST_FIX_MAX_WAIT_MS = 8000
 // (TerritoryAntiCheatValidator / TerritoryProcessingServiceImpl) and never
 // trusts anything reported here.
 
+// How long the upload waits for the phone's final step count.
+const PEDOMETER_WAIT_MS = 2000
+
+export const PREVIOUS_RUN_ISSUE = Object.freeze({
+  kind: 'previous-run-unsaved',
+  title: 'Still saving your last run',
+  message: 'It is safe on this phone. Start again in a moment.',
+})
+
 // status: idle | tracking | permission-denied | unsupported | error
 // A fresh counted-distance filter for a run. The speed ceiling is the one the
 // detector uses for the same mode (accessibility mode raises it).
@@ -137,10 +161,11 @@ export function useRunTracker() {
   // use this; it's additive and doesn't change tracking/save behavior.
   const [path, setPath] = useState([])
   const [backgroundGapSeconds, setBackgroundGapSeconds] = useState(null)
-  // A finished run that hasn't been saved to the server yet (e.g. the POST failed
-  // because there was no connection) — kept in localStorage until it succeeds, so
-  // it survives closing the app rather than being lost.
+  // A finished run that could NOT be queued for upload yet (no signed-in owner,
+  // or nowhere to write it). Normally null: stop() hands the run to the outbox.
   const [pendingRun, setPendingRun] = useState(null)
+  // {run, record} just queued by stop(), for the screen to react to.
+  const [finished, setFinished] = useState(null)
   // RUNNING | SUSPECT | VEHICLE - see utils/vehicleDetection.js. Drives the
   // banners in TrackRunPanel.jsx/GamePage.jsx.
   const [vehicleState, setVehicleState] = useState(VehicleState.RUNNING)
@@ -148,9 +173,10 @@ export function useRunTracker() {
   // Wall-clock time (ms) the vehicle warning runs out and the run is thrown
   // away, null outside the warning. The UI ticks a countdown off it.
   const [vehicleWarningDeadline, setVehicleWarningDeadline] = useState(null)
-  // True once a run was discarded for being in a vehicle - drives the
-  // "Run discarded" message until the player dismisses it.
-  const [vehicleDiscarded, setVehicleDiscarded] = useState(false)
+  // True when a run has just been flagged as too fast - drives the message
+  // until the player dismisses it. The run itself is kept.
+  const [vehicleFlagged, setVehicleFlagged] = useState(false)
+  const vehicleFlaggedRef = useRef(false)
   // Why a run ended with nothing measured when it was the phone's GPS (see
   // utils/runIssues.js): {kind, title, message} or null.
   const [runIssue, setRunIssue] = useState(null)
@@ -258,6 +284,11 @@ export function useRunTracker() {
   // clearTimers() already ran before the id came back, so it's cleared
   // immediately on arrival instead of left dangling.
   const watchCancelledRef = useRef(false)
+  // Restarting a failed watch: the pending retry, how many came before it, and
+  // which watch is the newest (an older one that resolves late is dropped).
+  const retryTimerRef = useRef(null)
+  const retryCountRef = useRef(0)
+  const watchSeqRef = useRef(0)
   // Set right before calling beginWatch() from start()/resume()/the mount-
   // reattach effect, consumed once watchPosition's promise resolves (see
   // beginWatch) - the Android notification (RunNotificationPlugin) can only
@@ -450,6 +481,8 @@ export function useRunTracker() {
 
   const clearTimers = useCallback(() => {
     watchCancelledRef.current = true
+    clearTimeout(retryTimerRef.current)
+    retryTimerRef.current = null
     if (watchIdRef.current != null) {
       clearWatch(watchIdRef.current)
       watchIdRef.current = null
@@ -475,6 +508,7 @@ export function useRunTracker() {
     wakeLock.request()
     armMotionSensing()
     watchCancelledRef.current = false
+    retryCountRef.current = 0
 
     livePaceRef.current.reset()
     const publishLive = () => {
@@ -510,294 +544,351 @@ export function useRunTracker() {
       )
     }, 1000)
 
-    watchPosition(
-      (position) => {
-        // A late fix after stop()/pause()/a vehicle discard must never
-        // re-create the run it just ended.
-        if (watchCancelledRef.current) return
-        const {
-          latitude,
-          longitude,
-          altitude,
-          altitudeAccuracy,
-          accuracy,
-          speed,
-          heading,
-        } = position.coords
-        fixCountRef.current += 1
-        lastAccuracyRef.current = accuracy ?? null
-        const traced = rawTraceRef.current?.add({
-          lat: latitude,
-          lng: longitude,
-          accuracy,
-          speed,
-          heading,
-          ts: position.timestamp,
-        })
-        // Every raw fix, unfiltered, for the heading-up map (see gpsFeed).
-        // Only LIVE ones: after a background the native plugin hands over the
-        // buffered fixes in one burst, and the heading/run-view machines time
-        // fixes by arrival - a replayed old fix would spin the hero or jump
-        // the marker. The run itself still records every one of them below.
-        if (Date.now() - position.timestamp <= DISPLAY_FIX_MAX_AGE_MS)
-          publishFix({
-            lat: latitude,
-            lng: longitude,
-            accuracy: accuracy ?? null,
-            speed: validDeviceSpeed(speed),
-            heading: Number.isFinite(heading) && heading >= 0 ? heading : null,
-            t: position.timestamp,
-          })
-        if (
-          startedAtRef.current &&
-          position.timestamp <
-            startedAtRef.current.getTime() - STALE_FIX_SLACK_MS
-        ) {
-          if (traced) traced.dropReason = 'stale'
-          return
-        }
-        if (accuracy != null && accuracy > MAX_ACCEPTABLE_ACCURACY_METERS) {
-          lowAccuracyFixCountRef.current += 1
-          distanceFilterRef.current?.noteRejectedFix(accuracy)
-          if (traced) traced.dropReason = 'accuracy'
-          return
-        }
-
-        const point = {
+    const onFix = (position) => {
+      // A late fix after stop()/pause()/a vehicle discard must never
+      // re-create the run it just ended.
+      if (watchCancelledRef.current) return
+      // GPS is delivering: any pending restart is no longer needed.
+      clearTimeout(retryTimerRef.current)
+      retryTimerRef.current = null
+      retryCountRef.current = 0
+      const {
+        latitude,
+        longitude,
+        altitude,
+        altitudeAccuracy,
+        accuracy,
+        speed,
+        heading,
+      } = position.coords
+      fixCountRef.current += 1
+      lastAccuracyRef.current = accuracy ?? null
+      const traced = rawTraceRef.current?.add({
+        lat: latitude,
+        lng: longitude,
+        accuracy,
+        speed,
+        heading,
+        ts: position.timestamp,
+      })
+      // Every raw fix, unfiltered, for the heading-up map (see gpsFeed).
+      // Only LIVE ones: after a background the native plugin hands over the
+      // buffered fixes in one burst, and the heading/run-view machines time
+      // fixes by arrival - a replayed old fix would spin the hero or jump
+      // the marker. The run itself still records every one of them below.
+      if (Date.now() - position.timestamp <= DISPLAY_FIX_MAX_AGE_MS)
+        publishFix({
           lat: latitude,
           lng: longitude,
           accuracy: accuracy ?? null,
-          timestamp: position.timestamp,
-          // iOS reports -1 for "unknown" - never pass that on as a speed.
           speed: validDeviceSpeed(speed),
-          elevation: usableAltitude(altitude, altitudeAccuracy),
-          // The GPS chip's own course-over-ground, when the device/browser
-          // can determine one (null when stationary or on a non-GPS
-          // location provider, e.g. desktop WiFi positioning) - far more
-          // reliable than deriving a heading from two consecutive fixes,
-          // since it's computed from the raw sensor data itself rather
-          // than from positioning noise (see GamePage.jsx's playerHeading).
-          heading: heading ?? null,
-        }
+          heading: Number.isFinite(heading) && heading >= 0 ? heading : null,
+          t: position.timestamp,
+        })
+      if (
+        startedAtRef.current &&
+        position.timestamp < startedAtRef.current.getTime() - STALE_FIX_SLACK_MS
+      ) {
+        if (traced) traced.dropReason = 'stale'
+        return
+      }
+      if (accuracy != null && accuracy > MAX_ACCEPTABLE_ACCURACY_METERS) {
+        lowAccuracyFixCountRef.current += 1
+        distanceFilterRef.current?.noteRejectedFix(accuracy)
+        if (traced) traced.dropReason = 'accuracy'
+        return
+      }
 
-        const previous = pointsRef.current[pointsRef.current.length - 1]
-        if (!previous) {
-          // First point of the run: wait for a good fix (see the constants).
-          if (firstFixSeenAtRef.current == null)
-            firstFixSeenAtRef.current = point.timestamp
-          if (
-            (accuracy ?? 0) > FIRST_FIX_GOOD_ACCURACY_M &&
-            point.timestamp - firstFixSeenAtRef.current < FIRST_FIX_MAX_WAIT_MS
-          ) {
-            if (traced) traced.dropReason = 'first-fix-hold'
-            return
-          }
-        }
+      const point = {
+        lat: latitude,
+        lng: longitude,
+        accuracy: accuracy ?? null,
+        timestamp: position.timestamp,
+        // iOS reports -1 for "unknown" - never pass that on as a speed.
+        speed: validDeviceSpeed(speed),
+        elevation: usableAltitude(altitude, altitudeAccuracy),
+        // The GPS chip's own course-over-ground, when the device/browser
+        // can determine one (null when stationary or on a non-GPS
+        // location provider, e.g. desktop WiFi positioning) - far more
+        // reliable than deriving a heading from two consecutive fixes,
+        // since it's computed from the raw sensor data itself rather
+        // than from positioning noise (see GamePage.jsx's playerHeading).
+        heading: heading ?? null,
+      }
+
+      const previous = pointsRef.current[pointsRef.current.length - 1]
+      if (!previous) {
+        // First point of the run: wait for a good fix (see the constants).
+        if (firstFixSeenAtRef.current == null)
+          firstFixSeenAtRef.current = point.timestamp
         if (
-          previous &&
-          point.timestamp - previous.timestamp < MIN_POINT_INTERVAL_MS
+          (accuracy ?? 0) > FIRST_FIX_GOOD_ACCURACY_M &&
+          point.timestamp - firstFixSeenAtRef.current < FIRST_FIX_MAX_WAIT_MS
         ) {
-          if (traced) {
-            traced.dropReason =
-              point.timestamp <= previous.timestamp
-                ? 'out-of-order'
-                : 'throttle'
-          }
+          if (traced) traced.dropReason = 'first-fix-hold'
           return
         }
-        // Imprecise fix whose "movement" is only position noise (the chip
-        // says we're still, or the hop is impossible for the chip's speed):
-        // leave it out of the trace - see utils/gpsQuality.js. Never more
-        // than a few in a row, so the trace always resyncs.
-        if (
-          previous &&
-          !resumeJumpPendingRef.current &&
-          wobbleDropsRef.current < MAX_CONSECUTIVE_WOBBLE_DROPS &&
-          isGpsWobble(previous, point)
-        ) {
-          wobbleDropsRef.current += 1
-          if (traced) traced.dropReason = 'wobble'
-          return
+      }
+      if (
+        previous &&
+        point.timestamp - previous.timestamp < MIN_POINT_INTERVAL_MS
+      ) {
+        if (traced) {
+          traced.dropReason =
+            point.timestamp <= previous.timestamp ? 'out-of-order' : 'throttle'
         }
-        wobbleDropsRef.current = 0
-        if (traced) traced.accepted = true
+        return
+      }
+      // Imprecise fix whose "movement" is only position noise (the chip
+      // says we're still, or the hop is impossible for the chip's speed):
+      // leave it out of the trace - see utils/gpsQuality.js. Never more
+      // than a few in a row, so the trace always resyncs.
+      if (
+        previous &&
+        !resumeJumpPendingRef.current &&
+        wobbleDropsRef.current < MAX_CONSECUTIVE_WOBBLE_DROPS &&
+        isGpsWobble(previous, point)
+      ) {
+        wobbleDropsRef.current += 1
+        if (traced) traced.dropReason = 'wobble'
+        return
+      }
+      wobbleDropsRef.current = 0
+      if (traced) traced.accepted = true
 
-        // A cold-start altitude on the very first fix: drop it once the
-        // second fix shows it was off (see utils/gpsElevation.js).
-        if (previous && pointsRef.current.length === 1)
-          pointsRef.current = [withoutFirstFixElevationJump(previous, point)]
-        pointsRef.current = [...pointsRef.current, point]
-        setPath(pointsRef.current)
-        // What the distance filter sees (the route keeps the raw `point`).
-        const filterFix = {
+      // A cold-start altitude on the very first fix: drop it once the
+      // second fix shows it was off (see utils/gpsElevation.js).
+      if (previous && pointsRef.current.length === 1)
+        pointsRef.current = [withoutFirstFixElevationJump(previous, point)]
+      pointsRef.current = [...pointsRef.current, point]
+      setPath(pointsRef.current)
+      // What the distance filter sees (the route keeps the raw `point`).
+      const filterFix = {
+        lat: point.lat,
+        lng: point.lng,
+        timestamp: point.timestamp,
+        accuracy: point.accuracy,
+        speed: point.speed,
+      }
+
+      if (previous && resumeJumpPendingRef.current) {
+        // The first fix after resume() - the real-world gap since the
+        // last pre-pause point (which may include real movement, e.g.
+        // walking at a water stop) never counts as run distance, but the
+        // route line still connects straight through it rather than
+        // showing a break. Recorded as an explicit JUMP/excluded segment
+        // (same shape a GPS teleport gets) so moderator review still
+        // shows what happened here instead of an unexplained silent gap.
+        // detectorRef.current was reset fresh in resume() - feeding it
+        // this point only primes its internal lastPoint/timing state,
+        // scoring nothing, the same as any run's very first fix.
+        resumeJumpPendingRef.current = false
+        segmentsRef.current.push(buildPauseResumeJumpSegment(previous, point))
+        // The distance filter starts over from here (still, at this spot).
+        distanceFilterRef.current?.rebase(filterFix)
+        detectorRef.current?.addGpsPoint({
           lat: point.lat,
           lng: point.lng,
           timestamp: point.timestamp,
           accuracy: point.accuracy,
-          speed: point.speed,
+          speedMps: point.speed,
+        })
+      } else if (!previous) {
+        // First fix of the run: just sets the distance filter's anchor.
+        distanceFilterRef.current?.process(filterFix)
+      } else if (previous && detectorRef.current) {
+        const result = detectorRef.current.addGpsPoint({
+          lat: point.lat,
+          lng: point.lng,
+          timestamp: point.timestamp,
+          accuracy: point.accuracy,
+          speedMps: point.speed,
+        })
+        const segment = result.segment
+        // Credited length of this hop. The filter sees EVERY accepted fix,
+        // whatever the detector returned (so its anchor, smoothing and
+        // timing never fall out of step); the detector only decides whether
+        // the hop is excluded. Raw lengths stay in the telemetry below.
+        const filtered = distanceFilterRef.current
+          ? distanceFilterRef.current.process(filterFix, {
+              secondsSinceStep: pedLiveRef.current
+                ? (point.timestamp - pedLastStepAtRef.current) / 1000
+                : detectorRef.current.secondsSinceStep(point.timestamp),
+            }).meters
+          : null
+        const creditedMeters =
+          filtered ?? (segment ? segment.distanceMeters : 0)
+        if (!segment && result.state !== VehicleState.DISCARDED) {
+          // No segment (e.g. a non-positive dt): the filter's credit still
+          // counts unless the run has been discarded.
+          distanceRef.current += creditedMeters
+          setDistance(distanceRef.current)
         }
-
-        if (previous && resumeJumpPendingRef.current) {
-          // The first fix after resume() - the real-world gap since the
-          // last pre-pause point (which may include real movement, e.g.
-          // walking at a water stop) never counts as run distance, but the
-          // route line still connects straight through it rather than
-          // showing a break. Recorded as an explicit JUMP/excluded segment
-          // (same shape a GPS teleport gets) so moderator review still
-          // shows what happened here instead of an unexplained silent gap.
-          // detectorRef.current was reset fresh in resume() - feeding it
-          // this point only primes its internal lastPoint/timing state,
-          // scoring nothing, the same as any run's very first fix.
-          resumeJumpPendingRef.current = false
-          segmentsRef.current.push(buildPauseResumeJumpSegment(previous, point))
-          // The distance filter starts over from here (still, at this spot).
-          distanceFilterRef.current?.rebase(filterFix)
-          detectorRef.current?.addGpsPoint({
-            lat: point.lat,
-            lng: point.lng,
-            timestamp: point.timestamp,
-            accuracy: point.accuracy,
-            speedMps: point.speed,
+        if (segment) {
+          segmentsRef.current.push({
+            fromTimestamp: previous.timestamp,
+            toTimestamp: point.timestamp,
+            distanceMeters: segment.distanceMeters,
+            kind: segment.kind,
+            excluded: segment.excluded,
           })
-        } else if (!previous) {
-          // First fix of the run: just sets the distance filter's anchor.
-          distanceFilterRef.current?.process(filterFix)
-        } else if (previous && detectorRef.current) {
-          const result = detectorRef.current.addGpsPoint({
-            lat: point.lat,
-            lng: point.lng,
-            timestamp: point.timestamp,
-            accuracy: point.accuracy,
-            speedMps: point.speed,
-          })
-          const segment = result.segment
-          // Credited length of this hop. The filter sees EVERY accepted fix,
-          // whatever the detector returned (so its anchor, smoothing and
-          // timing never fall out of step); the detector only decides whether
-          // the hop is excluded. Raw lengths stay in the telemetry below.
-          const filtered = distanceFilterRef.current
-            ? distanceFilterRef.current.process(filterFix, {
-                secondsSinceStep: pedLiveRef.current
-                  ? (point.timestamp - pedLastStepAtRef.current) / 1000
-                  : detectorRef.current.secondsSinceStep(point.timestamp),
-              }).meters
-            : null
-          const creditedMeters =
-            filtered ?? (segment ? segment.distanceMeters : 0)
-          if (!segment && result.state !== VehicleState.DISCARDED) {
-            // No segment (e.g. a non-positive dt): the filter's credit still
-            // counts unless the run has been discarded.
+          if (segment.kind !== SegmentKind.JUMP) {
+            traceMetersRef.current += segment.distanceMeters
+            traceSecondsRef.current +=
+              (point.timestamp - previous.timestamp) / 1000
+            if (segment.speedMps != null) {
+              maxSpeedMpsRef.current = Math.max(
+                maxSpeedMpsRef.current,
+                segment.speedMps
+              )
+            }
+          }
+          if (segment.excluded) {
+            if (segment.kind === SegmentKind.VEHICLE) {
+              vehicleExcludedMetersRef.current += creditedMeters
+            }
+            // Jump segments are discarded entirely - not real movement
+            // either direction, same philosophy as the backend's own
+            // filterTeleportingPoints.
+          } else {
             distanceRef.current += creditedMeters
             setDistance(distanceRef.current)
           }
-          if (segment) {
-            segmentsRef.current.push({
-              fromTimestamp: previous.timestamp,
-              toTimestamp: point.timestamp,
-              distanceMeters: segment.distanceMeters,
-              kind: segment.kind,
-              excluded: segment.excluded,
-            })
-            if (segment.kind !== SegmentKind.JUMP) {
-              traceMetersRef.current += segment.distanceMeters
-              traceSecondsRef.current +=
-                (point.timestamp - previous.timestamp) / 1000
-              if (segment.speedMps != null) {
-                maxSpeedMpsRef.current = Math.max(
-                  maxSpeedMpsRef.current,
-                  segment.speedMps
-                )
-              }
-            }
-            if (segment.excluded) {
-              if (segment.kind === SegmentKind.VEHICLE) {
-                vehicleExcludedMetersRef.current += creditedMeters
-              }
-              // Jump segments are discarded entirely - not real movement
-              // either direction, same philosophy as the backend's own
-              // filterTeleportingPoints.
-            } else {
-              distanceRef.current += creditedMeters
-              setDistance(distanceRef.current)
-            }
+        }
+        if (result.reclaimMeters > 0) {
+          // The detector needed a few seconds to recognise the vehicle:
+          // take back the distance it let through in the meantime.
+          // The detector measured that stretch in raw hops; scale it to
+          // what the filter actually credited.
+          const fs = distanceFilterRef.current?.getStats()
+          const scale =
+            fs && fs.rawMeters > 0
+              ? Math.min(1, fs.countedMeters / fs.rawMeters)
+              : 1
+          const reclaim = Math.min(
+            result.reclaimMeters * scale,
+            distanceRef.current
+          )
+          distanceRef.current -= reclaim
+          vehicleExcludedMetersRef.current += reclaim
+          setDistance(distanceRef.current)
+        }
+        if (result.state === VehicleState.DISCARDED) {
+          logEvent('vehicle', JSON.stringify(result.fired))
+          // Confirmed too fast: flag the run, keep every point, and carry
+          // on with a fresh detector so running counts again afterwards.
+          detectorRef.current = createVehicleDetector({
+            runStartedAtMs: () => startedAtRef.current?.getTime(),
+            hasMotionSensing: motionAvailableRef.current,
+            accessibilityMode: isAccessibilityModeEnabled(),
+          })
+          if (!vehicleFlaggedRef.current) {
+            vehicleFlaggedRef.current = true
+            setVehicleFlagged(true)
+            alertVehicleFlagged()
           }
-          if (result.reclaimMeters > 0) {
-            // The detector needed a few seconds to recognise the vehicle:
-            // take back the distance it let through in the meantime.
-            // The detector measured that stretch in raw hops; scale it to
-            // what the filter actually credited.
-            const fs = distanceFilterRef.current?.getStats()
-            const scale =
-              fs && fs.rawMeters > 0
-                ? Math.min(1, fs.countedMeters / fs.rawMeters)
-                : 1
-            const reclaim = Math.min(
-              result.reclaimMeters * scale,
-              distanceRef.current
-            )
-            distanceRef.current -= reclaim
-            vehicleExcludedMetersRef.current += reclaim
-            setDistance(distanceRef.current)
-          }
+          applyVehicleState(VehicleState.RUNNING, null)
+        } else {
           applyVehicleState(
             result.state,
             result.reason,
             result.warningSecondsLeft
           )
-          if (result.enteredVehicle) {
-            alertVehicleWarning()
-            if (!pausedRef.current) {
-              updateRunNotification({ title: VEHICLE_NOTIFICATION_HEADER })
-            }
-          } else if (
-            result.state === VehicleState.RUNNING &&
-            vehicleHeaderShownRef.current
-          ) {
-            updateRunNotification({ title: '' })
-          }
-          vehicleHeaderShownRef.current = result.state === VehicleState.VEHICLE
         }
-        metricsRef.current.observe(point.timestamp, distanceRef.current)
-        livePaceRef.current.addPoint(point.timestamp, distanceRef.current)
+        if (result.enteredVehicle) {
+          alertVehicleWarning()
+          if (!pausedRef.current) {
+            updateRunNotification({ title: VEHICLE_NOTIFICATION_HEADER })
+          }
+        } else if (
+          result.state === VehicleState.RUNNING &&
+          vehicleHeaderShownRef.current
+        ) {
+          updateRunNotification({ title: '' })
+        }
+        vehicleHeaderShownRef.current = result.state === VehicleState.VEHICLE
+      }
+      metricsRef.current.observe(point.timestamp, distanceRef.current)
+      livePaceRef.current.addPoint(point.timestamp, distanceRef.current)
 
-        saveActiveRun({
-          startedAt: startedAtRef.current.toISOString(),
-          eventId: eventIdRef.current,
-          clientRunId: clientRunIdRef.current,
-          challengeId: challengeIdRef.current,
-          clubWarId: clubWarIdRef.current,
-          isTraining: isTrainingRef.current,
-          isRaid: isRaidRef.current,
-          heroId: heroIdRef.current,
-          points: pointsRef.current,
-          distance: distanceRef.current,
-          paused: false,
-          pausedMs: pausedMsRef.current,
-          movingMs: Math.round(metricsRef.current.movingSeconds() * 1000),
-        })
-      },
-      (err) => {
+      saveActiveRun({
+        startedAt: startedAtRef.current.toISOString(),
+        eventId: eventIdRef.current,
+        clientRunId: clientRunIdRef.current,
+        challengeId: challengeIdRef.current,
+        clubWarId: clubWarIdRef.current,
+        isTraining: isTrainingRef.current,
+        isRaid: isRaidRef.current,
+        heroId: heroIdRef.current,
+        vehicleFlagged: vehicleFlaggedRef.current,
+        points: pointsRef.current,
+        distance: distanceRef.current,
+        paused: false,
+        pausedMs: pausedMsRef.current,
+        movingMs: Math.round(metricsRef.current.movingSeconds() * 1000),
+      })
+    }
+
+    // Only a refused permission ends the run. Anything else (no fix in time, a
+    // passing iOS / provider error) restarts the watch, with a growing wait.
+    const onError = (err) => {
+      if (watchCancelledRef.current) return
+      if (err.code === err.PERMISSION_DENIED) {
         clearTimers()
         wakeLock.release()
-        setStatus(
-          err.code === err.PERMISSION_DENIED ? 'permission-denied' : 'error'
-        )
-      },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
-    ).then((id) => {
-      if (watchCancelledRef.current) {
-        clearWatch(id)
+        setStatus('permission-denied')
         return
       }
-      watchIdRef.current = id
-      if (pendingNotifyRef.current) {
-        startRunNotification({
-          ...pendingNotifyRef.current,
-          title: notifyTitle(),
+      if (retryTimerRef.current != null) return
+      const delay =
+        GPS_RETRY_DELAYS_MS[
+          Math.min(retryCountRef.current, GPS_RETRY_DELAYS_MS.length - 1)
+        ]
+      retryCountRef.current += 1
+      retryTimerRef.current = setTimeout(() => {
+        retryTimerRef.current = null
+        // The new watch takes the notification over; put the run's one back.
+        pendingNotifyRef.current = {
+          elapsedMs:
+            computeRunDurationSeconds(
+              startedAtRef.current.getTime(),
+              Date.now(),
+              pausedMsRef.current
+            ) * 1000,
+          distanceMeters: distanceRef.current,
+          paceLabel: null,
+        }
+        openWatch()
+      }, delay)
+    }
+
+    const openWatch = () => {
+      const seq = ++watchSeqRef.current
+      watchPosition(onFix, onError, {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: 15000,
+      })
+        .then((id) => {
+          if (watchCancelledRef.current || seq !== watchSeqRef.current) {
+            clearWatch(id)
+            return
+          }
+          // The failed watch is removed only now, so the Android foreground
+          // service never stops in between.
+          if (watchIdRef.current != null) clearWatch(watchIdRef.current)
+          watchIdRef.current = id
+          if (pendingNotifyRef.current) {
+            startRunNotification({
+              ...pendingNotifyRef.current,
+              title: notifyTitle(),
+            })
+            pendingNotifyRef.current = null
+          }
         })
-        pendingNotifyRef.current = null
-      }
-    })
+        .catch(onError)
+    }
+    openWatch()
   }, [clearTimers, wakeLock, armMotionSensing, applyVehicleState])
 
   // Resumes a run that was already in progress when this component mounted —
@@ -805,9 +896,11 @@ export function useRunTracker() {
   // Note: the vehicle-detection state machine itself is NOT persisted across
   // a refresh (only points/distance are) - a resumed run's anti-cheat
   // tracking restarts clean from RUNNING.
-  useEffect(() => {
+  const restore = () => {
     const saved = loadActiveRun()
     if (!saved || !('geolocation' in navigator)) return
+    // Another account's run (or signed out): leave it for its owner.
+    if (saved.userId != null && getUser()?.id !== saved.userId) return
 
     if (saved.stopped) {
       // An indoor run legitimately has no points (treadmill, no GPS).
@@ -817,9 +910,7 @@ export function useRunTracker() {
       }
       const savedStartedAt = new Date(saved.startedAt)
       const savedEndedAt = new Date(saved.endedAt)
-      setDistance(saved.distance || 0)
-      setElapsedSeconds(saved.duration ?? 0)
-      setPendingRun({
+      handOver({
         eventId: saved.eventId ?? null,
         clientRunId: saved.clientRunId ?? null,
         challengeId: saved.challengeId ?? null,
@@ -848,10 +939,21 @@ export function useRunTracker() {
         stepsSource: saved.stepsSource ?? null,
         distanceSource: saved.distanceSource ?? null,
         disputes: saved.disputes ?? [],
+        suspectedVehicle: saved.suspectedVehicle,
+        vehicleFlagged: saved.vehicleFlagged ?? false,
       })
       return
     }
 
+    // Too old to carry on with: closed off at its last point and queued.
+    if (isAbandonedRun(saved)) {
+      if (saved.points?.length) handOver(runFromStored(saved))
+      else clearActiveRun()
+      return
+    }
+
+    vehicleFlaggedRef.current = saved.vehicleFlagged ?? false
+    setLiveRun(saved.clientRunId)
     pointsRef.current = saved.points || []
     distanceRef.current = saved.distance || 0
     startedAtRef.current = new Date(saved.startedAt)
@@ -868,6 +970,7 @@ export function useRunTracker() {
     firstFixSeenAtRef.current = null
     metricsRef.current.reset()
     detectorRef.current = createVehicleDetector({
+      runStartedAtMs: () => startedAtRef.current?.getTime(),
       hasMotionSensing: true,
       accessibilityMode: isAccessibilityModeEnabled(),
     })
@@ -896,6 +999,19 @@ export function useRunTracker() {
       distanceRef.current,
       saved.movingMs || 0
     )
+    // Seed the fresh filter with the last saved point, so the time the app was
+    // gone is credited like any signal gap instead of as nothing. Not for a
+    // paused run: resume() starts the filter over from the next fix.
+    const lastSaved = pointsRef.current[pointsRef.current.length - 1]
+    if (lastSaved && !saved.paused) {
+      distanceFilterRef.current.process({
+        lat: lastSaved.lat,
+        lng: lastSaved.lng,
+        timestamp: lastSaved.timestamp,
+        accuracy: lastSaved.accuracy,
+        speed: lastSaved.speed,
+      })
+    }
 
     // A paused run needs an explicit tap (resume(), below) to re-arm
     // geolocation rather than silently restarting it - most browsers want
@@ -948,8 +1064,17 @@ export function useRunTracker() {
       paceLabel: null,
     }
     beginWatch()
-    // Runs once on mount only — beginWatch is stable across the run's lifetime via its own deps.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }
+  const restoreRef = useRef(restore)
+  restoreRef.current = restore
+  // On mount, and again after a sign-in (a signed-out app leaves the run be).
+  useEffect(() => {
+    restoreRef.current()
+    const onAuth = () => {
+      if (statusRef.current === 'idle') restoreRef.current()
+    }
+    window.addEventListener(AUTH_CHANGED_EVENT, onAuth)
+    return () => window.removeEventListener(AUTH_CHANGED_EVENT, onAuth)
   }, [])
 
   const start = useCallback(
@@ -968,6 +1093,33 @@ export function useRunTracker() {
         return
       }
 
+      // A recorded run still in the slot is never written over: it is queued
+      // first, and this start is refused until that has happened.
+      const held = loadActiveRun()
+      const heldBy = held ? (held.userId ?? getUser()?.id) : null
+      const unsent =
+        heldBy != null && (held.stopped || held.points?.length)
+          ? runFromStored(held)
+          : null
+      if (unsent && localShortfall(unsent)) {
+        // Ask about it first. (Another account's too-short run is let go.)
+        if (heldBy === getUser()?.id) {
+          setPendingRun(unsent)
+          return false
+        }
+      } else if (unsent) {
+        queueFinishedRun(unsent, { userId: heldBy })
+          .then(() => releaseActiveRun(held.clientRunId))
+          .then(() => {
+            setPendingRun(null)
+            requestUpload()
+          })
+          .catch((e) => console.warn('[run] could not queue the last run', e))
+        setRunIssue(PREVIOUS_RUN_ISSUE)
+        return false
+      }
+
+      vehicleFlaggedRef.current = false
       pointsRef.current = []
       distanceRef.current = 0
       fixCountRef.current = 0
@@ -989,6 +1141,7 @@ export function useRunTracker() {
       firstFixSeenAtRef.current = null
       metricsRef.current.reset()
       detectorRef.current = createVehicleDetector({
+        runStartedAtMs: () => startedAtRef.current?.getTime(),
         hasMotionSensing: true,
         accessibilityMode: isAccessibilityModeEnabled(),
       })
@@ -1005,10 +1158,11 @@ export function useRunTracker() {
       applyVehicleState(VehicleState.RUNNING, null)
       resetVehicleAlertCooldown()
       vehicleHeaderShownRef.current = false
-      setVehicleDiscarded(false)
+      setVehicleFlagged(false)
       startedAtRef.current = new Date()
       eventIdRef.current = eventId ?? null
       clientRunIdRef.current = newClientRunId()
+      setLiveRun(clientRunIdRef.current)
       challengeIdRef.current = challengeId
       clubWarIdRef.current = clubWarId
       isTrainingRef.current = isTraining
@@ -1073,8 +1227,94 @@ export function useRunTracker() {
       stepsSource: result.stepsSource ?? null,
       distanceSource: result.distanceSource ?? null,
       disputes: result.disputes,
+      suspectedVehicle: result.suspectedVehicle,
+      vehicleFlagged: result.vehicleFlagged ?? false,
     })
   }, [])
+
+  // The pedometer's final count for a run just stopped: the refined run, or
+  // the run as it was.
+  const refineSteps = useCallback(
+    async (run) => {
+      const res = await Promise.race([
+        readPedometer(run.startedAt.getTime()),
+        new Promise((r) => setTimeout(r, PEDOMETER_WAIT_MS)),
+      ]).catch(() => null)
+      stopPedometer()
+      if (res?.steps == null) return run
+      const refined = resolveSteps(res.steps)
+      const next = {
+        ...run,
+        stepCount: refined.steps,
+        stepsSource: refined.source,
+      }
+      next.suspectedVehicle = run.vehicleFlagged || suspectedVehicle(next)
+      return next
+    },
+    [resolveSteps]
+  )
+
+  // The slot copy is written (synchronously) by persistStopped; this moves the
+  // run into the outbox and frees the slot once that write is confirmed.
+  // `steps` = read the pedometer's final count before asking for the upload.
+  const handOver = useCallback(
+    (run, { steps = false } = {}) => {
+      const owner =
+        loadActiveRun()?.userId ?? getUser()?.id ?? run.userId ?? null
+      setDistance(run.distance || 0)
+      setElapsedSeconds(run.duration ?? 0)
+      // Stays in the slot: nobody to file it under, or it can't be written.
+      const keep = () => {
+        setPendingRun(run)
+        if (!steps) return
+        refineSteps(run).then((latest) => {
+          if (latest === run || loadActiveRun() == null) return
+          persistStopped(latest)
+          setPendingRun((p) => (p === run ? latest : p))
+        })
+      }
+      // Too short: never queued, only the player's Discard removes it.
+      if (owner == null || localShortfall(run)) {
+        keep()
+        return
+      }
+      setPendingRun(null)
+      queueFinishedRun(run, { userId: owner })
+        .then(async (record) => {
+          await releaseActiveRun(record.clientRunId)
+          let latest = run
+          if (steps) {
+            latest = await refineSteps(run)
+            if (latest !== run) {
+              await patchQueuedRun(record.clientRunId, {
+                payload: {
+                  steps: stepsForPayload(latest),
+                  stepsSource: latest.stepsSource ?? undefined,
+                  suspectedVehicle: latest.suspectedVehicle ?? undefined,
+                },
+                summary: { steps: stepsForPayload(latest) ?? null },
+              })
+            }
+          }
+          setDistance(0)
+          setElapsedSeconds(0)
+          setMovingSeconds(0)
+          setPath([])
+          setFinished({ run: latest, record })
+          requestUpload()
+        })
+        .catch((e) => {
+          console.warn('[run] could not queue the finished run', e)
+          keep()
+        })
+    },
+    [refineSteps, persistStopped]
+  )
+
+  const retryPendingRun = useCallback(() => {
+    if (pendingRun) handOver(pendingRun)
+  }, [pendingRun, handOver])
+  const clearFinished = useCallback(() => setFinished(null), [])
 
   // stop({ discard: true }): the run is being thrown away - same teardown (GPS
   // watcher, timers, wake lock, notification, pedometer first), but nothing is
@@ -1176,8 +1416,12 @@ export function useRunTracker() {
         stepsSource: stepSelection.source,
         disputes: disputesRef.current,
       }
-      // Whole-run audit flag (fast on average, no running gait); null = unknown.
-      result.suspectedVehicle = suspectedVehicle(result)
+      // Whole-run audit flag (fast on average, no running gait, or confirmed
+      // over-speed on the way); null = unknown.
+      result.vehicleFlagged = vehicleFlaggedRef.current
+      result.suspectedVehicle =
+        result.vehicleFlagged || suspectedVehicle(result)
+      setLiveRun(null)
       // Calibration log (debug flag only, off by default): raw vs credited
       // length, fixes held as drift, accuracy histogram - for tuning
       // DISTANCE_FILTER_CONFIG against real-phone runs.
@@ -1195,55 +1439,38 @@ export function useRunTracker() {
       }
       applyVehicleState(VehicleState.RUNNING, null)
 
+      pedLiveRef.current = false
+      const readSteps =
+        !discarding && pedStatusRef.current.permission === 'granted'
+      let handed = false
       if (discarding) {
-        // Never written to disk, never shown as a pending run.
+        // The player's own Discard: the recording goes, for good.
+        clearActiveRun()
         setPendingRun(null)
         setRunIssue(null)
       } else if (result.points.length === 0) {
-        // Nothing worth retrying — clear rather than leaving an empty pending record behind.
+        // Nothing was recorded - clear rather than leaving an empty record.
         clearActiveRun()
         setPendingRun(null)
         setRunIssue(describeGpsShortfall(result))
       } else {
         persistStopped(result)
-        setPendingRun(result)
+        handOver(result, { steps: readSteps })
+        handed = true
       }
-
-      // The phone's count can lag the last second or two: read it once more and
-      // update the run waiting to be saved (long before anyone taps Submit).
-      pedLiveRef.current = false
-      const stoppedAtMs = startedAt.getTime()
-      if (pedStatusRef.current.permission === 'granted') {
-        readPedometer(stoppedAtMs)
-          .then((res) => {
-            if (discarding || res?.steps == null || result.points.length === 0)
-              return
-            // The run may have been discarded or submitted while the pedometer
-            // was being read: re-saving it now would resurrect it as an
-            // unfinished run on the next app open.
-            const onDisk = loadActiveRun()
-            if (!onDisk?.stopped || onDisk.clientRunId !== result.clientRunId)
-              return
-            const refined = resolveSteps(res.steps)
-            const updated = {
-              ...result,
-              stepCount: refined.steps,
-              stepsSource: refined.source,
-            }
-            updated.suspectedVehicle = suspectedVehicle(updated)
-            persistStopped(updated)
-            setPendingRun((p) =>
-              p && p.clientRunId === result.clientRunId ? updated : p
-            )
-          })
-          .finally(() => stopPedometer())
-      } else {
-        stopPedometer()
-      }
+      // handOver() reads the final step count and stops the pedometer itself.
+      if (!handed || !readSteps) stopPedometer()
 
       return result
     },
-    [clearTimers, wakeLock, applyVehicleState, resolveSteps, persistStopped]
+    [
+      clearTimers,
+      wakeLock,
+      applyVehicleState,
+      resolveSteps,
+      persistStopped,
+      handOver,
+    ]
   )
 
   // Resolves once both stores (localStorage + IndexedDB mirror) are cleared and
@@ -1258,22 +1485,7 @@ export function useRunTracker() {
     return cleared
   }, [])
 
-  // The vehicle warning ran out: the run is thrown away - stopped, nothing
-  // saved or submitted (no XP, no territory) - and a clear message stays up
-  // until the player dismisses it. Applies to every mode, Training included.
-  useEffect(() => {
-    if (vehicleState !== VehicleState.DISCARDED) return
-    if (statusRef.current !== 'tracking') return
-    stop({ discard: true })
-    clearPendingRun()
-    setVehicleDiscarded(true)
-    alertVehicleDiscarded()
-  }, [vehicleState, stop, clearPendingRun])
-
-  const dismissVehicleDiscarded = useCallback(
-    () => setVehicleDiscarded(false),
-    []
-  )
+  const dismissVehicleFlagged = useCallback(() => setVehicleFlagged(false), [])
 
   // Training-only (other modes never call this - see GamePage's run panel,
   // which only ever shows a Pause button there). Stops watchPosition and the
@@ -1315,6 +1527,7 @@ export function useRunTracker() {
       isTraining: isTrainingRef.current,
       isRaid: isRaidRef.current,
       heroId: heroIdRef.current,
+      vehicleFlagged: vehicleFlaggedRef.current,
       points: pointsRef.current,
       distance: distanceRef.current,
       paused: true,
@@ -1351,6 +1564,7 @@ export function useRunTracker() {
     // evidence it had built up shouldn't carry across the gap - same reset
     // start() already does for a brand new run.
     detectorRef.current = createVehicleDetector({
+      runStartedAtMs: () => startedAtRef.current?.getTime(),
       hasMotionSensing: motionAvailableRef.current,
       accessibilityMode: isAccessibilityModeEnabled(),
     })
@@ -1374,9 +1588,9 @@ export function useRunTracker() {
   const adoptRun = useCallback(
     (result) => {
       persistStopped(result)
-      setPendingRun(result)
+      handOver(result)
     },
-    [persistStopped]
+    [persistStopped, handOver]
   )
 
   // A look at the run's numbers RIGHT NOW, straight from the refs: no state, no
@@ -1421,13 +1635,16 @@ export function useRunTracker() {
     backgroundGapSeconds,
     dismissBackgroundGap,
     pendingRun,
+    retryPendingRun,
+    finished,
+    clearFinished,
     clearPendingRun,
     adoptRun,
     vehicleState,
     vehicleReason,
     vehicleWarningDeadline,
-    vehicleDiscarded,
-    dismissVehicleDiscarded,
+    vehicleFlagged,
+    dismissVehicleFlagged,
     runIssue,
     clearRunIssue,
     suspectDismissed,

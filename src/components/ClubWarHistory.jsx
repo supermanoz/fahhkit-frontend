@@ -449,10 +449,17 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
                       <span className="club-war-history-badges">
                         <ClubBadge
                           name={w.myClubName}
+                          clubId={w.myClubId}
+                          war
                           size={30}
                           className="club-war-history-badge-mine"
                         />
-                        <ClubBadge name={w.opponentClubName} size={30} />
+                        <ClubBadge
+                          name={w.opponentClubName}
+                          clubId={w.opponentClubId}
+                          war
+                          size={30}
+                        />
                       </span>
                       <span className="game-row-info">
                         <span className="game-row-name club-name">
@@ -554,7 +561,12 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
             </span>
             <div className="club-war-vs">
               <div className="club-war-side">
-                <ClubBadge name={detail.myClubName} size={56} />
+                <ClubBadge
+                  name={detail.myClubName}
+                  clubId={detail.myClubId}
+                  war
+                  size={56}
+                />
                 <span className="game-row-name club-name">
                   {detail.myClubName}
                 </span>
@@ -564,7 +576,12 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
               </div>
               <span className="game-card-title club-war-vs-label">VS</span>
               <div className="club-war-side">
-                <ClubBadge name={detail.opponentClubName} size={56} />
+                <ClubBadge
+                  name={detail.opponentClubName}
+                  clubId={detail.opponentClubId}
+                  war
+                  size={56}
+                />
                 <span className="game-row-name club-name">
                   {detail.opponentClubName}
                 </span>
@@ -585,12 +602,14 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
             {[
               {
                 key: 'mine',
+                clubId: detail.myClubId,
                 name: detail.myClubName,
                 score: detail.myScore,
                 list: detail.myParticipants,
               },
               {
                 key: 'opponent',
+                clubId: detail.opponentClubId,
                 name: detail.opponentClubName,
                 score: detail.opponentScore,
                 list: detail.opponentParticipants,
@@ -603,7 +622,12 @@ export default function ClubWarHistory({ userId, onClose, onViewProfile }) {
                   className="game-card game-card-dark club-war-history-squad"
                 >
                   <div className="club-war-history-squad-head">
-                    <ClubBadge name={squad.name} size={28} />
+                    <ClubBadge
+                      name={squad.name}
+                      clubId={squad.clubId}
+                      war
+                      size={28}
+                    />
                     <span className="club-war-history-squad-name club-name">
                       {squad.name}
                     </span>

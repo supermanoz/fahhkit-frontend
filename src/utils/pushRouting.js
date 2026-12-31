@@ -30,6 +30,10 @@ export function resolvePendingTap(pendingData, { isAuthed, gameReady }) {
   return routeForPush(pendingData)
 }
 
+// RAID_PUBLISHED / RAID_STARTING_SOON / RAID_STARTED. Such a push shows in the
+// app only while a raid really is open.
+export const isRaidPush = (data) => String(data?.type).startsWith('RAID_')
+
 // Text for the in-app toast shown when a push arrives while the app is open.
 export function foregroundToastText(notification) {
   const title = notification?.title?.trim()

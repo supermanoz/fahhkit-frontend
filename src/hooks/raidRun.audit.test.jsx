@@ -32,7 +32,7 @@ vi.mock('../utils/runNotification', () => ({
 vi.mock('../utils/vehicleAlerts', () => ({
   VEHICLE_NOTIFICATION_HEADER: 'Vehicle detected',
   alertVehicleWarning: vi.fn(),
-  alertVehicleDiscarded: vi.fn(),
+  alertVehicleFlagged: vi.fn(),
   resetVehicleAlertCooldown: vi.fn(),
 }))
 vi.mock('../state/raidStore', () => ({
@@ -256,7 +256,9 @@ function analyse(rows) {
     const b = rows[i]
     if (b.dist < a.dist - 1e-6) issues.push(`km decreased at ${b.t}s`)
     if (b.moving < a.moving - 1e-6) rawTimeDrops += 1
-    if (b.damage < a.damage - 0.05)
+    // The boss scores the run's average pace, so a slowing run loses a little
+    // damage (a point or two early on); a bigger jump down would mean the estimate itself broke.
+    if (b.damage < a.damage - 2)
       issues.push(`damage decreased at ${b.t}s (${a.damage}->${b.damage})`)
     if (b.hp > a.hp + 1e-9) issues.push(`HP bar moved back at ${b.t}s`)
     if (a.pace != null && b.pace != null)

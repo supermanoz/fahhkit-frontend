@@ -7,7 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, renderHook } from '@testing-library/react'
 
 const api = vi.hoisted(() => ({ getLatestRaid: vi.fn() }))
-vi.mock('../api/raid', () => api)
+vi.mock('../api/raid', async () => {
+  const { raidApiExtras } = await import('../test/raidApiMock')
+  return { ...raidApiExtras(api.getLatestRaid), ...api }
+})
 const toast = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('../game/ui/Toast', () => ({ useToast: () => toast }))
 
@@ -19,7 +22,7 @@ import {
   useRaidLiveEventId,
 } from './useRaid'
 import { getRaidSnapshot, resetRaid } from '../state/raidStore'
-import { isChipVisible } from '../utils/raidState'
+import { raidPhase } from '../utils/raidVisibility'
 import { RAID_ENABLED } from '../config/features'
 
 const MIN = 60_000
@@ -32,6 +35,7 @@ const setHidden = (hidden) => {
 }
 
 beforeEach(() => {
+  globalThis.localStorage?.clear()
   vi.useFakeTimers()
   vi.clearAllMocks()
   resetRaid()
@@ -93,7 +97,7 @@ describe.each(FAILURES)('no raid: %s', (_name, arrange) => {
     const { result } = renderHook(() => useRaid('u1', true))
     await act(async () => {})
     expect(result.current.raid).toBeNull()
-    expect(isChipVisible(result.current.raid)).toBe(false)
+    expect(raidPhase(result.current.raid)).toBeNull()
     expect(live.result.current).toBeNull() // no socket raid subscription
     expect(toast.push).not.toHaveBeenCalled()
     expect(getRaidSnapshot().raid).toBeNull()

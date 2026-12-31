@@ -8,9 +8,11 @@ import {
   resolveFileUrl,
 } from '../api/client'
 import { useCurrentUser } from '../hooks/useCurrentUser'
+import { useRaidPeek } from '../hooks/useRaid'
 import { useEventRegistrationStatuses } from '../hooks/useRegisteredEvents'
 import { useEventRegistration } from '../hooks/useEventRegistration'
 import Navbar from '../components/Navbar'
+import RaidCountdown from '../components/raid/RaidCountdown'
 import Footer from '../components/Footer'
 import Carousel from '../components/Carousel'
 import TermsAgreement from '../components/TermsAgreement'
@@ -27,6 +29,8 @@ export default function EventDetailPage() {
   const { user, isAuthed, loading: userLoading } = useCurrentUser()
   const registrationStatuses = useEventRegistrationStatuses()
   const [event, setEvent] = useState(null)
+  // Raid block: only while this event is the open raid, or for 24 h after.
+  const { raid: visibleRaid } = useRaidPeek(user?.id, event?.type === 'RAID')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [confirmingCancel, setConfirmingCancel] = useState(false)
@@ -158,6 +162,8 @@ export default function EventDetailPage() {
     </div>
   ) : null
 
+  const raidShown = event?.type === 'RAID' && visibleRaid?.eventId === event.id
+
   return (
     <div className="event-detail-page">
       <Navbar />
@@ -221,7 +227,7 @@ export default function EventDetailPage() {
                     the boss (currentScore) until it hits targetScore. The
                     backend tallies it on a schedule, so this is as of the
                     last page load. */}
-                {event.type === 'RAID' && event.targetScore > 0 && (
+                {raidShown && event.targetScore > 0 && (
                   <div className="event-raid">
                     <div className="event-raid-head">
                       <span>
@@ -252,6 +258,12 @@ export default function EventDetailPage() {
                         }}
                       />
                     </div>
+                    {!event.raidDefeatedAt && (
+                      <RaidCountdown
+                        startsAt={event.date}
+                        endsAt={event.raidEndsAt}
+                      />
+                    )}
                     {!event.raidDefeatedAt && (
                       <p className="event-raid-note">
                         Every registered runner&apos;s run chips away at it.

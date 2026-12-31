@@ -34,7 +34,12 @@ describe('env files: one source of truth', () => {
   })
   it('only the backend differs (site URL and other settings untouched)', () => {
     const diff = Object.keys(prodEnv).filter((k) => prodEnv[k] !== testEnv[k])
-    expect(diff.sort()).toEqual(['VITE_API_BASE_URL', 'VITE_BACKEND_TARGET'])
+    expect(diff.sort()).toEqual([
+      'VITE_API_BASE_URL',
+      'VITE_BACKEND_TARGET',
+      // Production images live in Storj; test keeps its own file host.
+      'VITE_FILE_BASE_URL',
+    ])
   })
 })
 

@@ -319,7 +319,8 @@ export default function PvpResultPopup({
               )}
               {showOwn && !view.valid && (
                 <span className="pvp-pr-note">
-                  {INVALID_COPY[view.invalidReason] ||
+                  {view.reasonText ||
+                    INVALID_COPY[view.invalidReason] ||
                     'This run didn’t count for the race.'}
                 </span>
               )}

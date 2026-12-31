@@ -7,7 +7,9 @@ import {
   subscribeRaid,
   takeRaidPaymentReturn,
 } from '../state/raidStore'
-import { isRaidLive, msUntilLocalMidnight } from '../utils/raidState'
+import { isRaidLive, msUntilNepalMidnight } from '../utils/raidState'
+import { fightableRaid, raidPhase } from '../utils/raidVisibility'
+import { useRaidPending, withPending } from '../utils/raidPending'
 import { visibleInterval } from '../utils/visibleInterval'
 import { onAppActivityChange } from '../utils/appActivity'
 import { pruneAttackMarkers } from '../utils/raidAttackMarker'
@@ -89,9 +91,44 @@ export function useRaid(userId, active = true) {
   const mine = on && snap.userId === userId
   return {
     raid: mine ? snap.raid : null,
+    claim: mine ? snap.claim : null,
     loaded: mine && snap.loaded,
     refresh,
   }
+}
+
+const visibility = (held) => {
+  const phase = raidPhase(held)
+  return {
+    raid: phase ? held : null,
+    phase,
+    openRaid: fightableRaid(held),
+  }
+}
+
+// THE gate every raid surface goes through (utils/raidVisibility.js):
+//   raid      the raid to show (open, or closed under 24 h) or null
+//   phase     'open' | 'grace' | null
+//   openRaid  the raid a new run may be logged against, or null
+//   claim     a raid with an unclaimed reward, whatever its age, or null
+export function useRaidVisibility(userId, active = true) {
+  const feed = useRaid(userId, active)
+  // Re-render as time passes, so a window closing takes the UI with it.
+  useRaidClock(Boolean(feed.raid))
+  // Finished runs the server's HP does not show yet (utils/raidPending.js).
+  const pending = useRaidPending(userId)
+  return { ...feed, ...visibility(withPending(feed.raid, pending)) }
+}
+
+// The same answer for a website page that only needs to know: one read, no
+// polling, never empties the store.
+export function useRaidPeek(userId, enabled = true) {
+  const snap = useSyncExternalStore(subscribeRaid, getRaidSnapshot)
+  const on = RAID_ENABLED && enabled && Boolean(userId)
+  useEffect(() => {
+    if (on) refreshRaid(userId)
+  }, [on, userId])
+  return visibility(on && snap.userId === userId ? snap.raid : null)
 }
 
 // The raid worth a live socket topic: only while one is live (a finished raid
@@ -121,7 +158,7 @@ export function useRaidClock(active = true) {
       midnight = setTimeout(() => {
         setNow(Date.now())
         armMidnight()
-      }, msUntilLocalMidnight() + 250)
+      }, msUntilNepalMidnight() + 250)
     }
     armMidnight()
     return () => {

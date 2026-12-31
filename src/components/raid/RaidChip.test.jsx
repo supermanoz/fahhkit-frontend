@@ -154,12 +154,12 @@ describe('RaidChip', () => {
     )
   })
 
-  it('no portrait: the built-in placeholder; a real url: one <img> that falls back if it breaks', () => {
+  it('no portrait: the Phantom head; a real url: one <img> that falls back if it breaks', () => {
     const { rerender } = render(
       <RaidChip raid={raid()} now={NOW} onOpen={() => {}} />
     )
     expect(chip().querySelector('img')).toBeNull()
-    expect(chip().querySelector('svg.raid-chip-art')).toBeTruthy()
+    expect(chip().querySelector('.boss-phantom.raid-chip-art')).toBeTruthy()
     rerender(
       <RaidChip
         raid={raid({
@@ -173,6 +173,6 @@ describe('RaidChip', () => {
     expect(img.getAttribute('src')).toBe('https://x.test/w.webp')
     fireEvent.error(img)
     expect(chip().querySelector('img')).toBeNull()
-    expect(chip().querySelector('svg.raid-chip-art')).toBeTruthy()
+    expect(chip().querySelector('.boss-phantom.raid-chip-art')).toBeTruthy()
   })
 })

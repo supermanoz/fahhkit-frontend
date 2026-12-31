@@ -1,8 +1,10 @@
 // Tiny promise wrapper over IndexedDB for the offline stores: `activeRun` (a
 // durable mirror of the in-progress run), `outbox` (finished runs waiting to
-// upload, keyed by clientRunId) and `tiles` (the map cache). Falls back to an
-// in-memory Map when IndexedDB is unavailable (unit tests, some private modes),
-// so callers never branch on it.
+// upload, keyed by clientRunId) and `tiles` (the map cache). When IndexedDB
+// does not exist (unit tests, some private modes) an in-memory Map stands in,
+// marked `volatile`.
+import { logEventOnce } from './crashLog'
+
 const DB_NAME = 'fahhkit-offline'
 const DB_VERSION = 2
 export const STORE_ACTIVE = 'activeRun'
@@ -34,7 +36,10 @@ export function createMemoryDb() {
   }
 }
 
-function openIdb() {
+// A request that never answers (seen on iOS WebKit) counts as a failure.
+const OP_TIMEOUT_MS = 8000
+
+function openIdb(onLost) {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION)
     req.onupgradeneeded = () => {
@@ -46,20 +51,56 @@ function openIdb() {
       if (!db.objectStoreNames.contains(STORE_TILES))
         db.createObjectStore(STORE_TILES)
     }
-    req.onsuccess = () => resolve(req.result)
+    req.onsuccess = () => {
+      const db = req.result
+      db.onclose = onLost
+      db.onversionchange = () => {
+        db.close()
+        onLost()
+      }
+      resolve(db)
+    }
     req.onerror = () => reject(req.error)
   })
 }
 
-function wrap(dbPromise) {
-  const tx = async (store, mode, fn) => {
-    const db = await dbPromise
-    return new Promise((resolve, reject) => {
-      const t = db.transaction(store, mode)
-      const out = fn(t.objectStore(store))
-      t.oncomplete = () => resolve(out?.result)
-      t.onerror = () => reject(t.error)
-      t.onabort = () => reject(t.error)
+function withDeadline(promise) {
+  let timer
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('IndexedDB timed out')),
+        OP_TIMEOUT_MS
+      )
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
+// The connection is opened on demand and dropped after any failure, so the
+// next call tries a fresh one instead of staying broken for the session.
+function wrap() {
+  let dbPromise = null
+  const reset = () => {
+    dbPromise = null
+  }
+  const tx = (store, mode, fn) => {
+    dbPromise ??= openIdb(reset)
+    return withDeadline(
+      dbPromise.then(
+        (db) =>
+          new Promise((resolve, reject) => {
+            const t = db.transaction(store, mode)
+            const out = fn(t.objectStore(store))
+            t.oncomplete = () => resolve(out?.result)
+            t.onerror = () => reject(t.error)
+            t.onabort = () => reject(t.error)
+          })
+      )
+    ).catch((e) => {
+      logEventOnce('idb', `${mode} ${store} failed: ${e?.name}: ${e?.message}`)
+      reset()
+      throw e
     })
   }
   return {
@@ -76,30 +117,27 @@ let instance = null
 export function getDb() {
   if (instance) return instance
   if (typeof indexedDB === 'undefined') {
-    instance = createMemoryDb()
+    // `volatile`: a write here does not survive the app closing.
+    instance = { ...createMemoryDb(), volatile: true }
   } else {
-    const db = wrap(openIdb())
-    // If IndexedDB errors at runtime (e.g. blocked in a private window), fall
-    // back to memory for the rest of the session instead of losing the run in
-    // flight: callers still get answers, just non-durable.
+    const db = wrap()
     const mem = createMemoryDb()
-    let broken = false
+    // Runs (outbox, active run) NEVER fall back to memory silently: the error
+    // reaches the caller, which keeps its own durable copy (utils/runOutbox.js).
+    // Only the map tile cache does.
     const guard =
       (name) =>
-      async (...args) => {
-        if (broken) return mem[name](...args)
+      async (store, ...args) => {
         try {
-          return await db[name](...args)
+          return await db[name](store, ...args)
         } catch (e) {
+          if (store !== STORE_TILES) throw e
           console.warn('[offline] IndexedDB failed, using memory', e)
-          broken = true
-          return mem[name](...args)
+          return mem[name](store, ...args)
         }
       }
     instance = {
-      get kind() {
-        return broken ? 'memory' : 'indexeddb'
-      },
+      kind: 'indexeddb',
       get: guard('get'),
       put: guard('put'),
       del: guard('del'),

@@ -6,7 +6,7 @@ import {
 } from '../api/store'
 import { getUser } from '../api/client'
 import { isAppActive, onAppActivityChange } from '../utils/appActivity'
-import { sortMedalsDefault } from './getMedalArt'
+import { getMedalArt, sortMedalsDefault } from './getMedalArt'
 
 // My medals: everything I own (category MEDAL) plus the saved showcase, and
 // the list actually shown (`shown`). Cached in memory; re-read on app resume
@@ -14,6 +14,7 @@ import { sortMedalsDefault } from './getMedalArt'
 // season ends.
 
 export const SHOWCASE_MAX = 5
+export const DEFAULT_SHOWN = 3
 const STALE_MS = 3 * 60_000
 
 let state = {
@@ -38,8 +39,10 @@ export function computeShown(owned, savedIds) {
   const byId = new Map(owned.map((o) => [storeIdOf(o), o]))
   const saved = savedIds.map((id) => byId.get(id)).filter(Boolean)
   if (saved.length) return saved.slice(0, SHOWCASE_MAX)
-  // Never saved (or cleared): default order.
-  return sortMedalsDefault(owned.map((o) => o)).slice(0, SHOWCASE_MAX)
+  // Never saved (or cleared): the top season awards, as the server picks them
+  // for other players' profiles.
+  const awards = owned.filter((o) => getMedalArt(o).rank != null)
+  return sortMedalsDefault(awards).slice(0, DEFAULT_SHOWN)
 }
 
 // Sort helper works on either shape (getMedalArt unwraps storeItem).

@@ -3,6 +3,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import AnimatedSprite from './AnimatedSprite'
 import { resolveEmoteAsset } from '../utils/emotes'
 import { getHeroSprite } from '../utils/heroSprites'
+import { isPosterReady, preloadPoster } from '../utils/posterCache'
 
 // One leaderboard-podium hero: the player's equipped emote on a loop, or the
 // hero's idle pose when they have none (or it's too heavy for a phone, below).
@@ -66,6 +67,26 @@ function useInView(ref) {
   return inView
 }
 
+// False until the poster is decoded, so the hero fades in whole.
+function usePosterReady(loader) {
+  const [, setDecoded] = useState(null)
+  const ready = isPosterReady(loader)
+  const [failed, setFailed] = useState(null)
+  useEffect(() => {
+    if (isPosterReady(loader)) return undefined
+    let alive = true
+    preloadPoster(loader).then(() => {
+      if (!alive) return
+      if (isPosterReady(loader)) setDecoded(() => loader)
+      else setFailed(() => loader)
+    })
+    return () => {
+      alive = false
+    }
+  }, [loader])
+  return ready || failed === loader
+}
+
 function PodiumHero({ heroName, emoteName, height, startDelay = 0 }) {
   const boxRef = useRef(null)
   const pageVisible = usePageVisible()
@@ -78,10 +99,11 @@ function PodiumHero({ heroName, emoteName, height, startDelay = 0 }) {
   }, [startDelay])
 
   const asset = pickPodiumAsset(heroName, emoteName)
+  const posterReady = usePosterReady(asset?.posterLoadUrl)
   return (
     <span
       ref={boxRef}
-      className="lb-podium-hero"
+      className={`lb-podium-hero${posterReady ? '' : ' is-loading'}`}
       style={{ height }}
       data-testid="lb-podium-hero"
     >

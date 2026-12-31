@@ -54,6 +54,7 @@ export default function ConnectionBanner({
   waiting = 0,
   territoryUpdatedAt = null,
   oldestQueuedEndedAt = null,
+  failed = 0,
   onOpen,
 }) {
   const online = useIsOnline()
@@ -91,12 +92,18 @@ export default function ConnectionBanner({
   const isWarn = isOffline || shown === 'storage'
   const runsWord = `${waiting} run${waiting === 1 ? '' : 's'}`
   const text = {
-    storage: 'Phone storage is full - free some space so your run can be saved',
+    storage:
+      storageProblem === 'db'
+        ? "Your phone had trouble saving a run - don't clear app data until it uploads"
+        : 'Phone storage is full - free some space so your run can be saved',
     offline:
       waiting > 0
         ? `You're offline - ${runsWord} saved on your phone`
         : "You're offline - runs are saved on your phone",
-    syncing: `Uploading ${runsWord} saved on your phone…`,
+    syncing:
+      failed > 0
+        ? `${runsWord} not uploaded yet - tap to see`
+        : `Uploading ${runsWord} saved on your phone…`,
     back: 'Back online',
   }[shown]
   // While runs are queued: the 7-day territory deadline and how old the

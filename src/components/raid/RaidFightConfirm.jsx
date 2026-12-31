@@ -38,8 +38,8 @@ export default function RaidFightConfirm({
         )}
       </p>
       <p className="game-end-run-summary">
-        Pace and distance make the hit. Run at {'4:00–12:00'} per km for full
-        pace damage.
+        Faster pace and more distance hit harder. Slower than {'12:00'} per km
+        adds no pace damage.
       </p>
       <GameActions>
         <GameButton variant="neutral" onClick={onCancel} disabled={busy}>
