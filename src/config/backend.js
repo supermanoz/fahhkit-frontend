@@ -8,7 +8,7 @@ const env = import.meta.env
 
 export const API_BASE_URL = env.VITE_API_BASE_URL || 'http://localhost:8080'
 export const API_FALLBACK_URL = env.VITE_API_FALLBACK_URL || ''
-export const FILE_BASE_URL = env.VITE_FILE_BASE_URL || API_BASE_URL
+export const FILE_BASE_URL = env.VITE_FILE_BASE_URL || ''
 
 // 'production' | 'test' | 'local' | 'other'. The explicit label wins; else
 // it is read off the URL.
