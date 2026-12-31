@@ -52,3 +52,30 @@ export function lockUser(userId, reason) {
 export function unlockUser(userId, reason) {
   return postJson('/v1/user/unlock', { userId, reason })
 }
+
+// Content reports (ModeratorReportController). ADMIN and MODERATOR may use all
+// of these, SUSPEND / BAN included. status: OPEN | DISMISSED | ACTIONED | ALL.
+// Spring Page (.content / .totalPages), page is 0-based, oldest first.
+export function findContentReports(status = 'OPEN', page = 0, size = 20) {
+  return getJson(
+    `/v1/moderator/report?status=${status}&page=${page}&size=${size}`,
+    { fresh: true }
+  )
+}
+
+// action: DISMISS | REMOVE_CONTENT | WARN | SUSPEND | BAN. The note is shown to
+// the player for WARN and kept as the lock reason for SUSPEND / BAN.
+export function resolveContentReport(reportId, action, note) {
+  return postJson(
+    `/v1/moderator/report/${encodeURIComponent(reportId)}/resolve`,
+    { action, note: note?.trim() || undefined }
+  )
+}
+
+// Lifts a club's suspension and dismisses its open reports.
+export function restoreReportedClub(clubId, note) {
+  return postJson(
+    `/v1/moderator/report/club/${encodeURIComponent(clubId)}/restore`,
+    { note: note?.trim() || undefined }
+  )
+}

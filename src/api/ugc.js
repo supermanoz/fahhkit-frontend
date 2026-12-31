@@ -9,9 +9,11 @@ import { deleteJson, getJson, postJson } from './client'
 
 export const REPORT_TARGETS = Object.freeze({
   USER: 'USER', // the player's nickname / profile
-  PHOTO: 'PHOTO', // the player's profile photo
+  PROFILE_PHOTO: 'PROFILE_PHOTO', // the player's profile photo
+  NICKNAME: 'NICKNAME', // the player's nickname
   CHAT_MESSAGE: 'CHAT_MESSAGE',
   CLUB: 'CLUB', // the club's name / emblem (targetId = club id, reportedUserId = its leader)
+  CLUB_EMBLEM: 'CLUB_EMBLEM', // the emblem alone (targetId = club id)
 })
 
 export const REPORT_REASONS = Object.freeze([
@@ -26,8 +28,9 @@ export const REPORT_REASONS = Object.freeze([
 
 export const REPORT_DETAILS_MAX = 500
 
-// targetType: REPORT_TARGETS.*, targetId: the player id (USER / PHOTO) or the
-// message id (CHAT_MESSAGE), reportedUserId: whose content it is.
+// targetType: REPORT_TARGETS.*, targetId: the player id (USER / PROFILE_PHOTO /
+// NICKNAME), message id (CHAT_MESSAGE) or club id (CLUB / CLUB_EMBLEM),
+// reportedUserId: whose content it is.
 export function reportContent({
   targetType,
   targetId,
@@ -36,7 +39,8 @@ export function reportContent({
   details = '',
 }) {
   return postJson('/v1/report', {
-    targetType,
+    // The server's name for a photo report is PROFILE_PHOTO.
+    targetType: targetType === 'PHOTO' ? 'PROFILE_PHOTO' : targetType,
     targetId,
     reportedUserId,
     reason,

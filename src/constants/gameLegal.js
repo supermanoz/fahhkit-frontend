@@ -268,46 +268,6 @@ const WEB_LEGAL_DOCS = {
       },
     ],
   },
-  // Public page /delete-account (web only): where the store listings point for
-  // "how do I delete my account".
-  delete: {
-    title: 'Delete your account',
-    intro: `How to delete your Run Conquest account, made by ${OPERATOR}, ${COUNTRY}. Deleting is permanent and cannot be undone.`,
-    sections: [
-      {
-        id: 'in-app',
-        title: 'Delete it in the app',
-        paras: ['The quickest way is inside the Run Conquest app:'],
-        list: [
-          'Open Run Conquest and sign in.',
-          'Open Settings, then Account.',
-          'Tap Delete account and confirm.',
-        ],
-        after:
-          'Your account is deleted straight away and you are signed out. If you signed in with Apple, you can also remove the app from your Apple ID settings.',
-      },
-      {
-        id: 'what',
-        title: 'What is deleted',
-        paras: ['Deleting your account permanently removes:'],
-        list: [
-          'your profile, name and nickname;',
-          'your runs, stats, XP and level;',
-          'your territories and club membership;',
-          'your Fahhcoin, heroes and items in the game.',
-        ],
-        after:
-          'Runs saved on your phone that have not uploaded yet will not count. We may keep records we must keep by law, or that we need for security and to prevent abuse, only as long as needed. See the Privacy Policy for details.',
-      },
-      {
-        id: 'by-email',
-        title: 'Cannot open the app? Ask by email',
-        paras: [
-          `If you cannot sign in or open the app, email ${CONTACT_EMAIL} from the email address on your account. Include your nickname and, if you can, your phone number or user id. We will confirm it is your account and delete it for you.`,
-        ],
-      },
-    ],
-  },
 }
 
 // Resolve webOnly() items for a platform: native text never mentions payments.

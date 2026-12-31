@@ -32,6 +32,25 @@ function copyMaplibreWorker() {
   }
 }
 
+// Same mapping as netlify.toml, so /delete-account (a static page in public/)
+// also works on the dev and preview servers instead of falling into the SPA.
+function staticPageUrls() {
+  const rewrite = (server) => {
+    server.middlewares.use((req, _res, next) => {
+      req.url = req.url.replace(
+        /^\/delete-account\/?(?=\?|$)/,
+        '/delete-account.html'
+      )
+      next()
+    })
+  }
+  return {
+    name: 'static-page-urls',
+    configureServer: rewrite,
+    configurePreviewServer: rewrite,
+  }
+}
+
 // https://vite.dev/config/
 // Netlify serves from the domain root, GitHub Pages serves from /fahhkit/ —
 // only apply the GH Pages base when explicitly building for that deploy.
@@ -58,7 +77,7 @@ export default defineConfig({
   // (only used for `vite`/`vite dev`, not the production build) fixes that;
   // the phone's browser will show a one-time "not secure" warning to click
   // through the first time it connects.
-  plugins: [react(), basicSsl(), copyMaplibreWorker()],
+  plugins: [react(), basicSsl(), copyMaplibreWorker(), staticPageUrls()],
   // listen on the LAN, not just localhost, so a phone on the same wifi can load it
   server: { host: true },
   assetsInclude: ['**/*.jfif'],
