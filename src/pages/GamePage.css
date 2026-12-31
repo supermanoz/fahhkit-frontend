@@ -21,7 +21,8 @@
    are new: the panel-level outer border this theme adds, kept separate
    from --game-ink (still every button/row/badge border's colour,
    unchanged) per the spec's own split. */
-.game-page {
+.game-page,
+.game-top-layer {
   --game-ink: var(--ink);
   --game-wood: var(--panel);
   --game-wood-dark: var(--row);
@@ -66,7 +67,11 @@
   --game-panel: var(--row);
   --game-panel-border: var(--panel-border);
   --game-panel-border-dark: var(--panel-border-dark);
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
+}
 
+.game-page {
   position: fixed;
   inset: 0;
   width: 100vw;
@@ -74,8 +79,6 @@
   height: 100dvh;
   overflow: hidden;
   background: #0a0806;
-  font-family: var(--font-display);
-  letter-spacing: 0.02em;
   /* No default text-shadow here any more - it used to put the same dark
      ink outline behind every bit of text, buttons included. That's fine
      for white lettering on a busy wood/stone card (see .game-card-title,
@@ -90,6 +93,7 @@
 }
 
 .game-page button,
+.game-top-layer button,
 .game-page input,
 .game-page select,
 .game-page textarea {
@@ -1517,7 +1521,8 @@
    top HUD (level, coins, flags), the menu's tab strip, leaderboard/podium,
    and anything a library styles on its own (Leaflet/MapLibre controls,
    popups) - so nothing falls back to the site's system font. */
-.game-page *:not(code):not(pre) {
+.game-page *:not(code):not(pre),
+.game-top-layer *:not(code):not(pre) {
   font-family: var(--font-display);
 }
 

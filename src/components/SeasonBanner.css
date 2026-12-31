@@ -123,14 +123,16 @@
 .season-prize-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1420;
+  z-index: var(--z-top-modal);
   display: flex;
   align-items: center;
   align-items: safe center;
   justify-content: center;
-  padding: 24px;
-  background: rgba(10, 8, 6, 0.75);
+  box-sizing: border-box;
+  padding: max(16px, var(--safe-top)) 4vw max(16px, var(--safe-bottom));
+  background: rgba(0, 0, 0, 0.55);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .season-prize-card {

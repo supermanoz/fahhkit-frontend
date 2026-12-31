@@ -328,6 +328,9 @@
   --z-modal: 30;
   --z-toast: 40;
   --z-tooltip: 50;
+  /* Body-level popups (TopLayerPortal): above the legacy game layers (up to
+     2000) and the portal clouds (4000), below the server gate (20000). */
+  --z-top-modal: 5000;
 
   /* Motion */
   --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
