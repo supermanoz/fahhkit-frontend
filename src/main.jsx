@@ -18,6 +18,7 @@ import { startSessionKeeper } from './utils/sessionKeeper.js'
 import './utils/appActivity.js'
 import { installBorderStyles } from './avatarBorders/animation.js'
 import { installPageZoomGuard } from './utils/pageZoomGuard.js'
+import { installImageFallback } from './utils/imageFallback.js'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { installGlobalErrorHandlers } from './utils/globalErrors.js'
 import { logEvent, mergeNativeLog } from './utils/crashLog.js'
@@ -65,6 +66,7 @@ installMapBreadcrumbFlush()
 installBorderStyles()
 initNativeShell()
 installPageZoomGuard()
+installImageFallback()
 removeLegacyReminders()
 // Ask the OS not to evict the run database when storage runs low.
 navigator.storage?.persist?.().catch(() => {})
