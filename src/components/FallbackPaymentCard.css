@@ -1,0 +1,65 @@
+.fallback-pay {
+  padding: 20px;
+  text-align: center;
+}
+
+.fallback-pay h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.fallback-pay p {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.fallback-pay-qr {
+  display: block;
+  margin: 14px auto 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+  cursor: zoom-in;
+}
+
+.fallback-pay-qr img {
+  display: block;
+  width: 220px;
+  max-width: 100%;
+  height: auto;
+}
+
+.fallback-pay small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.fallback-pay-zoom {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.85);
+  cursor: zoom-out;
+}
+
+.fallback-pay-zoom img {
+  width: min(92vw, 75vh, 520px);
+  height: auto;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.fallback-pay-zoom .btn {
+  color: #fff;
+}

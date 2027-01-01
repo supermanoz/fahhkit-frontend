@@ -16,6 +16,8 @@ import RaidCountdown from '../components/raid/RaidCountdown'
 import Footer from '../components/Footer'
 import Carousel from '../components/Carousel'
 import TermsAgreement from '../components/TermsAgreement'
+import FallbackPaymentCard from '../components/FallbackPaymentCard'
+import { raidPaymentUiAllowed } from '../config/raidAccess'
 import {
   EVENT_TYPE_LABELS,
   formatDate,
@@ -164,6 +166,15 @@ export default function EventDetailPage() {
 
   const raidShown = event?.type === 'RAID' && visibleRaid?.eventId === event.id
 
+  // Manual-payment fallback: web only, paid events, and never for a player who
+  // has paid (or whose status is still unknown, so they aren't asked twice).
+  const showFallbackPay =
+    raidPaymentUiAllowed() &&
+    Number(event?.entryFee) > 0 &&
+    !userLoading &&
+    !registrationStatuses.loading &&
+    currentStatus !== 'PAID'
+
   return (
     <div className="event-detail-page">
       <Navbar />
@@ -305,171 +316,180 @@ export default function EventDetailPage() {
                 </dl>
               </div>
 
-              <aside
-                className="event-detail-register glass-card"
-                data-aos="fade-up"
-                data-aos-delay="100"
+              <div
+                className={`event-detail-side ${showFallbackPay ? 'has-fallback' : ''}`}
               >
-                <h2>Registration</h2>
+                <aside
+                  className="event-detail-register glass-card"
+                  data-aos="fade-up"
+                  data-aos-delay="100"
+                >
+                  <h2>Registration</h2>
 
-                {currentStatus === 'PAID' ? (
-                  <div className="event-detail-registered">
-                    <p className="event-detail-registered-title">
-                      You&apos;re registered!
+                  {currentStatus === 'PAID' ? (
+                    <div className="event-detail-registered">
+                      <p className="event-detail-registered-title">
+                        You&apos;re registered!
+                      </p>
+                      {registration?.registrationId && (
+                        <dl>
+                          <div>
+                            <dt>Registration ID</dt>
+                            <dd>{registration.registrationId}</dd>
+                          </div>
+                        </dl>
+                      )}
+                    </div>
+                  ) : closed ? (
+                    <p className="event-detail-muted">
+                      {event.status === 'CANCELLED'
+                        ? 'This event has been cancelled.'
+                        : 'This event has already taken place.'}
                     </p>
-                    {registration?.registrationId && (
-                      <dl>
-                        <div>
-                          <dt>Registration ID</dt>
-                          <dd>{registration.registrationId}</dd>
-                        </div>
-                      </dl>
-                    )}
-                  </div>
-                ) : closed ? (
-                  <p className="event-detail-muted">
-                    {event.status === 'CANCELLED'
-                      ? 'This event has been cancelled.'
-                      : 'This event has already taken place.'}
-                  </p>
-                ) : deadlinePassed ? (
-                  <p className="event-detail-muted">
-                    Registration for this event has closed.
-                  </p>
-                ) : userLoading ? (
-                  <p className="event-detail-muted">Loading...</p>
-                ) : canManageEvents(user) && event.type !== 'RAID' ? (
-                  <>
-                    <Link
-                      to={`/events/${id}/registrations`}
-                      className="btn btn-primary btn-block"
-                    >
-                      View Applicants
-                    </Link>
-                    {selfApproveBlock}
-                  </>
-                ) : isAuthed ? (
-                  <>
-                    {canManageEvents(user) && (
+                  ) : deadlinePassed ? (
+                    <p className="event-detail-muted">
+                      Registration for this event has closed.
+                    </p>
+                  ) : userLoading ? (
+                    <p className="event-detail-muted">Loading...</p>
+                  ) : canManageEvents(user) && event.type !== 'RAID' ? (
+                    <>
                       <Link
                         to={`/events/${id}/registrations`}
-                        className="btn btn-outline btn-block"
+                        className="btn btn-primary btn-block"
                       >
                         View Applicants
                       </Link>
-                    )}
-                    {selfApproveBlock}
-                    {awaitingApproval && (
-                      <p
-                        className="event-detail-muted"
-                        data-testid="event-awaiting-approval"
-                      >
-                        Your registration is waiting for approval. Ask the
-                        organiser.
-                      </p>
-                    )}
-                    {!awaitingApproval && currentStatus === 'PENDING' && (
-                      <p className="event-detail-muted">
-                        Your last payment attempt didn&apos;t finish — pick up
-                        where you left off.
-                      </p>
-                    )}
-                    {!awaitingApproval &&
-                      (currentStatus === 'FAILED' ||
-                        currentStatus === 'CANCELLED') && (
-                        <p className="event-detail-muted">
-                          Your last payment didn&apos;t go through. You can try
-                          again.
+                      {selfApproveBlock}
+                    </>
+                  ) : isAuthed ? (
+                    <>
+                      {canManageEvents(user) && (
+                        <Link
+                          to={`/events/${id}/registrations`}
+                          className="btn btn-outline btn-block"
+                        >
+                          View Applicants
+                        </Link>
+                      )}
+                      {selfApproveBlock}
+                      {awaitingApproval && (
+                        <p
+                          className="event-detail-muted"
+                          data-testid="event-awaiting-approval"
+                        >
+                          Your registration is waiting for approval. Ask the
+                          organiser.
                         </p>
                       )}
-                    {registerError && (
-                      <div className="banner error">{registerError}</div>
-                    )}
-                    {!currentStatus && (
-                      <TermsAgreement
-                        id="event-terms-agreement"
-                        to="/terms/event-registration"
-                        checked={agreedToTerms}
-                        onChange={setAgreedToTerms}
-                      />
-                    )}
-                    {!awaitingApproval && (
-                      <button
-                        type="button"
+                      {!awaitingApproval && currentStatus === 'PENDING' && (
+                        <p className="event-detail-muted">
+                          Your last payment attempt didn&apos;t finish — pick up
+                          where you left off.
+                        </p>
+                      )}
+                      {!awaitingApproval &&
+                        (currentStatus === 'FAILED' ||
+                          currentStatus === 'CANCELLED') && (
+                          <p className="event-detail-muted">
+                            Your last payment didn&apos;t go through. You can
+                            try again.
+                          </p>
+                        )}
+                      {registerError && (
+                        <div className="banner error">{registerError}</div>
+                      )}
+                      {!currentStatus && (
+                        <TermsAgreement
+                          id="event-terms-agreement"
+                          to="/terms/event-registration"
+                          checked={agreedToTerms}
+                          onChange={setAgreedToTerms}
+                        />
+                      )}
+                      {!awaitingApproval && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-block"
+                          onClick={() =>
+                            register({
+                              pendingRegistrationId:
+                                currentStatus === 'PENDING'
+                                  ? currentRegistrationId
+                                  : null,
+                            })
+                          }
+                          disabled={
+                            registering || (!currentStatus && !agreedToTerms)
+                          }
+                        >
+                          {registering
+                            ? 'Redirecting...'
+                            : currentStatus
+                              ? 'Complete Payment'
+                              : 'Register for this Event'}
+                        </button>
+                      )}
+                      {currentStatus === 'PENDING' && currentRegistrationId && (
+                        <div className="event-detail-cancel-registration">
+                          {cancelError && (
+                            <div className="banner error">{cancelError}</div>
+                          )}
+                          {confirmingCancel ? (
+                            <>
+                              <p className="event-detail-muted">
+                                Cancel this pending registration?
+                              </p>
+                              <div className="event-detail-cancel-actions">
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-block"
+                                  onClick={() => setConfirmingCancel(false)}
+                                  disabled={cancelling}
+                                >
+                                  Keep It
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-danger btn-block"
+                                  onClick={handleCancelRegistration}
+                                  disabled={cancelling}
+                                >
+                                  {cancelling
+                                    ? 'Cancelling...'
+                                    : 'Confirm Cancel'}
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-danger-outline btn-block"
+                              onClick={() => setConfirmingCancel(true)}
+                            >
+                              Cancel Registration
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <p className="event-detail-muted">
+                        Sign up for a FahhKit account to register for this
+                        event.
+                      </p>
+                      <Link
+                        to="/register"
                         className="btn btn-primary btn-block"
-                        onClick={() =>
-                          register({
-                            pendingRegistrationId:
-                              currentStatus === 'PENDING'
-                                ? currentRegistrationId
-                                : null,
-                          })
-                        }
-                        disabled={
-                          registering || (!currentStatus && !agreedToTerms)
-                        }
                       >
-                        {registering
-                          ? 'Redirecting...'
-                          : currentStatus
-                            ? 'Complete Payment'
-                            : 'Register for this Event'}
-                      </button>
-                    )}
-                    {currentStatus === 'PENDING' && currentRegistrationId && (
-                      <div className="event-detail-cancel-registration">
-                        {cancelError && (
-                          <div className="banner error">{cancelError}</div>
-                        )}
-                        {confirmingCancel ? (
-                          <>
-                            <p className="event-detail-muted">
-                              Cancel this pending registration?
-                            </p>
-                            <div className="event-detail-cancel-actions">
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-block"
-                                onClick={() => setConfirmingCancel(false)}
-                                disabled={cancelling}
-                              >
-                                Keep It
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-danger btn-block"
-                                onClick={handleCancelRegistration}
-                                disabled={cancelling}
-                              >
-                                {cancelling
-                                  ? 'Cancelling...'
-                                  : 'Confirm Cancel'}
-                              </button>
-                            </div>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-danger-outline btn-block"
-                            onClick={() => setConfirmingCancel(true)}
-                          >
-                            Cancel Registration
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <p className="event-detail-muted">
-                      Sign up for a FahhKit account to register for this event.
-                    </p>
-                    <Link to="/register" className="btn btn-primary btn-block">
-                      Sign Up to Register
-                    </Link>
-                  </>
-                )}
-              </aside>
+                        Sign Up to Register
+                      </Link>
+                    </>
+                  )}
+                </aside>
+                {showFallbackPay && <FallbackPaymentCard />}
+              </div>
             </div>
           </div>
         </>

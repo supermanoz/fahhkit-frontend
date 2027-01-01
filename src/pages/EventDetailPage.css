@@ -107,8 +107,19 @@
 
 .event-detail-register {
   padding: 28px;
+}
+
+.event-detail-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   position: sticky;
   top: calc(var(--header-h) + 20px);
+}
+
+/* Too tall to pin once the fallback card is under it. */
+.event-detail-side.has-fallback {
+  position: static;
 }
 
 .event-detail-register h2 {
@@ -197,7 +208,7 @@
     grid-template-columns: 1fr;
   }
 
-  .event-detail-register {
+  .event-detail-side {
     position: static;
   }
 }

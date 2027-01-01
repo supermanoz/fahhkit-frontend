@@ -68,8 +68,8 @@ import {
 import { RowLabel, SettingsCard, SwitchRow } from './SettingsParts'
 import './GameSettings.css'
 import GameButton from './ui/GameButton'
+import { INSTAGRAM_URL } from '../constants/social'
 
-const INSTAGRAM_URL = 'https://www.instagram.com/runconquest.game/'
 const INSTAGRAM_HANDLE = '@runconquest.game'
 const TICK_GAP_MS = 140
 
