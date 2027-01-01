@@ -1,7 +1,20 @@
 /* eslint-disable react/prop-types -- no prop-types dependency in this project */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FaChevronLeft, FaChevronRight } from 'react-icons/fa'
+import { useFallbackUrl } from '../hooks/useFallbackUrl'
 import './Carousel.css'
+
+function SlideBg({ image, gradient }) {
+  const url = useFallbackUrl(image)
+  return (
+    <div
+      className="carousel-slide-bg"
+      style={{
+        background: url ? `url(${url}) center/cover no-repeat` : gradient,
+      }}
+    />
+  )
+}
 
 export default function Carousel({ slides, intervalMs = 5000 }) {
   const [index, setIndex] = useState(0)
@@ -53,14 +66,7 @@ export default function Carousel({ slides, intervalMs = 5000 }) {
       >
         {slides.map((slide, i) => (
           <div className="carousel-slide" key={i}>
-            <div
-              className="carousel-slide-bg"
-              style={{
-                background: slide.image
-                  ? `url(${slide.image}) center/cover no-repeat`
-                  : slide.gradient,
-              }}
-            />
+            <SlideBg image={slide.image} gradient={slide.gradient} />
             <div className="carousel-slide-scrim" />
             <span
               className="carousel-blob carousel-blob-a"
