@@ -78,6 +78,7 @@
     "@capacitor/splash-screen": "^8.0.0",
     "@capacitor/status-bar": "^8.0.0",
     "@codetrix-studio/capacitor-google-auth": "3.3.6",
+    "@fontsource/oswald": "^6.0.2",
     "@maplibre/maplibre-gl-leaflet": "^0.1.4",
     "@stomp/stompjs": "^7.3.0",
     "animejs": "^4.5.0",

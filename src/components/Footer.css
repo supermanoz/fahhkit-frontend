@@ -93,7 +93,8 @@
   color: var(--brand);
 }
 
-.footer-contact span svg {
+.footer-contact span svg,
+.footer-contact a svg {
   color: var(--brand);
   flex-shrink: 0;
 }

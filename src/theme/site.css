@@ -1,0 +1,93 @@
+/* Website theme: flat red / black / cream. Web build only (imported by
+   WebShell) and scoped to <html data-site>, which is never set on /game, so
+   the game keeps its own look. */
+:root[data-site] {
+  --red: #ff1744;
+  --black: #0b0b0b;
+  --cream: #f5eddc;
+
+  --brand: var(--red);
+  --brand-dark: #c40f33;
+  --brand-amber: var(--red);
+  --brand-light: rgba(255, 23, 68, 0.1);
+  --bg: var(--cream);
+  --card: #fffaf0;
+  --text: var(--black);
+  --muted: #5c564b;
+  --border: #ddd2bb;
+  --shadow-glow: none;
+  --focus-ring: rgba(255, 23, 68, 0.25);
+  --glass-bg: var(--card);
+  --glass-border: var(--border);
+  --gradient-brand: var(--red);
+  --gradient-hero: var(--black);
+  --admin-hover: #ffe9ec;
+  --admin-accent: #c40f33;
+  --admin-accent-on-card: #c40f33;
+  --admin-accent-fill: #c40f33;
+  --font-heading:
+    'Oswald', 'Avenir Next Condensed', 'Roboto Condensed', 'Arial Narrow',
+    sans-serif;
+}
+
+:root[data-site][data-theme='dark'] {
+  --brand-dark: #ff5c7a;
+  --brand-light: rgba(255, 23, 68, 0.18);
+  --bg: var(--black);
+  --card: #171614;
+  --text: var(--cream);
+  --muted: #aaa393;
+  --border: #2e2b25;
+  --admin-hover: #2a1419;
+  --admin-accent: #ff5c7a;
+  --admin-accent-fill: #ff5c7a;
+}
+
+:root[data-site] :is(h1, h2, h3, h4, .navbar-brand-text, .footer-logo) {
+  font-family: var(--font-heading);
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+
+/* Flat: no sheens, blobs or glass blur. */
+:root[data-site]
+  :is(
+    .glass-card,
+    .navbar,
+    .site-footer,
+    .btn-primary,
+    .btn-outline,
+    .btn-white,
+    .theme-toggle,
+    .navbar-user-trigger
+  )::before,
+:root[data-site] .btn-primary::after,
+:root[data-site] :is(.blob, .carousel-blob) {
+  display: none;
+}
+
+:root[data-site]
+  :is(
+    .glass-card,
+    .site-footer,
+    .btn,
+    .theme-toggle,
+    .navbar-toggle,
+    .navbar-user-trigger,
+    .territory-slide,
+    .territory-slide-eyebrow,
+    .territory-slide-features li
+  ) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+:root[data-site] .carousel-slide-scrim {
+  background: rgba(11, 11, 11, 0.55);
+}
+
+:root[data-site] .btn-white {
+  background: var(--cream);
+  color: var(--black);
+}

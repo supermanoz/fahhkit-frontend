@@ -9,7 +9,7 @@
   overflow: hidden;
   min-height: calc(100vh - var(--header-h));
   padding: 32px 16px 64px;
-  background: linear-gradient(160deg, var(--bg) 0%, var(--brand-light) 100%);
+  background: var(--bg);
 }
 
 .create-moderator-inner {

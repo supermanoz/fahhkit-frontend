@@ -194,6 +194,13 @@ export default function Navbar() {
                 Dashboard
               </NavLink>
             )}
+            <NavLink
+              to="/run-conquest"
+              className={navLinkClass}
+              onClick={close}
+            >
+              Run Conquest
+            </NavLink>
             <NavLink to="/events" className={navLinkClass} onClick={close}>
               Events
             </NavLink>

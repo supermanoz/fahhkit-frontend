@@ -44,7 +44,7 @@ const TABS = [
   { id: 'game', label: 'Game' },
 ]
 const C = {
-  a: '#e8590c',
+  a: '#ff1744',
   b: '#2b6cb0',
   c: '#2e7d32',
   d: '#8e44ad',

@@ -10,6 +10,7 @@ import { useCurrentUser } from '../hooks/useCurrentUser'
 import './Footer.css'
 
 const INSTAGRAM_URL = 'https://www.instagram.com/fahhkit/'
+const GAME_INSTAGRAM_URL = 'https://www.instagram.com/runconquest.game'
 const WHATSAPP_COMMUNITY_URL =
   'https://chat.whatsapp.com/HZWIDpw5yJk70mxWej5M6q?mode=gi_t'
 
@@ -68,6 +69,16 @@ export default function Footer() {
           <span>
             <FaEnvelope /> admin@cafebizarre.com.np
           </span>
+          <a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer">
+            <FaInstagram /> @fahhkit
+          </a>
+          <a
+            href={GAME_INSTAGRAM_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <FaInstagram /> @runconquest.game
+          </a>
         </div>
       </div>
 

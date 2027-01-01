@@ -1,10 +1,14 @@
-import { lazy, useEffect } from 'react'
+import { lazy, useEffect, useLayoutEffect } from 'react'
 import AOS from 'aos'
 import 'aos/dist/aos.css'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import '@fontsource/oswald/latin-700.css'
+import './theme/site.css'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import GamePage from './pages/GamePage'
 import GameLegalPage from './pages/GameLegalPage'
 import LandingPage from './pages/LandingPage'
+import RunConquestPage from './pages/RunConquestPage'
+import RunConquestBetaPage from './pages/RunConquestBetaPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
@@ -77,12 +81,21 @@ export default function WebShell() {
   useEffect(() => {
     AOS.init({ duration: 700, once: true, offset: 40 })
   }, [])
+  // Website theme (theme/site.css) everywhere except the game.
+  const { pathname } = useLocation()
+  const isSite = pathname !== '/game' && !pathname.startsWith('/game/')
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-site', isSite)
+    return () => document.documentElement.removeAttribute('data-site')
+  }, [isSite])
   return (
     <>
       <LiveEventRunPrompt />
       <AccessDeniedNotice />
       <Routes>
         <Route path="/" element={<LandingPage />} />
+        <Route path="/run-conquest" element={<RunConquestPage />} />
+        <Route path="/run-conquest/beta" element={<RunConquestBetaPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />

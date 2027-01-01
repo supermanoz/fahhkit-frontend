@@ -20,6 +20,7 @@ import rajPhoto from '../assets/images/team/raj.webp'
 import riteshChandPhoto from '../assets/images/team/riteshchand.webp'
 import jojanRaiPhoto from '../assets/images/team/jojanrai.webp'
 import amatLimbuPhoto from '../assets/images/team/amatlimbu.webp'
+import runConquestLogo from '../assets/ui/brand/run_conquest_logo-ui.webp'
 import './LandingPage.css'
 
 // A signed-in visitor is already a member - sending them to /register from
@@ -177,6 +178,24 @@ export default function LandingPage() {
 
       <Carousel slides={slides} />
 
+      <section className="product-block">
+        <div className="section-inner">
+          <span className="section-eyebrow">Our Product</span>
+          <h2>
+            <img
+              src={runConquestLogo}
+              alt="Run Conquest"
+              width="720"
+              height="400"
+            />
+          </h2>
+          <p>Location-based running game. Run your city, claim your ground.</p>
+          <Link to="/run-conquest" className="btn btn-primary btn-lg">
+            Explore
+          </Link>
+        </div>
+      </section>
+
       <SponsorCarousel />
 
       <section id="about" className="milestones">
@@ -216,39 +235,6 @@ export default function LandingPage() {
           />
           <div data-aos="fade-up">
             <TeamCarousel team={TEAM} />
-          </div>
-        </div>
-      </section>
-
-      <section className="cta-band">
-        <span className="blob cta-blob-a" aria-hidden="true" />
-        <span className="blob cta-blob-b" aria-hidden="true" />
-        <div className="section-inner cta-inner" data-aos="zoom-in">
-          <div>
-            <h2>
-              {isAuthed ? 'Ready for your next run?' : 'Ready to run with us?'}
-            </h2>
-            <p>
-              {isAuthed
-                ? "See what's on the calendar and get signed up."
-                : 'Registration takes less than two minutes.'}
-            </p>
-          </div>
-          <div className="cta-actions">
-            {isAuthed ? (
-              <Link to="/events" className="btn btn-primary btn-lg">
-                View Events
-              </Link>
-            ) : (
-              <>
-                <Link to="/register" className="btn btn-primary btn-lg">
-                  Sign Up
-                </Link>
-                <Link to="/login" className="btn btn-outline btn-lg">
-                  Sign In
-                </Link>
-              </>
-            )}
           </div>
         </div>
       </section>
