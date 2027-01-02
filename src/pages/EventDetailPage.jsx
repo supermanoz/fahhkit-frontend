@@ -16,8 +16,6 @@ import RaidCountdown from '../components/raid/RaidCountdown'
 import Footer from '../components/Footer'
 import Carousel from '../components/Carousel'
 import TermsAgreement from '../components/TermsAgreement'
-import FallbackPaymentCard from '../components/FallbackPaymentCard'
-import { raidPaymentUiAllowed } from '../config/raidAccess'
 import {
   EVENT_TYPE_LABELS,
   formatDate,
@@ -166,15 +164,6 @@ export default function EventDetailPage() {
 
   const raidShown = event?.type === 'RAID' && visibleRaid?.eventId === event.id
 
-  // Manual-payment fallback: web only, paid events, and never for a player who
-  // has paid (or whose status is still unknown, so they aren't asked twice).
-  const showFallbackPay =
-    raidPaymentUiAllowed() &&
-    Number(event?.entryFee) > 0 &&
-    !userLoading &&
-    !registrationStatuses.loading &&
-    currentStatus !== 'PAID'
-
   return (
     <div className="event-detail-page">
       <Navbar />
@@ -316,15 +305,20 @@ export default function EventDetailPage() {
                 </dl>
               </div>
 
-              <div
-                className={`event-detail-side ${showFallbackPay ? 'has-fallback' : ''}`}
-              >
+              <div className="event-detail-side">
                 <aside
                   className="event-detail-register glass-card"
                   data-aos="fade-up"
                   data-aos-delay="100"
                 >
                   <h2>Registration</h2>
+
+                  {event.type !== 'RAID' && !closed && (
+                    <p className="event-detail-muted">
+                      The event T-shirt is free size only. Other sizes are not
+                      available.
+                    </p>
+                  )}
 
                   {currentStatus === 'PAID' ? (
                     <div className="event-detail-registered">
@@ -488,7 +482,6 @@ export default function EventDetailPage() {
                     </>
                   )}
                 </aside>
-                {showFallbackPay && <FallbackPaymentCard />}
               </div>
             </div>
           </div>
